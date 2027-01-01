@@ -1,9 +1,9 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const loadEngine = () => import('../../client/components/terminal/automation/trigger-engine.js')
-const loadStrip = () => import('../../client/components/terminal/automation/strip-ansi.js')
-const loadKeys = () => import('../../client/components/terminal/automation/keys.js')
+const loadEngine = () => import('../../client/components/terminal/automation/trigger-engine.ts')
+const loadStrip = () => import('../../client/components/terminal/automation/strip-ansi.ts')
+const loadKeys = () => import('../../client/components/terminal/automation/keys.ts')
 
 function rule (over = {}) {
   return {

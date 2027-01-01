@@ -1,9 +1,17 @@
 // Per-terminal-tab automation binding.
 // Subscribes to the attach addon's decoded stream (before coalescing)
 // and feeds it into a TriggerEngine that auto-sends responses.
-import TriggerEngine from './trigger-engine.js'
+import TriggerEngine, { type Rule, type TriggerOptions } from './trigger-engine.ts'
 
-function signature (rules) {
+interface TriggerManagerOptions extends Pick<TriggerOptions, 'send' | 'onFire'> {
+  attachAddon?: {
+    addDataTap(fn: (chunk: string) => void): () => void
+    socket?: { moving?: boolean }
+  }
+  getTriggers?(): readonly Rule[]
+}
+
+function signature (rules: readonly Rule[]) {
   try {
     return JSON.stringify((rules || []).map(r => [
       r.id, r.enabled, r.match?.type, r.match?.value,
@@ -15,7 +23,7 @@ function signature (rules) {
   }
 }
 
-export function createTriggerManager ({ attachAddon, send, getTriggers, onFire } = {}) {
+export function createTriggerManager ({ attachAddon, send, getTriggers, onFire }: TriggerManagerOptions = {}) {
   const engine = new TriggerEngine({ send, onFire })
   let lastSig = ''
   const sync = () => {
@@ -27,7 +35,7 @@ export function createTriggerManager ({ attachAddon, send, getTriggers, onFire }
     }
   }
   sync()
-  let disposeTap = null
+  let disposeTap: (() => void) | null = null
   if (attachAddon && typeof attachAddon.addDataTap === 'function') {
     disposeTap = attachAddon.addDataTap((str) => {
       try {
@@ -59,5 +67,5 @@ export function createTriggerManager ({ attachAddon, send, getTriggers, onFire }
 }
 
 export { TriggerEngine }
-export { stripAnsi, normalizeCR, createAnsiDecoder } from './strip-ansi.js'
-export { expandControlChars } from './keys.js'
+export { stripAnsi, normalizeCR, createAnsiDecoder } from './strip-ansi.ts'
+export { expandControlChars } from './keys.ts'

@@ -381,7 +381,7 @@ for (const chunks of [
 }
 
 test('a trigger can answer before a trailing color sequence is complete', async t => {
-  const { createTriggerManager } = await import('../../client/components/terminal/automation/index.js')
+  const { createTriggerManager } = await import('../../client/components/terminal/automation/index.ts')
   const { queue, host, addon, sent } = await session(t)
   host.props.config.showCmdSuggestions = false
   host.props.tab.startDirectory = '/srv'

@@ -4,7 +4,7 @@
  */
 
 import { getTerminalRef } from '../components/common/ref.js'
-import { isTerminalMoving } from './quick-command.js'
+import { isTerminalMoving } from './quick-command.ts'
 import { prepareZmodem, startZmodem } from './mcp-zmodem.js'
 import connections from './mcp-connections.js'
 import terminal from './mcp-terminal.js'

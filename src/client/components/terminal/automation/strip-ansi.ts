@@ -10,10 +10,10 @@ const promptCsi = /^(?:[\d;:]*m|\?2004[hl]|>?0?c|>0?q|5n|\??6n|\??\d+\$p|\?996n|
 const promptMetadata = /^(?:[012];|633;(?:[ABC]$|D;\d+$|E;|P;Cwd=)|(?:1[012]|4;\d+);\?$)/
 const partialPromptControl = /\x1b(?:\[[0-?]*[ -/]*|[\]P][^\p{Cc}]*\x1b?)?$/u
 
-export function promptText (raw) {
+export function promptText (raw: string) {
   const partial = partialPromptControl.exec(raw)
   const complete = partial ? raw.slice(0, partial.index) : raw
-  const text = complete.replace(promptControl, (control, csi, osc) => {
+  const text = complete.replace(promptControl, (control, csi: string | undefined, osc: string | undefined) => {
     if (csi && !promptCsi.test(csi)) return control
     if (osc !== undefined && !promptMetadata.test(osc)) return control
     return ''
@@ -21,7 +21,7 @@ export function promptText (raw) {
   return { text, incomplete: !!partial }
 }
 
-export const stripAnsi = (s) => {
+export const stripAnsi = (s: string) => {
   if (!s) {
     return ''
   }
@@ -29,7 +29,7 @@ export const stripAnsi = (s) => {
 }
 
 // \r not followed by \n is treated as line break (progress bar scenes)
-export const normalizeCR = (s) => {
+export const normalizeCR = (s: string) => {
   if (!s) {
     return ''
   }
@@ -50,7 +50,7 @@ export function createAnsiDecoder () {
   return {
     get carry () { return carry },
     // returns the text of this chunk, colors already stripped
-    push (s) {
+    push (s: string) {
       if (!s) {
         return ''
       }

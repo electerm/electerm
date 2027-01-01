@@ -1,4 +1,4 @@
-import type { DataId } from '../common/bookmark-types'
+import type { TriggerSnapshot } from '../components/terminal/automation/trigger-engine'
 import type { StoreTab } from '../store/init-state'
 import type { SftpCommands } from './sftp'
 import type { FileSession } from './socket'
@@ -62,15 +62,6 @@ export interface MoveInput {
   reports?: string[] | null
 }
 
-interface TriggerState {
-  signature: string
-  startAt: number
-  seenEnd: number
-  consumedEnd: number
-  lastFire: number
-  firedOnce: boolean
-}
-
 type Charsets = (Partial<Record<string, string>> | undefined)[]
 
 // The serializer supplements the screen string with state that cannot be
@@ -126,7 +117,7 @@ export interface TerminalSnapshot {
   localShell?: string
   encode?: string
   input?: (MoveInput & { feedAt?: number, nextFeedAt?: number, exitAt: number }) | null
-  triggers?: { buf: string, base: number, carry: string, rules: [DataId, TriggerState][], deferred: [DataId, string][] }
+  triggers?: TriggerSnapshot
   highlights?: { color: string, buffer: number, savedColors: string[], controlPrefix: string, trailingMatch: string }
   tracker: { cwd: string, shellIntegrationActive: boolean, powerShellVersion: string | null }
   startup: { shellInjected: boolean, shellType: string | null }

@@ -7,10 +7,45 @@
 //   action: { type: 'send', value },
 //   sendEnter, mode: 'repeat' | 'once' | 'cooldown', cooldownMs
 // }
-import { normalizeCR, createAnsiDecoder } from './strip-ansi.js'
-import { escapeRegExp, expandControlChars } from './keys.js'
+import { normalizeCR, createAnsiDecoder } from './strip-ansi.ts'
+import { escapeRegExp, expandControlChars } from './keys.ts'
 
-function buildRegExp (rule) {
+import type { DataId } from '../../../common/bookmark-types'
+import type { TriggerInput } from '../../../store/trigger'
+
+// The renderer normalizes form inputs before a rule reaches the engine.
+export type Rule = Omit<TriggerInput, 'cooldownMs'> & { cooldownMs?: number | null }
+
+interface TriggerMatch {
+  rule: Rule
+  matched: string
+}
+
+export interface TriggerOptions {
+  send?(payload: string, match: TriggerMatch): void
+  maxBuffer?: number
+  onFire?: ((event: TriggerMatch & { kind: 'send' | 'notify' }) => void) | null
+  now?(): number
+}
+
+interface TriggerState {
+  signature: string
+  startAt: number
+  seenEnd: number
+  consumedEnd: number
+  lastFire: number
+  firedOnce: boolean
+}
+
+export interface TriggerSnapshot {
+  buf: string
+  base: number
+  carry: string
+  rules: [DataId, TriggerState][]
+  deferred: [DataId, string][]
+}
+
+function buildRegExp (rule: Rule) {
   const { type = 'text', value = '', caseSensitive = false } = rule.match || {}
   if (!value) {
     return null
@@ -25,12 +60,12 @@ function buildRegExp (rule) {
   }
 }
 
-export function validateTriggers (list) {
-  const errors = []
+export function validateTriggers (list: unknown) {
+  const errors: string[] = []
   if (!Array.isArray(list)) {
     return ['triggers must be an array']
   }
-  list.forEach((t, i) => {
+  list.forEach((t: TriggerInput | null, i) => {
     if (!t || typeof t !== 'object') {
       errors.push(`#${i}: must be an object`)
       return
@@ -42,7 +77,7 @@ export function validateTriggers (list) {
         // eslint-disable-next-line no-new
         new RegExp(t.match.value)
       } catch (e) {
-        errors.push(`#${i} (${t.name || 'unnamed'}): invalid regex: ${e.message}`)
+        errors.push(`#${i} (${t.name || 'unnamed'}): invalid regex: ${e instanceof Error ? e.message : String(e)}`)
       }
     }
     if (t.mode && !['repeat', 'once', 'cooldown'].includes(t.mode)) {
@@ -53,7 +88,19 @@ export function validateTriggers (list) {
 }
 
 export default class TriggerEngine {
-  constructor ({ send, maxBuffer = 65536, onFire = null, now = Date.now } = {}) {
+  declare send: TriggerOptions['send']
+  declare maxBuffer: number
+  declare onFire: TriggerOptions['onFire']
+  declare now: () => number
+  declare decoder: ReturnType<typeof createAnsiDecoder>
+  declare buf: string
+  declare base: number
+  declare rules: Rule[]
+  declare reCache: Map<string, RegExp | null>
+  declare ruleState: Map<DataId, TriggerState>
+  declare deferred: TriggerSnapshot['deferred']
+
+  constructor ({ send, maxBuffer = 65536, onFire = null, now = Date.now }: TriggerOptions = {}) {
     this.send = send
     this.maxBuffer = maxBuffer
     this.onFire = onFire
@@ -67,10 +114,10 @@ export default class TriggerEngine {
     this.deferred = []
   }
 
-  setTriggers (rules) {
-    const nextRules = Array.isArray(rules) ? rules.filter(Boolean) : []
+  setTriggers (rules: readonly Rule[]) {
+    const nextRules: Rule[] = Array.isArray(rules) ? rules.filter(Boolean) : []
     const streamEnd = this.base + this.buf.length
-    const nextState = new Map()
+    const nextState = new Map<DataId, TriggerState>()
     nextRules.forEach((rule, index) => {
       const key = this._getRuleKey(rule, index)
       const signature = this._getRuleSignature(rule)
@@ -93,7 +140,7 @@ export default class TriggerEngine {
     this.reCache.clear()
   }
 
-  resetOnce (id = null) {
+  resetOnce (id: DataId | null = null) {
     for (const [key, state] of this.ruleState) {
       if (id == null || key === id) {
         state.firedOnce = false
@@ -101,11 +148,11 @@ export default class TriggerEngine {
     }
   }
 
-  _getRuleKey (rule, index) {
+  _getRuleKey (rule: Rule, index: number) {
     return rule.id || `#${index}`
   }
 
-  _getRuleSignature (rule) {
+  _getRuleSignature (rule: Rule) {
     return JSON.stringify([
       rule.enabled,
       rule.match?.type,
@@ -119,7 +166,7 @@ export default class TriggerEngine {
     ])
   }
 
-  _getRe (rule) {
+  _getRe (rule: Rule) {
     const key = rule.id + '#' + (rule.match?.type || 'text') + '#' + (rule.match?.value || '') + '#' + (rule.match?.caseSensitive ? 's' : 'i')
     if (!this.reCache.has(key)) {
       this.reCache.set(key, buildRegExp(rule))
@@ -129,11 +176,11 @@ export default class TriggerEngine {
 
   // Move bounded output and match offsets with the shell, without putting
   // renderer callbacks, compiled expressions or trigger state in tab history.
-  getMoveState () {
+  getMoveState (): TriggerSnapshot {
     return { buf: this.buf, base: this.base, carry: this.decoder.carry, rules: [...this.ruleState], deferred: this.deferred }
   }
 
-  resumeMove (state) {
+  resumeMove (state?: TriggerSnapshot | null) {
     if (state) {
       this.base = state.base
       this.buf = state.buf
@@ -147,10 +194,13 @@ export default class TriggerEngine {
     const rules = new Map(this.rules.map((rule, index) => [this._getRuleKey(rule, index), rule]))
     const pending = this.deferred
     this.deferred = []
-    for (const [key, matched] of pending) this._fire(rules.get(key), matched)
+    for (const [key, matched] of pending) {
+      const rule = rules.get(key)
+      if (rule) this._fire(rule, matched)
+    }
   }
 
-  push (raw, moving = false) {
+  push (raw: string, moving = false) {
     if (!raw) {
       return
     }
@@ -169,7 +219,7 @@ export default class TriggerEngine {
     this._scan(moving)
   }
 
-  _scan (moving) {
+  _scan (moving: boolean) {
     const now = this.now()
     const streamEnd = this.base + this.buf.length
     this.rules.forEach((rule, index) => {
@@ -233,7 +283,7 @@ export default class TriggerEngine {
     })
   }
 
-  _fire (rule, matched) {
+  _fire (rule: Rule, matched: string) {
     try {
       const action = rule.action || { type: 'send', value: '' }
       if (action.type === 'send') {

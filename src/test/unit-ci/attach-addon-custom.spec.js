@@ -792,8 +792,8 @@ test('SSH skips only marked backlog, preserving taps, UTF-8 and large replies im
 })
 
 test('SSH snapshots still trigger automation near the start and across a chunk boundary', async t => {
-  const { createTriggerManager } = await import('../../client/components/terminal/automation/index.js')
-  const { createOutputWatch } = await import('../../client/components/terminal/automation/output-watch.js')
+  const { createTriggerManager } = await import('../../client/components/terminal/automation/index.ts')
+  const { createOutputWatch } = await import('../../client/components/terminal/automation/output-watch.ts')
   const { addon } = await expectTerminal(t)
   const sent = []
   const manager = createTriggerManager({

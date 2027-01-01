@@ -1,9 +1,10 @@
-import { action } from 'manate'
+import { action as manateAction, type writeEmitter } from 'manate'
 import uid from '../common/uid'
 
+const action: typeof writeEmitter.action = manateAction
+
 export default {
-  /** @type {(cmd: string, legacySource?: string) => void} */
-  addCmdHistory: action(function (cmd) {
+  addCmdHistory: action(function (cmd: string, _legacySource?: string) {
     if (!cmd || !cmd.trim()) {
       return
     }
@@ -27,7 +28,7 @@ export default {
     }
   }),
 
-  deleteCmdHistory (cmd) {
+  deleteCmdHistory (cmd: string) {
     const { terminalCommandHistory } = window.store
     const idx = terminalCommandHistory.findIndex(item => item.cmd === cmd)
     if (idx !== -1) {
@@ -39,7 +40,7 @@ export default {
     window.store.terminalCommandHistory = []
   },
 
-  runCmdFromHistory (cmd) {
+  runCmdFromHistory (cmd: string) {
     if (window.store.runQuickCommand(cmd) === false) return
     window.store.addCmdHistory(cmd)
   }

@@ -11,14 +11,33 @@
 // `answer` resolves with what the user typed, or null on cancel. `tabId` is
 // null for a dialog shared by all terminals. close() removes the dialog
 // without answering it.
-export function createAskGroup (open) {
+import type { PromptStep } from './step-runner'
+
+export interface PromptDialogOptions {
+  step: PromptStep
+  tabId: string | null
+  shared: boolean
+}
+
+interface Dialog {
+  answer: Promise<string | null>
+  close(): void
+}
+
+interface Question {
+  step: PromptStep
+  waiting: Map<string, (answer: string | null) => void>
+  dialogs: Map<string | null, Dialog>
+}
+
+export function createAskGroup (open: (options: PromptDialogOptions) => Dialog) {
   let shared = true
   // index => answer given for all terminals
-  const answers = new Map()
+  const answers = new Map<number, string>()
   // index => { step, waiting: Map(tabId => resolve), dialogs: Map(tabId => dialog) }
-  const questions = new Map()
+  const questions = new Map<number, Question>()
 
-  function settle (index, q, tabIds, value) {
+  function settle (index: number, q: Question, tabIds: string[], value: string | null) {
     for (const tabId of tabIds) {
       const resolve = q.waiting.get(tabId)
       if (resolve) {
@@ -32,14 +51,14 @@ export function createAskGroup (open) {
     }
   }
 
-  function closeAll (q) {
+  function closeAll (q: Question) {
     for (const d of q.dialogs.values()) {
       d.close()
     }
     q.dialogs.clear()
   }
 
-  function openDialog (index, q, tabId) {
+  function openDialog (index: number, q: Question, tabId: string | null) {
     const dialog = open({ step: q.step, tabId, shared: tabId === null })
     q.dialogs.set(tabId, dialog)
     dialog.answer.then(value => {
@@ -58,7 +77,7 @@ export function createAskGroup (open) {
     })
   }
 
-  function show (index, q) {
+  function show (index: number, q: Question) {
     closeAll(q)
     if (shared) {
       openDialog(index, q, null)
@@ -69,7 +88,7 @@ export function createAskGroup (open) {
     }
   }
 
-  function setShared (value) {
+  function setShared (value: boolean) {
     if (shared === value) {
       return
     }
@@ -79,16 +98,17 @@ export function createAskGroup (open) {
     }
   }
 
-  function ask (step, index, tabId) {
-    if (shared && answers.has(index)) {
-      return { answer: Promise.resolve(answers.get(index)), cancel () {} }
+  function ask (step: PromptStep, index: number, tabId: string) {
+    const answerForAll = shared ? answers.get(index) : undefined
+    if (answerForAll !== undefined) {
+      return { answer: Promise.resolve(answerForAll), cancel () {} }
     }
     let q = questions.get(index)
     if (!q) {
       q = { step, waiting: new Map(), dialogs: new Map() }
       questions.set(index, q)
     }
-    const answer = new Promise(resolve => q.waiting.set(tabId, resolve))
+    const answer = new Promise<string | null>(resolve => q.waiting.set(tabId, resolve))
     if (!shared) {
       openDialog(index, q, tabId)
     } else if (!q.dialogs.has(null)) {

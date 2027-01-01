@@ -4,7 +4,7 @@
 
 const esc = '\x1b'
 
-const plainKeys = {
+const plainKeys: Record<string, string> = {
   enter: '\r',
   tab: '\t',
   esc,
@@ -31,7 +31,7 @@ const plainKeys = {
 
 // final byte of the cursor key sequences: CSI x normally, SS3 x in
 // application cursor mode
-const cursorKeys = {
+const cursorKeys: Record<string, string> = {
   up: 'A',
   down: 'B',
   right: 'C',
@@ -48,7 +48,7 @@ export const keyNames = [
 
 // Returns the bytes for a key name such as "Enter", "F5" or "Ctrl+C",
 // or '' when the name is unknown. Names are case-insensitive.
-export function keySequence (name, { applicationCursor = false } = {}) {
+export function keySequence (name: string, { applicationCursor = false } = {}) {
   if (!name) {
     return ''
   }

@@ -1,5 +1,5 @@
 import { getTerminalRef } from '../components/common/ref.js'
-import { isTerminalMoving } from './quick-command.js'
+import { isTerminalMoving } from './quick-command.ts'
 
 // Reflect MCP activity on the tab title via tab.mcpStatus
 // (rendered as [running]/[waiting]/[done]/[error] by create-title.jsx).
