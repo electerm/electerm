@@ -17,7 +17,7 @@ interface InteractiveOptions extends PromptOptions {
   bookmarkUsername?: string
   discoverSshKeysWithPassword?: boolean
   confirmResult?: string
-  instructions?: string[]
+  instructions?: string | readonly string[]
   prompts: { prompt: string, echo?: boolean }[]
   submitText?: string
   cancelText?: string
@@ -47,6 +47,9 @@ export default function TermInteractiveUI ({
 }) {
   const [form] = Form.useForm<Answers>()
   const [savePassword, setSavePassword] = useState(false)
+  // SSH keyboard-interactive can supply one note for the entire prompt.
+  const notes = opts.options.instructions
+  const instructions = typeof notes === 'string' ? [notes] : notes || []
   const bookmark = getBookmarkPasswordRequest(opts.options.bookmarkPasswordRequest)
 
   function onCancel () {
@@ -90,7 +93,7 @@ export default function TermInteractiveUI ({
       prompt,
       echo
     } = pro
-    const note = (opts.options.instructions || [])[i]
+    const note = instructions[i]
     const type = echo
       ? 'input'
       : 'password'
@@ -115,7 +118,6 @@ export default function TermInteractiveUI ({
     )
   }
   function renderConfirmBody () {
-    const instructions = opts.options.instructions || []
     return (
       <div>
         {
