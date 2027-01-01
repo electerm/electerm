@@ -2,7 +2,10 @@
  * Field renderers for config-driven forms
  * Maps field types to React components
  */
-import React from 'react'
+import React, { type ClipboardEvent, type FocusEvent, type ReactElement } from 'react'
+import type { RadioChangeEvent } from 'antd'
+import type { AuthType, ConnectionType } from '../../../common/constants/connection'
+import type { BookmarkConfig, BookmarkEditorProps, BookmarkField, BookmarkForm } from '../../../types/bookmark-form'
 import { Form, Input, InputNumber, Select, AutoComplete, Alert, Radio } from 'antd'
 import { ColorPickerItem } from './color-picker-item.tsx'
 import Password from '../../common/password.tsx'
@@ -10,16 +13,16 @@ import SwitchLabel from '../../common/switch.tsx'
 import InputAutoFocus from '../../common/input-auto-focus.tsx'
 import ProxyField from './proxy.tsx'
 import SshAlgorithms from './ssh-algorithms.tsx'
-import SshTunnels from './ssh-tunnels.jsx'
+import SshTunnels from './ssh-tunnels.tsx'
 import SshAgent from './ssh-agent.tsx'
-import ConnectionHopping from './connection-hopping.jsx'
+import ConnectionHopping from './connection-hopping.tsx'
 import TerminalBackgroundField from './terminal-background.tsx'
 import ExecSettingsField from './exec-settings-field.tsx'
-import BookmarkQuickCommands from './quick-commands.jsx'
+import BookmarkQuickCommands from './quick-commands.tsx'
 import TriggersField from '../../triggers/triggers-field.jsx'
-import WatcherEditor from './watchers.jsx'
+import WatcherEditor from './watchers.tsx'
 import ProfileItem from './profile-item.tsx'
-import renderRunScripts from './run-scripts.jsx'
+import renderRunScripts from './run-scripts.tsx'
 import SerialPathSelector from './serial-path-selector.tsx'
 import VvFileField from './vv-file-field.tsx'
 import HostCheck from './host-check.tsx'
@@ -32,17 +35,17 @@ const Fragment = React.Fragment
 const FormItem = Form.Item
 
 const { TextArea } = Input
-const commonRenderTypes = new Set([
-  'input',
-  'textarea',
-  'number',
-  'switch',
-  'select',
-  'autocomplete',
-  'radio',
-  'colorTitle',
-  'password'
-])
+export interface FieldContext extends BookmarkEditorProps {
+  bookmarkType: ConnectionType
+  form: BookmarkForm
+  authType?: AuthType
+  ips: string[]
+  trim(value?: string): string
+  useIp(form: BookmarkForm, ip: string): void
+  handleBlur(e: FocusEvent<globalThis.HTMLInputElement>): void
+  handlePaste(e: ClipboardEvent<globalThis.HTMLInputElement>, form: BookmarkForm): void
+  onChangeAuthType(e: RadioChangeEvent): void
+}
 
 // Editors and notices get a full-width block in the card.
 const wideFieldTypes = new Set([
@@ -62,104 +65,94 @@ const wideFieldTypes = new Set([
   'warning'
 ])
 
-/**
- * Render a single form item based on config
- * @param {Object} item - Field configuration with type, name, label, rules, etc.
- * @param {Object} formItemLayout - Ant Design form layout
- * @param {Object} form - Ant Design form instance
- * @param {Object} ctxProps - Context props (bookmarkGroups, formData, etc.)
- * @param {number} index - Index for key generation
- * @returns {JSX.Element|null} Rendered form item
- */
-export function renderFormItem (item, formItemLayout, form, ctxProps, index) {
-  const { type, name, label, rules, valuePropName, hidden, normalize } = item
+export function renderFormItem (
+  item: BookmarkField,
+  formItemLayout: BookmarkConfig['layout'],
+  form: BookmarkForm,
+  ctxProps: FieldContext
+): ReactElement | null {
+  const { type, name, rules, hidden, showWhen } = item
 
-  if (item.showWhen) {
+  if (showWhen) {
     return (
       <FormItem key={name} noStyle shouldUpdate>
-        {() => item.showWhen(form.getFieldsValue())
-          ? renderFormItem({ ...item, showWhen: null }, formItemLayout, form, ctxProps, index)
+        {() => showWhen(form.getFieldsValue())
+          ? renderFormItem({ ...item, showWhen: undefined }, formItemLayout, form, ctxProps)
           : null}
       </FormItem>
     )
   }
 
   // Render simple AntD controls directly inside Form.Item
-  if (commonRenderTypes.has(type)) {
-    const cls = hidden ? 'hide' : undefined
-    let control = null
-    switch (type) {
-      case 'input':
-        control = <Input {...item.props} />
-        break
-      case 'textarea':
-        control = <TextArea autoSize={{ minRows: 1 }} {...item.props} />
-        break
-      case 'number':
-        control = <InputNumber min={1} max={65535} step={1} {...item.props} />
-        break
-      case 'switch':
-        control = <SwitchLabel {...item.props} />
-        break
-      case 'select':
-        control = <Select options={item.options} {...item.props} />
-        break
-      case 'autocomplete':
-        control = <AutoComplete options={item.options} {...item.props} />
-        break
-      case 'radio':
-        control = (
-          <Radio.Group
-            options={item.options}
-            optionType='button'
-            buttonStyle='solid'
-            size='small'
-            {...item.props}
-          />
-        )
-        break
-      case 'colorTitle':
-        control = <InputAutoFocus skipOnMobile prefix={<ColorPickerItem />} {...item.props} />
-        break
-      case 'password':
-        control = <Password {...item.props} />
-        break
-      default:
-        control = null
+  let control: ReactElement
+  switch (type) {
+    case 'input':
+      control = <Input {...item.props} />
+      break
+    case 'textarea':
+      control = <TextArea autoSize={{ minRows: 1 }} {...item.props} />
+      break
+    case 'number':
+      control = (
+        <InputNumber
+          min={1} max={65535} step={1}
+          {...item.props}
+          placeholder={item.props?.placeholder?.toString()}
+        />
+      )
+      break
+    case 'switch':
+      control = <SwitchLabel {...item.props} />
+      break
+    case 'select':
+      control = <Select options={item.options} {...item.props} />
+      break
+    case 'autocomplete':
+      control = <AutoComplete options={item.options} {...item.props} />
+      break
+    case 'radio':
+      control = (
+        <Radio.Group
+          options={item.options}
+          optionType='button'
+          buttonStyle='solid'
+          size='small'
+          {...item.props}
+        />
+      )
+      break
+    case 'colorTitle':
+      control = <InputAutoFocus skipOnMobile prefix={<ColorPickerItem />} {...item.props} />
+      break
+    case 'password':
+      control = <Password {...item.props} />
+      break
+    default: {
+      const node = renderCustomItem(item, form, ctxProps)
+      if (!node) return null
+      return wideFieldTypes.has(type) ? <div key={name} className='bf-wide'>{node}</div> : node
     }
-    if (!control) return null
-    const formItemProps = {
-      ...formItemLayout,
-      className: cls,
-      label: typeof label === 'string' ? label : label(),
-      extra: item.extra,
-      name,
-      rules,
-      valuePropName,
-      normalize
-    }
-    return (
-      <FormItem
-        key={name}
-        {...formItemProps}
-      >
-        {control}
-      </FormItem>
-    )
   }
 
-  // Render complex/custom components directly (no extra wrapper component)
-  const node = renderCustomItem(item, form, ctxProps)
-  if (!node) {
-    return null
-  }
-  if (wideFieldTypes.has(type)) {
-    return <div key={name} className='bf-wide'>{node}</div>
-  }
-  return node
+  const { label } = item
+  return (
+    <FormItem
+      key={name}
+      {...formItemLayout}
+      className={hidden ? 'hide' : undefined}
+      label={typeof label === 'string' ? label : label()}
+      extra={item.extra}
+      name={name}
+      rules={rules}
+      valuePropName={item.type === 'switch' ? item.valuePropName : undefined}
+      normalize={'normalize' in item ? item.normalize : undefined}
+    >
+      {control}
+    </FormItem>
+  )
 }
 
-function renderCustomItem (item, form, ctxProps) {
+function renderCustomItem (item: BookmarkField, form: BookmarkForm, ctxProps: FieldContext) {
   const { type, name } = item
   switch (type) {
     case 'wiki':

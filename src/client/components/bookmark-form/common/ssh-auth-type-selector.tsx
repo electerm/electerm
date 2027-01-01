@@ -2,7 +2,7 @@ import { Radio, Form, type RadioChangeEvent } from 'antd'
 import { authTypeMap, type AuthType } from '../../../common/constants/connection'
 import { tailFormItemLayout } from '../../../common/form-layout'
 
-const authTypes = Object.values(authTypeMap)
+export const authTypes = Object.values(authTypeMap)
 const RadioButton = Radio.Button
 const RadioGroup = Radio.Group
 const e = window.translate
@@ -12,6 +12,10 @@ interface Props {
   authType?: AuthType
   handleChangeAuthType: (event: RadioChangeEvent) => void
   filterAuthType?: (type: AuthType) => boolean
+}
+
+export function selectedAuthType (value: unknown) {
+  return authTypes.find(type => type === (value || authTypeMap.password))
 }
 
 export function authLabel (type: AuthType) {

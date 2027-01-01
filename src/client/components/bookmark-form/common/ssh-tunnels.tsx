@@ -1,7 +1,9 @@
 import {
   Form,
   Input,
-  Table
+  Table,
+  type FormInstance,
+  type TableColumnsType
 } from 'antd'
 import { useState } from 'react'
 import { MinusCircleFilled, EditOutlined } from '@ant-design/icons'
@@ -9,29 +11,39 @@ import { tailFormItemLayout } from '../../../common/form-layout'
 import formatSshTunnel from '../../../common/format-ssh-tunnel'
 import uid from '../../../common/uid'
 import Modal from '../../common/modal'
-import SshTunnelForm, { defaultInitialValues } from './ssh-tunnel-form'
+import SshTunnelForm, { defaultInitialValues, type Tunnel } from './ssh-tunnel-form'
+import type { BookmarkFormValues } from '../../../types/bookmark-form'
 
 const FormItem = Form.Item
 const e = window.translate
 
-export default function renderSshTunnels (props) {
+interface Props {
+  form: FormInstance<BookmarkFormValues>
+  formData?: BookmarkFormValues
+}
+
+export default function renderSshTunnels (props: Props) {
   const {
     form,
     formData
   } = props
-  const [formChild] = Form.useForm()
-  const [editFormChild] = Form.useForm()
+  const [formChild] = Form.useForm<Tunnel>()
+  const [editFormChild] = Form.useForm<Tunnel>()
   const [initialValues] = useState(defaultInitialValues)
-  const [editModalVisible, setEditModalVisible] = useState(false)
-  const [editingItem, setEditingItem] = useState(null)
-  const [list, setList] = useState(formData.sshTunnels || [])
-  function handleFinish (data) {
+  const [editingItem, setEditingItem] = useState<Tunnel | null>(null)
+  const [list, setList] = useState(formData?.sshTunnels || [])
+
+  function getTunnels (): Tunnel[] {
+    return form.getFieldValue('sshTunnels') || []
+  }
+
+  function handleFinish (data: Tunnel) {
     const nd = {
       ...data,
       id: uid()
     }
     const v = [
-      ...(form.getFieldValue('sshTunnels') || []),
+      ...getTunnels(),
       nd
     ]
     form.setFieldsValue({
@@ -46,54 +58,50 @@ export default function renderSshTunnels (props) {
     formChild.resetFields()
   }
 
-  function remove (id) {
+  function remove (id: Tunnel['id']) {
     setList(old => {
       return old.filter(i => i.id !== id)
     })
-    const v = (form.getFieldValue('sshTunnels') || []).filter(i => i.id !== id)
+    const v = getTunnels().filter(i => i.id !== id)
     form.setFieldsValue({
       sshTunnels: v
     })
     formChild.resetFields()
   }
 
-  function openEdit (record) {
+  function openEdit (record: Tunnel) {
     setEditingItem(record)
-    setEditModalVisible(true)
     setTimeout(() => {
       editFormChild.setFieldsValue(record)
     }, 100)
   }
 
-  function handleEditFinish (data) {
+  function handleEditFinish (data: Tunnel) {
+    if (!editingItem) return
     const updatedItem = {
       ...data,
       id: editingItem.id
     }
     setList(old => old.map(item => item.id === editingItem.id ? updatedItem : item))
-    const v = (form.getFieldValue('sshTunnels') || []).map(
+    const v = getTunnels().map(
       item => item.id === editingItem.id ? updatedItem : item
     )
     form.setFieldsValue({
       sshTunnels: v
     })
-    setEditModalVisible(false)
-    setEditingItem(null)
-    editFormChild.resetFields()
+    closeEditModal()
   }
 
   function closeEditModal () {
-    setEditModalVisible(false)
     setEditingItem(null)
     editFormChild.resetFields()
   }
 
-  const cols = [
+  const cols: TableColumnsType<Tunnel & { index: number }> = [
     {
       title: 'NO.',
       dataIndex: 'index',
-      key: 'index',
-      render: (k) => k
+      key: 'index'
     }, {
       title: e('sshTunnel'),
       key: 'sshTunnel',
@@ -104,7 +112,7 @@ export default function renderSshTunnels (props) {
       title: e('op'),
       key: 'op',
       dataIndex: 'id',
-      render: (id, record) => {
+      render: (_, record) => {
         return (
           <span>
             <EditOutlined
@@ -113,7 +121,7 @@ export default function renderSshTunnels (props) {
             />
             <MinusCircleFilled
               className='pointer'
-              onClick={() => remove(id)}
+              onClick={() => remove(record.id)}
             />
           </span>
         )
@@ -154,16 +162,16 @@ export default function renderSshTunnels (props) {
         initialValues={initialValues}
         onFinish={handleFinish}
       />
-      {editModalVisible && (
+      {editingItem && (
         <Modal
-          open={editModalVisible}
+          open
           onCancel={closeEditModal}
           footer={null}
           title={e('edit') + ' ' + e('sshTunnel')}
           width={600}
         >
           <SshTunnelForm
-            key={editingItem?.id}
+            key={editingItem.id}
             formChild={editFormChild}
             initialValues={editingItem}
             onFinish={handleEditFinish}

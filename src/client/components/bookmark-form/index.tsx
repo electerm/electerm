@@ -2,7 +2,9 @@
  * Config-driven bookmark form (drop-in replacement)
  */
 import { PureComponent } from 'react'
-import { Radio, Button } from 'antd'
+import { Radio, Button, type RadioChangeEvent } from 'antd'
+import type { BookmarkEditorProps, BookmarkForm, BookmarkConfigs } from '../../types/bookmark-form'
+import type { ConnectionType } from '../../common/constants/connection'
 import {
   settingMap,
   connectionMap,
@@ -10,7 +12,7 @@ import {
 } from '../../common/constants'
 import createTitle, { createTitleWithTag } from '../../common/create-title'
 import { BookOutlined, RobotOutlined } from '@ant-design/icons'
-import sessionConfig from './config/session-config'
+import protocolsByType from './config/session-config'
 import renderForm from './render-form'
 import AIBookmarkForm from './ai-bookmark-form'
 import CopyBookmark from './copy-bookmark'
@@ -19,16 +21,28 @@ import { isAIDisabled } from '../../common/ai-feature'
 import './bookmark-form.styl'
 
 const e = window.translate
+const sessionConfig: BookmarkConfigs = protocolsByType
 
-export default class BookmarkIndex2 extends PureComponent {
-  constructor (props) {
+function isProtocol (value: unknown): value is ConnectionType {
+  return typeof value === 'string' && Object.hasOwn(sessionConfig, value)
+}
+
+const protocols = Object.keys(sessionConfig).filter(isProtocol)
+
+interface State {
+  bookmarkType: ConnectionType
+  aiMode: boolean
+}
+
+export default class BookmarkIndex extends PureComponent<BookmarkEditorProps, State> {
+  declare timer1?: ReturnType<typeof setTimeout>
+  declare form?: BookmarkForm | null
+
+  constructor (props: BookmarkEditorProps) {
     super(props)
-    let initType = props.formData.type
-    if (typeof initType !== 'string' || !Object.hasOwn(sessionConfig, initType)) {
-      initType = connectionMap.ssh
-    }
+    const initial = props.formData.type
     this.state = {
-      bookmarkType: initType,
+      bookmarkType: isProtocol(initial) ? initial : connectionMap.ssh,
       aiMode: this.getInitAiModeState()
     }
   }
@@ -52,12 +66,13 @@ export default class BookmarkIndex2 extends PureComponent {
     return true
   }
 
-  handleChange = (event) => {
-    this.setState({ bookmarkType: event.target.value })
+  handleChange = (event: RadioChangeEvent) => {
+    const value: unknown = event.target.value
+    if (isProtocol(value)) this.setState({ bookmarkType: value })
   }
 
   // the form instance lives in FormRenderer, the copy menu lives in the header
-  handleFormReady = (form) => {
+  handleFormReady = (form: BookmarkForm | null) => {
     this.form = form
   }
 
@@ -77,10 +92,10 @@ export default class BookmarkIndex2 extends PureComponent {
     this.setState(prev => ({ aiMode: !prev.aiMode }))
   }
 
-  renderTypes (bookmarkType, isNew, keys) {
+  renderTypes (bookmarkType: ConnectionType, isNew: boolean) {
     if (!isNew || this.state.aiMode) return null
     const supported = window.et.supportSessionTypes
-    const filtered = keys.filter(k =>
+    const filtered = protocols.filter(k =>
       (!sessionConfig[k].desktopOnly || !window.et.isWebApp) &&
       (!Array.isArray(supported) || supported.includes(k))
     )
@@ -102,7 +117,7 @@ export default class BookmarkIndex2 extends PureComponent {
     )
   }
 
-  renderTitle (formData, isNew) {
+  renderTitle (formData: BookmarkEditorProps['formData'], isNew: boolean) {
     if (isNew) return null
     return (
       <span className='bf-title-tag' title={createTitle(formData)}>
@@ -111,7 +126,7 @@ export default class BookmarkIndex2 extends PureComponent {
     )
   }
 
-  renderAIButton (isNew) {
+  renderAIButton (isNew: boolean) {
     if (!isNew || this.state.aiMode || isAIDisabled()) {
       return null
     }
@@ -150,7 +165,6 @@ export default class BookmarkIndex2 extends PureComponent {
     if (type !== settingMap.bookmarks) return null
     const { bookmarkType } = this.state
     const isNew = isNewBookmarkId(id)
-    const keys = Object.keys(sessionConfig)
     return (
       <div className='form-wrap bookmark-form-wrap pd1x'>
         <div className='form-title bf-header'>
@@ -167,7 +181,7 @@ export default class BookmarkIndex2 extends PureComponent {
               <CopyBookmark getValues={this.getFormValues} />
             </div>
           </div>
-          {this.renderTypes(bookmarkType, isNew, keys)}
+          {this.renderTypes(bookmarkType, isNew)}
         </div>
         {this.renderForm()}
       </div>

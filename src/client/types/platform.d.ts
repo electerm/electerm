@@ -124,6 +124,7 @@ export interface ClientEnvironment extends IconPaths {
   versionFile?: string
   widgetRegistryUrl?: string
   openBookmarkWithAIMode?: boolean
+  supportSessionTypes?: readonly string[]
   commonWs?: CommonSocket
   wsOpened?: boolean
   openFileSocket?(session: FileSession, channel: SessionChannel): Promise<FileSocket>

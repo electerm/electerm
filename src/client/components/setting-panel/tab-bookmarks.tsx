@@ -1,4 +1,5 @@
 import type { SettingsTabProps } from './setting-modal'
+import { normalizeIcon } from '../../common/icon-value.ts'
 import SettingCol from './col'
 import BookmarkForm from '../bookmark-form'
 import TreeList from './bookmark-tree-list'
@@ -32,6 +33,10 @@ export default function TabBookmarks (props: SettingsTabProps) {
         <BookmarkForm
           key={getRowKey(settingItem.id, false)}
           {...formProps}
+          type={settingTab}
+          formData={'bookmarkIds' in settingItem
+            ? { ...settingItem, icon: normalizeIcon(settingItem.icon) }
+            : settingItem}
         />
       </SettingCol>
     </div>

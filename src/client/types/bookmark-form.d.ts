@@ -1,4 +1,4 @@
-import type { FormItemProps, InputProps } from 'antd'
+import type { AlertProps, FormInstance, FormItemProps, InputProps, RadioGroupProps, SelectProps } from 'antd'
 import type { TextAreaProps } from 'antd/es/input/TextArea'
 import type { ComponentProps, ReactNode } from 'react'
 import type { DataId } from '../common/bookmark-types'
@@ -7,8 +7,14 @@ import type { Watcher } from '../common/custom-watcher'
 import type defaultSettings from '../common/default-setting'
 import type { formItemLayout } from '../common/form-layout'
 import type formatSshTunnel from '../common/format-ssh-tunnel'
+import type InputAutoFocus from '../components/common/input-auto-focus'
+import type SerialPathSelector from '../components/bookmark-form/common/serial-path-selector'
+import type SshAuthSelector from '../components/bookmark-form/common/ssh-auth-selector'
+import type SshAuthTypeSelector from '../components/bookmark-form/common/ssh-auth-type-selector'
+import type SshHostSelector from '../components/bookmark-form/common/ssh-host-selector'
 import type SwitchLabel from '../components/common/switch'
-import type { Profile } from '../models/profile'
+import type { Endpoint, Profile } from '../models/profile'
+import type { ClientStore } from './platform'
 import type { Bookmark, StoredBookmarkGroup } from '../store/init-state'
 
 type TextName = 'host' | 'title' | 'username' | 'user' | 'loginPrompt' | 'passwordPrompt' | 'type' |
@@ -29,6 +35,12 @@ type Script =
   | { type?: 'command', delay?: number | string | null, script?: string | null }
   | { type: 'expect', prompt?: string, response?: string }
 
+export interface BookmarkHop extends Endpoint {
+  sshAgent?: string
+  useSshAgent?: boolean
+  bookmarkId?: DataId
+}
+
 // A form can edit a sparse imported row, including options owned by other protocols.
 export interface BookmarkFormValues extends Partial<Bookmark>,
   Partial<Record<TextName | TextAreaName | SelectName, string>>,
@@ -47,6 +59,7 @@ export interface BookmarkFormValues extends Partial<Bookmark>,
   terminalBackground?: Partial<TerminalBackgroundDefaults>
   runScripts?: Script[]
   sshTunnels?: Tunnel[]
+  connectionHoppings?: readonly BookmarkHop[]
   watchers?: Partial<Watcher>[]
 }
 
@@ -62,6 +75,18 @@ export interface BookmarkInitProps {
   store?: { config?: { terminalType?: string } }
 }
 
+export type BookmarkEditorProps = Pick<ClientStore,
+  'bookmarks' | 'bookmarkGroups' | 'currentBookmarkGroupId' | 'serials' | 'loaddingSerials'
+> & {
+  store: ClientStore
+  type: 'bookmarks'
+  formData: BookmarkDefaults
+  hide(): void
+}
+
+export type BookmarkForm = FormInstance<BookmarkFormValues>
+export type FormReady = (form: BookmarkForm | null) => void
+
 type FieldLabel = string | (() => ReactNode)
 type Options<T> = { label: ReactNode, value: T }[]
 type ProfileFilter = (profile: Profile) => boolean
@@ -74,12 +99,13 @@ interface NumberRange {
 type InputField =
   | { type: 'input', name: TextName, props?: InputProps, normalize?: (value?: string) => string | undefined }
   | { type: 'textarea', name: TextAreaName, props?: TextAreaProps }
-  | { type: 'colorTitle', name: 'title' }
-  | { type: 'password', name: 'password' }
+  | { type: 'radio', name: string, options: RadioGroupProps['options'], props?: RadioGroupProps }
+  | { type: 'colorTitle', name: 'title', props?: ComponentProps<typeof InputAutoFocus> }
+  | { type: 'password', name: 'password', props?: InputProps }
   | { type: 'number', name: NumberName | 'port', props?: NumberRange & { placeholder?: number | string } } & NumberRange
   | { type: 'switch', name: SwitchName, valuePropName: 'checked', props?: ComponentProps<typeof SwitchLabel> }
-  | { type: 'select', name: SelectName, options: Options<string> }
-  | { type: 'select', name: 'dataBits' | 'stopBits', options: Options<number> }
+  | { type: 'select', name: SelectName, options: Options<string>, props?: SelectProps }
+  | { type: 'select', name: 'dataBits' | 'stopBits', options: Options<number>, props?: SelectProps }
   | {
       type: 'autocomplete'
       name: 'envLang' | 'term' | 'baudRate'
@@ -89,6 +115,7 @@ type InputField =
     }
 
 type CustomField =
+  | { type: 'info' | 'warning' | 'alert', name: string, props?: AlertProps }
   | { type: 'categorySelect', name: 'category' }
   | { type: 'proxy', name: 'proxy' }
   | { type: 'terminalBackground', name: 'terminalBackground' }
@@ -100,14 +127,14 @@ type CustomField =
   | { type: 'sshTunnels', name: '__tunnels__' }
   | { type: 'connectionHopping', name: '__hopping__' }
   | { type: 'sshAlgorithms', name: '__sshAlgorithms__' }
-  | { type: 'sshHostSelector', name: 'host' }
+  | { type: 'sshHostSelector', name: 'host', props?: Partial<ComponentProps<typeof SshHostSelector>> }
   | { type: 'sshAgent', name: 'useSshAgent' }
-  | { type: 'sshAuthTypeSelector', name: 'authType' }
-  | { type: 'sshAuthSelector', name: '__auth__', formItemName: 'password', profileFilter?: ProfileFilter }
+  | { type: 'sshAuthTypeSelector', name: 'authType', props?: Partial<ComponentProps<typeof SshAuthTypeSelector>> }
+  | { type: 'sshAuthSelector', name: '__auth__', formItemName: 'password', profileFilter?: ProfileFilter, props?: Partial<ComponentProps<typeof SshAuthSelector>> }
   | { type: 'profileItem', name: '__profile__', profileFilter: ProfileFilter }
   | { type: 'wiki', name: string, link: string }
   | { type: 'hostCheck', name: '__hostCheck__' }
-  | { type: 'serialPathSelector', name: 'path' }
+  | { type: 'serialPathSelector', name: 'path', props?: Partial<ComponentProps<typeof SerialPathSelector>> }
   | { type: 'vvFile', name: '__vv__' }
 
 export type BookmarkField = {

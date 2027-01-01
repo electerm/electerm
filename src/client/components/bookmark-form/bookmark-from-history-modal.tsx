@@ -11,6 +11,8 @@ import { PlusOutlined } from '@ant-design/icons'
 import Modal from '../common/modal'
 import { refsStatic } from '../common/ref'
 import { defaultBookmarkGroupId } from '../../common/constants'
+import type { DataId } from '../../common/bookmark-types'
+import type { Bookmark, HistoryEntry, StoredBookmarkGroup } from '../../store/init-state'
 import generate from '../../common/uid'
 import copy from 'json-deep-copy'
 
@@ -22,8 +24,16 @@ const AICategorySelect = lazy(() => import('./common/ai-category-select'))
 
 const e = window.translate
 
-export default class BookmarkFromHistoryModal extends React.PureComponent {
-  state = {
+type HistoryTab = NonNullable<HistoryEntry['tab']>
+
+interface State {
+  visible: boolean
+  tab: HistoryTab | null
+  selectedCategory: DataId
+}
+
+export default class BookmarkFromHistoryModal extends React.PureComponent<object, State> {
+  state: State = {
     visible: false,
     tab: null,
     selectedCategory: defaultBookmarkGroupId
@@ -33,10 +43,11 @@ export default class BookmarkFromHistoryModal extends React.PureComponent {
     refsStatic.add('bookmark-from-history-modal', this)
   }
 
-  show (tab) {
+  show (tab: HistoryTab) {
+    const snapshot: HistoryTab = copy(tab)
     this.setState({
       visible: true,
-      tab: upgradeSshBookmark(copy(tab)),
+      tab: upgradeSshBookmark(snapshot),
       selectedCategory: defaultBookmarkGroupId
     })
   }
@@ -53,7 +64,7 @@ export default class BookmarkFromHistoryModal extends React.PureComponent {
     const { tab } = this.state
     if (!tab) return null
 
-    const r = {
+    const r: Bookmark = {
       ...tab,
       id: generate()
     }
@@ -63,17 +74,18 @@ export default class BookmarkFromHistoryModal extends React.PureComponent {
   }
 
   handleConfirm = () => {
-    const { tab, selectedCategory } = this.state
-    if (!tab) {
+    const { selectedCategory } = this.state
+    const bookmark = this.buildBookmark()
+    if (!bookmark) {
       return
     }
 
     const { store } = window
     // A peer can replace every folder while the dialog is open.
-    const existing = store.bookmarkGroups.find(g => g.id === selectedCategory) ||
-      store.bookmarkGroups.find(g => g.id === defaultBookmarkGroupId)
+    const findGroup = (id: DataId) => store.bookmarkGroups.find((g): g is StoredBookmarkGroup =>
+      typeof g !== 'string' && g.id === id)
+    const existing = findGroup(selectedCategory) || findGroup(defaultBookmarkGroupId)
     const group = existing || store.createDefaultBookmarkGroup()
-    const bookmark = this.buildBookmark()
     bookmark.color = group.color
     store.addItem(bookmark, 'bookmarks')
     group.bookmarkIds = [...(group.bookmarkIds || []), bookmark.id]
@@ -92,7 +104,7 @@ export default class BookmarkFromHistoryModal extends React.PureComponent {
     const bookmark = this.buildBookmark()
     const bookmarkJson = JSON.stringify(bookmark, null, 2)
     const { bookmarkGroups } = window.store
-    const categories = bookmarkGroups.some(g => g.id === defaultBookmarkGroupId)
+    const categories = bookmarkGroups.some(g => typeof g !== 'string' && g.id === defaultBookmarkGroupId)
       ? bookmarkGroups
       : [window.store.createDefaultBookmarkGroup(), ...bookmarkGroups]
 

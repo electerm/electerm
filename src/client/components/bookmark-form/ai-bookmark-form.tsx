@@ -1,8 +1,8 @@
 /**
  * AI-powered bookmark generation form
  */
-import { useState, useEffect } from 'react'
-import { Button, Input, Space, Alert, Progress } from 'antd'
+import { useState, useEffect, type ComponentProps } from 'react'
+import { Button, Input, Space, Alert, Progress, type ButtonProps } from 'antd'
 import message from '../common/message'
 import {
   RobotOutlined,
@@ -18,6 +18,7 @@ import {
 import SimpleEditor from '../text-editor/simple-editor'
 import { copy } from '../../common/clipboard'
 import download from '../../common/download'
+import { errorText } from '../../common/error-text'
 import { useAIConfig } from '../ai/ai-config-modal'
 import { appendMandatoryGuardrails } from '../ai/ai-guardrails'
 import AICategorySelect from './common/ai-category-select.tsx'
@@ -28,8 +29,10 @@ import { fixBookmarkData } from './fix-bookmark-default.ts'
 import generate from '../../common/id-with-stamp'
 import AiHistory, { addHistoryItem } from '../ai/ai-history.jsx'
 import { getItem, setItem } from '../../common/safe-local-storage'
-import { runImportTask } from '../../common/import-task'
-import { validateImportIds } from '../../common/validate-import-ids.ts'
+import { runImportTask, type ImportProgress } from '../../common/import-task'
+import { validateImportIds, type ImportRow } from '../../common/validate-import-ids.ts'
+import type { DataId } from '../../common/bookmark-types'
+import type { Bookmark, StoredBookmarkGroup } from '../../store/init-state'
 
 const STORAGE_KEY_DESC = 'ai_bookmark_description'
 const STORAGE_KEY_HISTORY = 'ai_bookmark_history'
@@ -37,7 +40,11 @@ const EVENT_NAME_HISTORY = 'ai-bookmark-history-update'
 const { TextArea } = Input
 const e = window.translate
 
-export default function AIBookmarkForm (props) {
+interface Props {
+  onCancel?: () => void
+}
+
+export default function AIBookmarkForm (props: Props) {
   const { onCancel } = props
   const { ensureAIConfig, configModal } = useAIConfig()
   const [description, setDescription] = useState(() => getItem(STORAGE_KEY_DESC) || '')
@@ -45,8 +52,8 @@ export default function AIBookmarkForm (props) {
   const [showConfirm, setShowConfirm] = useState(false)
   const [editMode, setEditMode] = useState(false)
   const [editorText, setEditorText] = useState('')
-  const [selectedCategory, setSelectedCategory] = useState('default')
-  const [confirmProgress, setConfirmProgress] = useState(null)
+  const [selectedCategory, setSelectedCategory] = useState<DataId>('default')
+  const [confirmProgress, setConfirmProgress] = useState<Pick<ImportProgress, 'current' | 'total'> | null>(null)
 
   useEffect(() => {
     setItem(STORAGE_KEY_DESC, description)
@@ -62,6 +69,7 @@ export default function AIBookmarkForm (props) {
 
     try {
       const config = window.store.activeAIConfig
+      if (!config) return
       const prompt = buildPrompt(description)
 
       const aiResponse = await window.pre.runGlobalAsync(
@@ -81,7 +89,6 @@ export default function AIBookmarkForm (props) {
         throw new Error(aiResponse.error)
       }
 
-      let bookmarkData
       if (aiResponse && aiResponse.response) {
         // Normalize response payload to string before JSON extraction.
         const rawResponse = aiResponse.response
@@ -106,7 +113,7 @@ export default function AIBookmarkForm (props) {
         }
         jsonStr = jsonStr.trim()
 
-        bookmarkData = getGeneratedData(jsonStr)
+        const bookmarkData = getGeneratedData(jsonStr)
         const pretty = JSON.stringify(bookmarkData, null, 2)
         setEditorText(pretty)
         // set default category when preview opens
@@ -116,7 +123,7 @@ export default function AIBookmarkForm (props) {
       }
     } catch (error) {
       console.error('AI bookmark generation error:', error)
-      message.error('Can not generate bookmarks from AI response: ' + error.message)
+      message.error('Can not generate bookmarks from AI response: ' + errorText(error))
     } finally {
       setLoading(false)
     }
@@ -124,24 +131,21 @@ export default function AIBookmarkForm (props) {
 
   function getGeneratedData (txt = editorText) {
     if (!txt) return []
-    let parsed = null
+    let parsed: unknown
     try {
       parsed = JSON.parse(txt)
     } catch (err) {
       return []
     }
     if (!parsed) return []
-    const arr = Array.isArray(parsed) ? parsed : [parsed]
-    return arr.map(d => fixBookmarkData(d))
+    const arr: unknown[] = Array.isArray(parsed) ? parsed : [parsed]
+    return arr.map(d => d && typeof d === 'object' ? fixBookmarkData(d) : d)
   }
 
-  const createBookmark = (bm) => {
+  const createBookmark = (bm: ImportRow) => {
     const { store } = window
     const { addItem } = store
-    const fixedBm = fixBookmarkData(bm)
-    if (!fixedBm.id) {
-      fixedBm.id = generate()
-    }
+    const fixedBm: Bookmark = Object.assign(fixBookmarkData(bm), { id: bm.id || generate() })
     if (fixedBm.connectionHoppings?.length) {
       fixedBm.hasHopping = true
     }
@@ -152,7 +156,8 @@ export default function AIBookmarkForm (props) {
     // Ensure the bookmark id is registered in its group
     try {
       const groupId = fixedBm.category || selectedCategory || 'default'
-      const group = window.store.bookmarkGroups.find(g => g.id === groupId)
+      const group = store.bookmarkGroups.find((g): g is StoredBookmarkGroup =>
+        typeof g !== 'string' && g.id === groupId)
       if (group) {
         group.bookmarkIds = [
           ...new Set([...(group.bookmarkIds || []), fixedBm.id])
@@ -198,7 +203,7 @@ export default function AIBookmarkForm (props) {
       message.success(e('Done'))
     } catch (error) {
       console.error('AI bookmark creation error:', error)
-      message.error('Can not create bookmarks from AI response: ' + error.message)
+      message.error('Can not create bookmarks from AI response: ' + errorText(error))
     } finally {
       setConfirmProgress(null)
     }
@@ -247,9 +252,9 @@ export default function AIBookmarkForm (props) {
     setEditMode(!editMode)
   }
 
-  const handleEditorChange = (e) => {
+  const handleEditorChange = (e: string | { target: { value: string } }) => {
     // SimpleEditor passes event-like or value via onChange
-    const val = e && e.target ? e.target.value : e
+    const val = typeof e === 'string' ? e : e.target.value
     setEditorText(val)
   }
 
@@ -325,7 +330,7 @@ export default function AIBookmarkForm (props) {
     )
   }
 
-  const textAreaProps = {
+  const textAreaProps: ComponentProps<typeof TextArea> = {
     value: description,
     onChange: e => setDescription(e.target.value),
     placeholder: e('createBookmarkByAI'),
@@ -333,7 +338,7 @@ export default function AIBookmarkForm (props) {
     disabled: loading
   }
 
-  const generateBtnProps = {
+  const generateBtnProps: ButtonProps = {
     type: 'primary',
     onClick: handleGenerate,
     disabled: !description.trim(),
