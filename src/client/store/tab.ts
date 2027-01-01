@@ -4,6 +4,7 @@
 
 import { isEqual } from 'lodash-es'
 import {
+  isSplitLayout,
   splitConfig,
   statusMap,
   paneMap,
@@ -26,8 +27,19 @@ import { publishTabEvent } from '../common/widget-tab-events'
 import { isTabInUse } from '../common/tab-in-use'
 import { tabsInDisplayOrder } from '../common/tab-order'
 import confirmCloseTabs from '../components/tabs/confirm-close-tabs'
+import type { StoreTab } from './init-state'
+import type { StoreConfig } from '../types/platform'
+import type { DataId } from '../common/bookmark-types'
+import type { MovePosition, PendingTabMove, TabOffer } from '../types/tab-move'
+import type { Without } from '../models/overlay'
 
-export function captureSshSessionState (tab, config) {
+export type TabInput = Partial<Without<StoreTab, 'batch'>> & { batch?: number | string }
+
+export function paneCount (layout: string) {
+  return isSplitLayout(layout) ? splitConfig[layout].children : 1
+}
+
+export function captureSshSessionState (tab: StoreTab, config: Partial<StoreConfig>): StoreTab['_reloadState'] {
   return shouldCaptureTerminalReloadState(tab, config)
     ? getTerminalRef(tab.id)?.getReloadState?.()
     : undefined
@@ -35,13 +47,13 @@ export function captureSshSessionState (tab, config) {
 
 // The native Windows client runs independently. Processing would launch
 // a second mstsc instance when the replacement tab mounts.
-export function reopenedStatus (tab) {
+export function reopenedStatus (tab: StoreTab) {
   return isNativeRdpTab(tab) ? statusMap.default : statusMap.processing
 }
 
 // Check at drop time, before loading the move code, and again after any
 // wait. A short command can finish while a new chunk or window loads.
-export function canMoveDuringCommands (tabId) {
+export function canMoveDuringCommands (tabId: string) {
   const { store } = window
   // Batch Operations keeps its target in this window between steps,
   // including delays when neither a command nor a transfer is active.
@@ -66,8 +78,7 @@ export default {
     return updateCount()
   },
 
-  /** @returns {import('./init-state.ts').StoreTab[]} */
-  getTabs () {
+  getTabs (): StoreTab[] {
     return window.store.tabs
   },
 
@@ -84,19 +95,18 @@ export default {
     })
   },
 
-  /** @param {import('./init-state.ts').StoreTab[]} list */
-  setTabs (list) {
+  setTabs (list: StoreTab[]) {
     window.store.tabs = list
   },
 
-  delTab (id) {
+  delTab (id: string) {
     return window.store.removeTabs({ id })
   },
 
-  confirmClosing (getClosing, onOk) {
+  confirmClosing (getClosing: () => readonly StoreTab[], onOk: () => void) {
     // Connections, transfers and IPC can change the list behind the dialog.
     // Only ask again if the action would now end an unlisted session.
-    function check (confirmed = new Set()) {
+    function check (confirmed = new Set<string>()): void {
       if (!window.store.config.confirmBeforeCloseTab) return onOk()
       const inUse = getClosing().filter(isTabInUse)
       if (inUse.every(tab => confirmed.has(tab.id))) return onOk()
@@ -111,31 +121,32 @@ export default {
   // exit, "exit gracefully", move to another window, MCP, widgets) use delTab,
   // which never asks.
   // `nextId` is the tab to show when the active one is closed.
-  closeTabs (closing, nextId) {
+  closeTabs (closing: readonly Pick<StoreTab, 'id'>[], nextId?: string) {
     const { store } = window
     const ids = new Set(closing.map(t => t.id))
     // Keep the original display order, but skip tabs that ended while asking.
     const getClosing = () => {
       const live = new Map(store.tabs.map(tab => [tab.id, tab]))
-      return Array.from(ids, id => live.get(id)).filter(Boolean)
+      return Array.from(ids, id => live.get(id)).filter(tab => tab !== undefined)
     }
     store.confirmClosing(getClosing, () => {
       const next = store.tabs.find(t => t.id === nextId)
       if (next) {
-        for (const key of ['activeTabId', `activeTabId${next.batch}`]) {
-          if (ids.has(store[key])) store[key] = nextId
+        for (const key of ['activeTabId', `activeTabId${next.batch}`] as const) {
+          const active = store[key]
+          if (active !== undefined && ids.has(active)) store[key] = next.id
         }
       }
       store.removeTabs(t => ids.has(t.id))
     })
   },
 
-  closeTab (id) {
+  closeTab (id: string) {
     const { store } = window
     store.closeTabs(store.tabs.filter(t => t.id === id))
   },
 
-  closeTabsRight (id) {
+  closeTabsRight (id: string) {
     const { store } = window
     const target = store.tabs.find(t => t.id === id)
     if (!target) return
@@ -145,8 +156,9 @@ export default {
     store.closeTabs(tabs.slice(index + 1), id)
   },
 
-  reloadTab (tabId = window.store.activeTabId) {
+  reloadTab (tabId?: string): StoreTab | undefined {
     const { store } = window
+    if (tabId === undefined) tabId = store.activeTabId
     const { tabs } = store
     const index = tabs.findIndex(t => t.id === tabId)
 
@@ -188,7 +200,7 @@ export default {
     }
 
     // Update batch current tab ID if needed
-    const batchProp = `activeTabId${oldBatch}`
+    const batchProp = `activeTabId${oldBatch}` as const
     if (store[batchProp] === tabId) {
       store[batchProp] = newTab.id
     }
@@ -208,7 +220,7 @@ export default {
     })
   },
 
-  duplicateTab (tabId, reuseConnection = false) {
+  duplicateTab (tabId: string, reuseConnection = false) {
     const { store } = window
     const { tabs } = store
 
@@ -222,7 +234,8 @@ export default {
     const source = reuseConnection && getTerminalRef(tabId)?.sshShareToken
     if (reuseConnection && !source) return
     const sessionState = !reuseConnection && captureSshSessionState(sourceTab, store.config)
-    const duplicatedTab = reopenTab(deepCopy(sourceTab), {
+    const clone: StoreTab = deepCopy(sourceTab)
+    const duplicatedTab = reopenTab(clone, {
       id: generate(),
       tabCount: store.nextTabCount(),
       status: reopenedStatus(sourceTab),
@@ -240,14 +253,14 @@ export default {
     publishTabEvent('tabOpen', duplicatedTab)
   },
 
-  moveTabToNewWindow (tabId, position) {
+  moveTabToNewWindow (tabId: string, position?: MovePosition): Promise<boolean> {
     return window.store.moveTabToWindow(tabId, null, position)
   },
 
-  async moveTabToWindow (tabId, ticket, position) {
+  async moveTabToWindow (tabId: string, ticket: string | null, position?: MovePosition): Promise<boolean> {
     try {
       if (!canMoveDuringCommands(tabId)) return ticket ? window.pre.runGlobalAsync('offerTab', ticket, null) : false
-      const { default: move } = await import('./tab-move.js')
+      const { default: move } = await import('./tab-move')
       return move(tabId, ticket, position)
     } catch (err) {
       window.store.onError(err)
@@ -255,21 +268,25 @@ export default {
     }
   },
 
-  async receiveTab ({ ticket, tab, snapshot }, batch, targetId, after) {
+  async receiveTab ({ ticket, tab, snapshot }: TabOffer, batch: number, targetId?: string, after?: boolean): Promise<boolean> {
     const { store, pre } = window
-    if (store.tabs.some(t => t.id === tab.id)) return pre.runGlobalAsync('claimTab', ticket, false)
+    const reject = async () => {
+      await pre.runGlobalAsync('claimTab', ticket, false)
+      return false
+    }
+    if (store.tabs.some(t => t.id === tab.id)) return reject()
     if (!snapshot && !await pre.runGlobalAsync('claimTab', ticket, true)) return false
     const anchor = store.tabs.findIndex(t => t.id === targetId && t.batch === batch)
     const index = anchor < 0 ? undefined : anchor + Number(!!after)
     const id = store.addTab(tab, index, batch, snapshot && { ticket, snapshot })
-    if (!id && snapshot) return pre.runGlobalAsync('claimTab', ticket, false)
+    if (!id && snapshot) return reject()
     store.focus()
     return !!id
   },
 
   // only toggles the flag: the tabs bar renders pinned tabs first,
   // store.tabs order itself is never changed by pinning
-  pinTab (tabId, isPinned = true) {
+  pinTab (tabId: string, isPinned = true) {
     const { store } = window
     const tab = store.tabs.find(t => t.id === tabId)
     if (!tab || Boolean(tab.isPinned) === isPinned) {
@@ -278,7 +295,7 @@ export default {
     tab.isPinned = isPinned
   },
 
-  closeOtherTabs (id) {
+  closeOtherTabs (id: string) {
     const { store } = window
     const { tabs } = store
     const targetTab = tabs.find(t => t.id === id)
@@ -288,9 +305,9 @@ export default {
     store.closeTabs(tabs.filter(t => t.id !== id && t.batch === targetTab.batch), id)
   },
 
-  removeTabs (condition) {
+  removeTabs (condition: Partial<StoreTab> | ((tab: StoreTab, index: number) => boolean)) {
     const { tabs } = window.store
-    const removedIds = []
+    const removedIds: string[] = []
 
     if (typeof condition === 'function') {
       for (let i = tabs.length - 1; i >= 0; i--) {
@@ -338,60 +355,56 @@ export default {
         window.store.stopQuickCommand(id)
       }
       // keep what was recorded in a closed tab, the user can still save it
-      if (removedIds.includes(window.store.qmRecording?.tabId)) {
+      const recording = window.store.qmRecording
+      if (recording && removedIds.includes(recording.tabId)) {
         window.store.stopQuickCommandRecording()
       }
     }
   },
 
-  fixCurrentTabIds (remainingTabs, removedIds) {
+  fixCurrentTabIds (remainingTabs: readonly StoreTab[], removedIds: readonly string[]) {
     const store = window.store
     const removedSet = new Set(removedIds)
-    const batchFirstTabs = {}
+    const batchFirstTabs: Partial<Record<number, StoreTab>> = {}
     const currentIdNeedFix = removedSet.has(store.activeTabId)
-    const copiedTabs = remainingTabs.map(t => ({
-      id: t.id,
-      batch: t.batch,
-      tabCount: t.tabCount
-    })).sort((a, b) => b.tabCount - a.tabCount)
-    // Get first valid tab for each batch
-    for (const tab of copiedTabs) {
-      if (!batchFirstTabs[tab.batch]) {
-        batchFirstTabs[tab.batch] = tab.id
-      }
+    // Find the newest tab per pane in one pass, keeping the first on ties.
+    for (const tab of remainingTabs) {
+      const first = batchFirstTabs[tab.batch]
+      if (!first || tab.tabCount > first.tabCount) batchFirstTabs[tab.batch] = tab
     }
 
     // Moving the only tab in a pane leaves that pane empty. Never point
     // it at a tab in a different pane, or route keys to the departed tab.
-    const count = splitConfig[store.layout].children
+    const count = paneCount(store.layout)
     for (let batch = 0; batch < count; batch++) {
-      const key = 'activeTabId' + batch
-      if (!store[key] || removedSet.has(store[key])) store[key] = batchFirstTabs[batch] || ''
+      const key = `activeTabId${batch}` as const
+      const current = store[key]
+      if (!current || removedSet.has(current)) store[key] = batchFirstTabs[batch]?.id || ''
     }
     if (currentIdNeedFix) {
       const batch = batchFirstTabs[store.currentLayoutBatch]
         ? store.currentLayoutBatch
         : remainingTabs[0]?.batch
       if (batch === undefined) store.activeTabId = ''
-      else store.clickTab(store['activeTabId' + batch], batch)
+      else store.clickTab(store[`activeTabId${batch}`] || '', batch)
     }
     store.focus()
   },
 
-  initFirstTab (batch) {
+  initFirstTab (batch?: number) {
     const { store } = window
     if (batch !== undefined) {
       store.addTab(undefined, undefined, batch)
       return
     }
     const { layout } = store
-    const batchCount = splitConfig[layout].children || 1
+    const batchCount = paneCount(layout)
     for (let i = 0; i < batchCount; i++) {
       store.addTab(undefined, undefined, i)
     }
   },
 
-  updateTab (id, update) {
+  updateTab (id: DataId, update: Partial<StoreTab>) {
     const { store } = window
     const { tabs } = store
 
@@ -409,7 +422,7 @@ export default {
     }
   },
 
-  clickTab (id, batch) {
+  clickTab (id: string, batch: number) {
     const { store } = window
 
     // Update current batch
@@ -422,11 +435,9 @@ export default {
     store[`activeTabId${batch}`] = id
   },
 
-  addTab (newTab, index, batch, move) {
-    const isFreshTab = newTab === undefined
-    if (isFreshTab) {
-      newTab = newTerm()
-    }
+  addTab (input?: TabInput, index?: number, batch?: number | string, move?: PendingTabMove): string | undefined {
+    const isFreshTab = input === undefined
+    const newTab: TabInput = isFreshTab ? newTerm() : input
     if (
       (!newTab.type || newTab.type === 'local') &&
       !newTab.host &&
@@ -442,9 +453,8 @@ export default {
     // Sanitize batch: MCP/AI callers may pass a missing, string, or
     // out-of-range batch which would crash Sessions (sizes[batch]
     // undefined). Clamp to a valid pane index for the current layout.
-    let batchNum = batch ?? newTab.batch ?? window.openTabBatch ?? window.store.currentLayoutBatch
-    batchNum = Number(batchNum)
-    const maxBatch = (splitConfig[store.layout] && splitConfig[store.layout].children) || 1
+    let batchNum = Number(batch ?? newTab.batch ?? window.openTabBatch ?? window.store.currentLayoutBatch)
+    const maxBatch = paneCount(store.layout)
     if (!Number.isInteger(batchNum) || batchNum < 0 || batchNum >= maxBatch) {
       batchNum = Number(window.store.currentLayoutBatch) || 0
       if (!Number.isInteger(batchNum) || batchNum < 0 || batchNum >= maxBatch) {
@@ -474,32 +484,34 @@ export default {
     if (!newTab.pane) {
       newTab.pane = paneMap.terminal
     }
-    if (typeof index === 'number' && index >= 0 && index <= tabs.length) {
-      tabs.splice(index, 0, newTab)
-    } else {
-      tabs.push(newTab)
-    }
-    store[`activeTabId${batchNum}`] = newTab.id
-    store.activeTabId = newTab.id
+    // All required fields are now present. Keep the original object so
+    // callers can observe the assigned identity and pane.
+    const tab = newTab as StoreTab
+    const insert = typeof index === 'number' && index >= 0 && index <= tabs.length
+    const slot = insert ? Math.trunc(index) : tabs.length
+    if (insert) tabs.splice(slot, 0, tab)
+    else tabs.push(tab)
+    store[`activeTabId${batchNum}`] = tab.id
+    store.activeTabId = tab.id
     store.currentLayoutBatch = batchNum
     if (move) {
-      // Never persist a transfer ticket or terminal contents in tab data.
-      pendingTabMoves.set(tabs.find(t => t.id === newTab.id), move)
+      // Keep transfer state on the managed tab, never in persisted data.
+      pendingTabMoves.set(tabs[slot], move)
     } else {
-      store.updateHistory(newTab)
+      store.updateHistory(tab)
     }
-    publishTabEvent('tabOpen', newTab)
-    return newTab.id
+    publishTabEvent('tabOpen', tab)
+    return tab.id
   },
 
-  ipcOpenTab (parsed) {
+  ipcOpenTab (parsed: TabInput): string | undefined {
     const safeTab = Object.fromEntries(
       Object.entries(parsed).filter(([key]) => !dangerousSessionFields.includes(key))
     )
     return window.store.addTab(safeTab)
   },
 
-  clickBioTab (diff) {
+  clickBioTab (diff: 1 | -1) {
     const { store } = window
     const { tabs, activeTabId } = store
 
@@ -513,7 +525,7 @@ export default {
     const currentBatch = tabs[currentIndex].batch
 
     // Function to find the next valid tab index
-    const findNextTabIndex = (startIndex, direction) => {
+    const findNextTabIndex = (startIndex: number, direction: number) => {
       let nextIndex = startIndex
       do {
         nextIndex = (nextIndex + direction + tabs.length) % tabs.length
@@ -534,7 +546,7 @@ export default {
     }
   },
 
-  changeActiveTabId (id) {
+  changeActiveTabId (id: string) {
     const { store } = window
     const { tabs } = store
     const tab = tabs.find(t => t.id === id)
@@ -546,7 +558,7 @@ export default {
     store.focus()
   },
 
-  updateHistory (tab) {
+  updateHistory (tab: StoreTab) {
     // A one-use invitation is neither reusable nor suitable for synced history.
     if (tab.type === terminalRemoteType && tab.remoteRoom) return
     if (
@@ -587,7 +599,8 @@ export default {
     // copy it from the live tab into synced connection history.
     if (tab.type === terminalRemoteType) tabPropertiesExcludes.push('password')
     const { history } = store
-    const index = history.filter(d => d.id && d.tab).findIndex(d => {
+    const index = history.findIndex(d => {
+      if (!d.id || !d.tab) return false
       for (const key in tab) {
         if (tabPropertiesExcludes.includes(key)) {
           continue
@@ -599,7 +612,7 @@ export default {
       return true
     })
     if (index === -1) {
-      const copiedTab = deepCopy(tab)
+      const copiedTab: Partial<StoreTab> = deepCopy(tab)
       tabPropertiesExcludes.forEach(d => {
         delete copiedTab[d]
       })
@@ -622,14 +635,14 @@ export default {
     })()
   },
 
-  remoteList (tabId) {
+  remoteList (tabId: string) {
     const sftp = getSftpRef(tabId)
     if (sftp) {
       sftp.remoteListDebounce()
     }
   },
 
-  localList (tabId) {
+  localList (tabId: string) {
     const sftp = getSftpRef(tabId)
     if (sftp) {
       sftp.localListDebounce()

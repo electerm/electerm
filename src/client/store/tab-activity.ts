@@ -1,7 +1,8 @@
-import uid from '../common/uid'
-import { bellAttention, bellNotifyAllowed } from '../common/tab-bell'
-import { showDesktopNotification } from '../common/desktop-notification'
-import createTitle from '../common/create-title'
+import uid from '../common/uid.ts'
+import { bellAttention, bellNotifyAllowed } from '../common/tab-bell.ts'
+import { showDesktopNotification } from '../common/desktop-notification.ts'
+import createTitle from '../common/create-title.tsx'
+import type { StoreTab } from './init-state'
 
 // Electron prepends the origin to the tag. Windows rejects the resulting
 // toast ID above 64 characters. Tab numbers are unique within one window.
@@ -9,7 +10,7 @@ const bellTagPrefix = 'bell-' + uid() + '-'
 
 // createTitle masks the host when hideIP is on. The tab title comes first, so
 // a message cannot pass for one from another tab.
-function showBellNotification (tab, message) {
+function showBellNotification (tab: StoreTab, message: string) {
   showDesktopNotification({
     body: '\u{1F514} ' + createTitle(tab) + (message ? '\n' + message : ''),
     // One notification per tab on screen: a newer bell replaces the older.
@@ -25,7 +26,7 @@ function showBellNotification (tab, message) {
 export default {
   // The header can remount during a layout change. Keep its lock and the
   // four-second activity signal read by MCP with the live session instead.
-  notifyTabOnData (tabId, at = Date.now()) {
+  notifyTabOnData (tabId: string, at = Date.now()) {
     const { tabActivity, tabs } = window.store
     const current = tabActivity.get(tabId)
     const remaining = at + 4000 - Date.now()
@@ -40,7 +41,7 @@ export default {
   // the terminalBell setting asks for it, a desktop notification when electerm
   // is not focused; clicking the notification brings the window back on that
   // tab.
-  notifyTabBell (tabId, message = '') {
+  notifyTabBell (tabId: string, message = '') {
     const { store } = window
     const tab = store.tabs.find(t => t.id === tabId)
     if (!tab) {
@@ -61,14 +62,14 @@ export default {
     }
   },
 
-  notifyTabPasswordPrompt (tabId) {
+  notifyTabPasswordPrompt (tabId: string) {
     const { tabActivity, tabs } = window.store
     if (!tabs.some(t => t.id === tabId)) return
     clearTimeout(tabActivity.get(tabId)?.timer)
     tabActivity.set(tabId, { type: 'password' })
   },
 
-  clearTabPasswordPrompt (tabId) {
+  clearTabPasswordPrompt (tabId: string) {
     const { tabActivity } = window.store
     if (tabActivity.get(tabId)?.type === 'password') tabActivity.delete(tabId)
   }

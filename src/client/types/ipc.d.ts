@@ -1,3 +1,4 @@
+import type { MoveEndpoint, MovePosition, TabMovePayload, TabOffer } from './tab-move'
 import type { WidgetSettings } from '../common/widget-theme'
 import type { Attachment, StartupTables } from './database'
 import type { DbName } from '../common/db-names'
@@ -108,6 +109,12 @@ export interface SerialPortInfo {
 }
 
 interface AsyncCommands {
+  moveTabToNewWindow(position?: MovePosition): string | false
+  offerTab(ticket: string, payload: TabMovePayload | null): boolean
+  setTabMoveConfirming(ticket: string, waiting: boolean): boolean
+  requestTabDrop(slot: number, dragId: string): TabOffer | false
+  getInitialTab(): TabOffer | false | null | undefined
+  claimTab(ticket: string, accept: boolean): boolean | MoveEndpoint | undefined
   listSerialPorts(): SerialPortInfo[]
   listItermThemes(id?: string): ItermThemeSource[]
   callWidgetFunc(id: string, method: string, ...args: unknown[]): unknown

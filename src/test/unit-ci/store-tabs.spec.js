@@ -1,0 +1,107 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const load = require('../common/load-store-actions')
+
+async function setup () {
+  let count = 0
+  const pending = new WeakMap()
+  const events = []
+  const stopped = []
+  const store = {
+    config: {},
+    layout: 'c2',
+    hasNodePty: true,
+    currentLayoutBatch: 0,
+    tabs: [],
+    history: [],
+    focus () {},
+    stopQuickCommand: id => stopped.push(id)
+  }
+  const window = { store, pre: { runGlobalAsync: assert.fail } }
+  const actions = await load('tab', window, {
+    'lodash-es': require('lodash-es'),
+    'json-deep-copy': require('json-deep-copy'),
+    manate: require('manate'),
+    '../common/constants': {
+      ...require('../../client/common/constants/layout.ts'),
+      ...require('../../client/common/constants/connection.ts'),
+      maxHistory: 100
+    },
+    '../common/new-terminal.ts': { __esModule: true, default: () => ({ autoTitle: true }), updateCount: () => ++count },
+    '../common/id-with-stamp': () => 'tab-' + count,
+    '../common/uid': () => 'history-' + count,
+    '../common/widget-tab-events': { publishTabEvent: (name, tab) => events.push([name, tab.id]) },
+    '../common/dangerous-session-fields': require('../../client/common/dangerous-session-fields.ts').default,
+    '../components/common/ref': { pendingTabMoves: pending },
+    '../common/tab-order': require('../../client/common/tab-order.ts')
+  })
+  Object.assign(store, actions)
+  return { store, window, pending, events, stopped }
+}
+
+test('adding a tab normalizes its batch, clears live flags and retains its identity', async () => {
+  const { store, events } = await setup()
+  const tab = { type: 'ssh', host: 'example', batch: '1', keepaliveEnabled: true, oscTitle: 'old', autoTitle: true }
+  const id = store.addTab(tab)
+  assert.equal(store.tabs[0], tab)
+  assert.equal(tab.batch, 1)
+  assert.equal(store.activeTabId1, id)
+  assert.equal(tab.keepaliveEnabled, undefined)
+  assert.equal(tab.oscTitle, undefined)
+  assert.equal(tab.autoTitle, undefined)
+  store.addTab(undefined, undefined, 9)
+  assert.equal(store.tabs[1].autoTitle, true)
+  assert.equal(store.tabs[1].batch, 1)
+  store.updateTab(id, { status: 'success' })
+  store.updateTab(id, { status: 'success' })
+  assert.deepEqual(events, [['tabOpen', id], ['tabOpen', store.tabs[1].id], ['tabStatusChange', id]])
+})
+
+test('closing tabs keeps the newest in each pane and clears empty panes', async () => {
+  const { store, stopped } = await setup()
+  for (const [id, batch] of [['a', 0], ['b', 0], ['c', 1], ['d', 0]]) store.addTab({ id, batch }, 0)
+  store.delTab('d')
+  assert.equal(store.activeTabId, 'b')
+  assert.equal(store.activeTabId1, 'c')
+  store.removeTabs(tab => tab.batch === 0)
+  assert.equal(store.activeTabId0, '')
+  assert.equal(store.activeTabId, 'c')
+  assert.equal(store.currentLayoutBatch, 1)
+  store.removeTabs({ batch: 1 })
+  assert.equal(store.activeTabId, '')
+  assert.equal(store.activeTabId1, '')
+  assert.deepEqual(stopped, ['d', 'a', 'b', 'c'])
+})
+
+test('a moved snapshot stays off the tab and out of history, even at a middle insertion', async () => {
+  const { store, window, pending } = await setup()
+  store.addTab({ id: 'first' })
+  store.addTab({ id: 'last' })
+  const tab = { id: 'live', type: 'ssh', host: 'host', keepaliveEnabled: true }
+  const offer = { tab, ticket: 'ticket', snapshot: { screen: 'snapshot' } }
+  assert.equal(await store.receiveTab(offer, 0, 'first', true), true)
+  assert.equal(store.tabs[1].id, 'live')
+  assert.equal(store.tabs[1].keepaliveEnabled, true)
+  assert.equal(pending.get(store.tabs[1]).ticket, offer.ticket)
+  assert.equal(pending.get(store.tabs[1]).snapshot, offer.snapshot)
+  assert.equal(store.history.length, 0)
+  assert.equal(JSON.stringify(store.tabs).includes('ticket'), false)
+  const calls = []
+  window.pre.runGlobalAsync = async (...args) => calls.push(args)
+  assert.equal(await store.receiveTab(offer, 0), false)
+  assert.deepEqual(calls, [['claimTab', 'ticket', false]])
+})
+
+test('history matches the original row index and excludes one-use session data', async () => {
+  const { store } = await setup()
+  store.history = [{ id: 'missing' }, { id: 'match', tab: { host: 'host' }, count: 2 }]
+  store.addTab({ host: 'host' })
+  assert.equal(store.history[0].id, 'match')
+  assert.equal(store.history[0].count, 3)
+  store.addTab({ type: 'ssh', host: 'secret', from: 'widget:example' })
+  store.addTab({ type: 'electerm-remote', remoteRoom: 'one-use' })
+  assert.equal(store.history.length, 2)
+  store.ipcOpenTab({ type: 'local', title: 'safe', runScripts: ['ignored'] })
+  assert.equal(store.tabs.at(-1).title, 'safe')
+  assert.equal(Object.hasOwn(store.tabs.at(-1), 'runScripts'), false)
+})

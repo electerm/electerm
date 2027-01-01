@@ -1,10 +1,9 @@
-import type { SplitLayout } from '../common/constants/layout'
+import type { McpBackgroundTask } from './tab-move'
 import type { SyncType } from '../common/constants/sync'
 import type { WebdavSettings } from '../common/webdav-origin'
 import type { DataId } from '../common/bookmark-types'
 import type { CommonSocket, FileSession, FileSocket, SocketConfig } from './socket'
 import type { IpcBridge, PackageInfo, PlatformConstants, StartupTheme, SyncHelpers } from './ipc'
-import type { StoreTab } from '../store/init-state'
 
 interface DialogOptions {
   title?: string
@@ -161,13 +160,16 @@ export interface StoreConfig extends SocketConfig, Partial<Defaults>, Partial<Re
 // groups are still implemented in JavaScript.
 export interface PendingStoreMethods {
   onSelectBookmark(id: DataId, batch?: number, sshSftpSplitView?: boolean): string | undefined
-  updateTab(id: DataId, changes: Partial<StoreTab>): void
+  getMcpBackgroundTasks(tabId: string): McpBackgroundTask[]
+  releaseMcpBackgroundTasks(tabId: string): void
+  hasMcpTerminalActivity(tabId: string): boolean
+  hasQuickCommandActivity(tabId: string): boolean
+  stopQuickCommand(tabId?: string): void
+  stopQuickCommandRecording(save?: boolean): void
   listWidgets(): Promise<import('../common/credential-provider-utils').ProviderWidget[]>
   newAIConfig(): NewAIConfig
-  delTab(id: string): void
   openSettingModal(): void
   setConfig(updates: Partial<StoreConfig>, version?: number): void
-  setLayout(layout: SplitLayout, redistribute?: boolean): void
 }
 
 export type ClientStore = import('../store/store').ClientStore

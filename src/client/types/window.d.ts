@@ -29,6 +29,7 @@ declare global {
     wsFetch: typeof import('../common/fetch-from-server.ts').default
     initLanguage: string
     getLang(language?: string): Dictionary
+    openTabBatch?: number
     focused?: boolean
     confirmExit?: boolean
     exitFunction?: 'doExit' | 'doRestart'

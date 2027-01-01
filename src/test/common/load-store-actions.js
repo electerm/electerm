@@ -3,13 +3,13 @@ const { build } = require('rolldown')
 
 // Run one store group with a per-test window and explicit host dependencies.
 // The renderer and its native bridge are never initialized.
-module.exports = async function loadStoreActions (name, window, stubs = {}, globals = {}) {
+async function loadStoreModule (name, window, stubs = {}, globals = {}) {
   const input = require.resolve(`../../client/store/${name}.ts`)
   const { output } = await build({
     input,
     external: id => id !== input,
     write: false,
-    output: { format: 'cjs' }
+    output: { format: 'cjs', exports: 'named' }
   })
   const module = { exports: {} }
   runInNewContext(output[0].code, {
@@ -21,3 +21,6 @@ module.exports = async function loadStoreActions (name, window, stubs = {}, glob
   })
   return module.exports
 }
+
+module.exports = async (...args) => (await loadStoreModule(...args)).default
+module.exports.loadStoreModule = loadStoreModule

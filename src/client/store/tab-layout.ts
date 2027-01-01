@@ -1,39 +1,40 @@
 import deepCopy from 'json-deep-copy'
-import { splitConfig, paneMap } from '../common/constants/layout.ts'
+import { splitConfig, paneMap, type SplitLayout } from '../common/constants/layout.ts'
 import { layoutLsKey } from '../common/constants/storage.ts'
 import { statusMap } from '../common/constants/connection.ts'
-import * as ls from '../common/safe-local-storage'
-import { distributeTabsEvenly } from '../common/distribute-tabs'
-import generate from '../common/id-with-stamp'
+import * as ls from '../common/safe-local-storage.ts'
+import { distributeTabsEvenly } from '../common/distribute-tabs.ts'
+import generate from '../common/id-with-stamp.ts'
 import { reopenTab } from '../models/tab.ts'
-import { captureSshSessionState } from './tab.js'
+import { captureSshSessionState, paneCount } from './tab.ts'
+import type { StoreTab } from './init-state'
 
 export default {
-  cloneToNextLayout (tab = window.store.currentTab) {
+  cloneToNextLayout (tab?: StoreTab | null) {
+    const { store } = window
+    if (tab === undefined) tab = store.currentTab
     if (!tab) {
       return
     }
-    const { store } = window
     const defaultStatus = statusMap.processing
     const { layout, currentLayoutBatch } = store
     const sessionState = captureSshSessionState(tab, store.config)
-    const ntb = reopenTab(deepCopy(tab), {
+    const copy: StoreTab = deepCopy(tab)
+    const ntb = reopenTab(copy, {
       id: generate(),
       status: defaultStatus,
       isTransporting: undefined,
       pane: paneMap.terminal
     }, sessionState)
-    let maxBatch = splitConfig[layout].children
-    if (maxBatch < 2) {
-      maxBatch = 2
-    }
+    const count = paneCount(layout)
+    const maxBatch = Math.max(2, count)
     ntb.batch = (currentLayoutBatch + 1) % maxBatch
-    if (layout === 'c1') {
+    if (count === 1) {
       store.setLayout('c2', false)
     }
     const newId = store.addTab(ntb)
     // a clone is an internal copy: restore the auto-placeholder flag addTab stripped
-    if (tab.autoTitle) {
+    if (newId && tab.autoTitle) {
       store.updateTab(newId, { autoTitle: true })
     }
   },
@@ -41,7 +42,7 @@ export default {
   // Spread tabs over the panes of a layout with more panes.
   // Only used when leaving the single layout: once more than one pane is on
   // screen the arrangement is the user's, and is left alone.
-  distributeTabs (newCount) {
+  distributeTabs (newCount: number) {
     const { store } = window
     const { tabs } = store
     if (tabs.length < 2) {
@@ -55,11 +56,11 @@ export default {
   },
 
   // make sure every pane has a valid active tab
-  fixActiveTabIds (count) {
+  fixActiveTabIds (count: number) {
     const { store } = window
     for (let b = 0; b < count; b++) {
       const inBatch = store.tabs.filter(t => t.batch === b)
-      const key = `activeTabId${b}`
+      const key = `activeTabId${b}` as const
       if (!inBatch.some(t => t.id === store[key])) {
         store[key] = inBatch.length ? inBatch[0].id : ''
       }
@@ -71,7 +72,7 @@ export default {
     }
   },
 
-  setLayout (layout, redistribute = true) {
+  setLayout (layout: SplitLayout, redistribute = true) {
     const { store } = window
     const prevLayout = store.layout
     const { activeTabId } = store
@@ -88,7 +89,7 @@ export default {
 
     // Get the number of batches in new and previous layouts
     const newBatchCount = splitConfig[layout].children
-    const prevBatchCount = prevLayout ? splitConfig[prevLayout].children : 0
+    const prevBatchCount = prevLayout ? paneCount(prevLayout) : 0
 
     // If new layout has fewer batches, we need to adjust tabs
     if (newBatchCount < prevBatchCount) {
