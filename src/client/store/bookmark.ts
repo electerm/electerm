@@ -4,25 +4,34 @@
 
 import uid from '../common/uid.ts'
 import { publishWidgetEvent } from '../common/widget-tab-events.ts'
+import type { Endpoint } from '../models/profile'
+import type { BookmarkId, StoredBookmarkGroup, StoreState } from './init-state'
+
+export interface BookmarkPanel {
+  id: string
+  type: string
+}
 
 export default {
   async handleGetSerials () {
     const { store } = window
     if (store.loaddingSerials) return
     store.loaddingSerials = true
-    const res = await window.pre.runGlobalAsync('listSerialPorts')
-      .catch(store.onError)
-    if (res) {
-      store.serials = res
+    try {
+      const res = await window.pre.runGlobalAsync('listSerialPorts')
+      if (res) store.serials = res
+    } catch (err) {
+      store.onError(err)
+    } finally {
+      store.loaddingSerials = false
     }
-    store.loaddingSerials = false
   },
 
-  setBookmarks (items) {
+  setBookmarks (items: StoreState['bookmarks']): void {
     return window.store.setItems('bookmarks', items)
   },
 
-  openBookmarks (ids, panel) {
+  openBookmarks (ids: readonly BookmarkId[], panel?: BookmarkPanel) {
     const { store } = window
     for (const bookmarkId of ids) {
       const tabId = store.onSelectBookmark(bookmarkId)
@@ -32,7 +41,7 @@ export default {
     }
   },
 
-  addSshConfigs (items) {
+  addSshConfigs (items: readonly Endpoint[]): void {
     const { store } = window
 
     // OpenSSH imports create new bookmarks. The editable preview must not
@@ -47,14 +56,16 @@ export default {
       }
     })
     const ids = bookmarksToAdd.map(d => d.id)
-    let sshConfigGroup = store.bookmarkGroups.find(d => d.id === 'sshConfig')
+    const sshConfigGroup = store.bookmarkGroups.find((group): group is StoredBookmarkGroup =>
+      typeof group !== 'string' && group.id === 'sshConfig'
+    )
     if (!sshConfigGroup) {
-      sshConfigGroup = {
+      store.addBookmarkGroup({
         id: 'sshConfig',
         title: 'ssh configs',
-        bookmarkIds: ids
-      }
-      store.addBookmarkGroup(sshConfigGroup)
+        bookmarkIds: ids,
+        bookmarkGroupIds: []
+      })
     } else {
       store.editItem('sshConfig', {
         bookmarkIds: [

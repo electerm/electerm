@@ -6,30 +6,54 @@ import { exclude } from 'manate'
 import {
   settingMap
 } from '../common/constants'
-import { convertTheme } from '../common/terminal-theme'
+import type { DataId, Identified } from '../common/bookmark-types'
+import type { ItermThemeSource } from '../types/ipc'
+import { convertTheme, type ItermTheme, type StoredTheme, type TerminalTheme } from '../common/terminal-theme'
 import {
   defaultTheme,
+  defaultThemeId,
+  defaultThemeLightId,
   defaultThemeLight
 } from '../common/theme-defaults'
 
-function parseItermTheme (theme) {
+type ThemeRow = Identified & Partial<TerminalTheme>
+type RepairedTheme = ThemeRow & Pick<TerminalTheme, 'uiThemeConfig'>
+
+function repairTheme (theme: ThemeRow): asserts theme is RepairedTheme {
+  if (theme.id === defaultThemeId) {
+    Object.assign(theme, defaultTheme())
+  } else if (theme.id === defaultThemeLightId) {
+    Object.assign(theme, defaultThemeLight())
+  } else if (!theme.uiThemeConfig) {
+    theme.uiThemeConfig = defaultTheme().uiThemeConfig
+  }
+}
+
+function itermThemeData (theme: ItermThemeSource): Exclude<ItermThemeSource, string> {
   // Older hosts can still supply the 1.x array of raw theme strings.
-  const obj = convertTheme(theme.text ?? theme)
+  return typeof theme === 'string' ? { text: theme } : theme
+}
+
+function parseItermTheme (theme: ItermThemeSource): ItermTheme {
+  const data = itermThemeData(theme)
+  const obj = convertTheme(data.text)
+  const name = obj.name ?? data.name ?? ''
   return {
     ...obj,
-    tags: theme.tags || [],
-    id: 'iterm#' + obj.name,
+    name,
+    tags: data.tags || [],
+    id: `iterm#${name}`,
     readonly: true,
     type: 'iterm'
   }
 }
 
 export default function createTerminalThemeMethods () {
-  let catalogRequest
+  let catalogRequest: Promise<void> | null = null
   let catalogLoaded = false
 
   return {
-    getTerminalThemes () {
+    getTerminalThemes (): StoredTheme[] {
       const t1 = defaultTheme()
       const t2 = defaultThemeLight()
       return [
@@ -41,30 +65,30 @@ export default function createTerminalThemeMethods () {
       ]
     },
 
-    getActiveTheme () {
+    getActiveTheme (): StoredTheme {
       const { store } = window
       const id = store._config.theme
       return store.getTerminalThemes().find(item => item.id === id) ||
         store.itermThemes.find(item => item.id === id) || defaultTheme()
     },
 
-    setTheme (id) {
+    setTheme (id: DataId) {
       window.store.updateConfig({
         theme: id
       })
     },
 
-    addTheme (theme) {
+    addTheme (theme: StoredTheme) {
       window.store.addItem(theme, settingMap.terminalThemes)
     },
 
-    editTheme (id, updates) {
+    editTheme (id: DataId, updates: Partial<TerminalTheme>): void {
       return window.store.editItem(
         id, updates, settingMap.terminalThemes
       )
     },
 
-    delTheme ({ id }) {
+    delTheme ({ id }: Identified) {
       const { store } = window
       store.delItem({ id }, settingMap.terminalThemes)
       if (store.config.theme === id) store.setTheme(defaultTheme().id)
@@ -74,56 +98,47 @@ export default function createTerminalThemeMethods () {
       }
     },
 
-    toggleThemeFavorite (id) {
+    toggleThemeFavorite (id: DataId) {
       const { store } = window
       const ids = new Set(store.config.favoriteThemeIds)
       if (!ids.delete(id)) ids.add(id)
       store.updateConfig({ favoriteThemeIds: [...ids] })
     },
 
-    getThemeConfig () {
+    getThemeConfig (): TerminalTheme['themeConfig'] {
       return { ...window.store.getEffectiveTheme().themeConfig }
     },
 
-    fixThemes (themes) {
-      return themes.map(t => {
-        const d1 = defaultTheme()
-        const d2 = defaultThemeLight()
-        const isDefaultTheme = t.id === d1.id
-        const isDefaultThemeLight = t.id === d2.id
-        if (isDefaultTheme) {
-          Object.assign(t, d1)
-        } else if (isDefaultThemeLight) {
-          Object.assign(t, d2)
-        } else if (!t.uiThemeConfig) {
-          t.uiThemeConfig = d1.uiThemeConfig
-        }
-        return t
+    fixThemes (themes: readonly ThemeRow[]): RepairedTheme[] {
+      return themes.map(theme => {
+        repairTheme(theme)
+        return theme
       })
     },
 
-    needsItermTheme (id) {
+    needsItermTheme (id: unknown): boolean {
       return !catalogLoaded && typeof id === 'string' && id.startsWith('iterm#') &&
         !window.store.itermThemes.some(item => item.id === id)
     },
 
-    async loadActiveItermTheme () {
+    async loadActiveItermTheme (): Promise<void> {
       const { store } = window
       const id = store._config.theme
-      if (!store.needsItermTheme(id)) return
+      if (typeof id !== 'string' || !store.needsItermTheme(id)) return
       if (catalogRequest) return catalogRequest
       const list = await window.pre.runGlobalAsync('listItermThemes', id)
       // A newer selection or the full gallery may have arrived during IPC.
       if (catalogLoaded || store._config.theme !== id) return
       // Older hosts ignore the ID and return the whole catalog.
       const selected = list.find(item => {
-        const name = item.name ?? (item.text ?? item).match(/^themeName=(.+)$/m)?.[1]
+        const data = itermThemeData(item)
+        const name = data.name ?? data.text.match(/^themeName=(.+)$/m)?.[1]
         return 'iterm#' + name === id
       })
       if (selected) store.itermThemes = exclude([parseItermTheme(selected)])
     },
 
-    fetchItermThemes () {
+    fetchItermThemes (): Promise<void> {
       catalogRequest ??= window.pre.runGlobalAsync('listItermThemes')
         .then(list => {
           // Track replacement of the list, not every immutable palette and tag.

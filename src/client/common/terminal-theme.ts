@@ -18,6 +18,18 @@ export interface TerminalTheme extends ParsedTheme, Identified {
   onlineId?: string
 }
 
+// Legacy rows may carry only one palette. A copy of the active palettes
+// from a widget can also be saved without a display name.
+export type StoredTheme = Identified & Partial<TerminalTheme> &
+  (Pick<TerminalTheme, 'themeConfig'> | Pick<TerminalTheme, 'uiThemeConfig'>)
+
+export interface ItermTheme extends TerminalTheme {
+  id: `iterm#${string}`
+  tags: string[]
+  readonly: true
+  type: 'iterm'
+}
+
 const e = window.translate
 const terminalPrefix = 'terminal:'
 export const maxThemeTextLength = 1000
@@ -173,7 +185,7 @@ export const verifyTheme = (themeConfig: Record<string, unknown>) => {
 /**
  * export theme as txt
  */
-export const exportTheme = (item: TerminalTheme) => {
+export const exportTheme = (item: StoredTheme) => {
   // The form holds a snapshot. Prefer the latest saved version after edits.
   const theme = window.store.getTerminalThemes().find(t => t.id === item.id) || item
   const text = convertThemeToText(theme, true)

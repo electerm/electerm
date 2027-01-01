@@ -44,7 +44,7 @@ import type { DataId, Identified } from '../common/bookmark-types'
 import type { SettingName } from '../common/db-names'
 import type { bookmarkCommandLabel, stepDelay } from '../common/quick-command-steps'
 import type { resolveTheme } from '../common/resolve-theme'
-import type { TerminalTheme } from '../common/terminal-theme'
+import type { ItermTheme, StoredTheme } from '../common/terminal-theme'
 import type { Endpoint, Profile } from '../models/profile'
 import type { StoreConfig } from '../types/platform'
 
@@ -54,10 +54,23 @@ const e = window.translate
 export type StoreRecord = Record<string, unknown>
 export type BookmarkId = DataId
 
-export interface BookmarkGroup extends Identified {
-  title: string
+export interface AddressBookmark extends Identified {
+  addr: string
+  host: string
+  isGlobal?: boolean
+}
+
+// Older tables can contain leaf groups with no child list.
+export interface StoredBookmarkGroup extends Identified {
+  level?: number
+  icon?: unknown
+  title?: string
   color?: string
   bookmarkIds: BookmarkId[]
+  bookmarkGroupIds?: BookmarkId[]
+}
+
+export interface BookmarkGroup extends StoredBookmarkGroup {
   bookmarkGroupIds: BookmarkId[]
 }
 
@@ -71,7 +84,7 @@ interface QuickCommand extends SavedCommand, StoreRecord {
   clickCount?: number
 }
 
-interface Bookmark extends Endpoint {
+export interface Bookmark extends Endpoint {
   id: BookmarkId
   hasHopping?: boolean
   quickCommands?: QuickCommand[]
@@ -135,10 +148,10 @@ interface Trigger extends Identified {
   cooldownMs: number
 }
 
-// Interfaces such as TerminalTheme do not have an arbitrary string index.
-type SettingItem = (StoreRecord | TerminalTheme | BookmarkGroup | Trigger) & Partial<Identified>
+// Interfaces such as StoredTheme do not have an arbitrary string index.
+type SettingItem = (StoreRecord | StoredTheme | StoredBookmarkGroup | Trigger) & Partial<Identified>
 
-function getDefaultBookmarkGroups (bookmarks: readonly Identified[]): (string | BookmarkGroup)[] {
+function getDefaultBookmarkGroups (bookmarks: readonly Identified[]): (string | StoredBookmarkGroup)[] {
   return [
     JSON.stringify({
       title: e(defaultBookmarkGroupId),
@@ -213,13 +226,13 @@ export default function initState () {
     // The serialized placeholder is replaced with records on profile load.
     bookmarkGroups: getDefaultBookmarkGroups([]),
     _config: {} as Partial<StoreConfig>,
-    terminalThemes: [] as TerminalTheme[],
-    themePreview: null as TerminalTheme | null,
-    itermThemes: exclude<(StoreRecord & { id: string })[]>([]),
+    terminalThemes: [] as StoredTheme[],
+    themePreview: null as StoredTheme | null,
+    itermThemes: exclude<ItermTheme[]>([]),
     currentBookmarkGroupId: defaultBookmarkGroupId as BookmarkId,
     bookmarkSelectMode: false,
-    addressBookmarks: [] as StoreRecord[],
-    addressBookmarksLocal: window.et.isWebApp ? ls.getItemJSON(localAddrBookmarkLsKey, []) as StoreRecord[] : [],
+    addressBookmarks: [] as AddressBookmark[],
+    addressBookmarksLocal: window.et.isWebApp ? ls.getItemJSON(localAddrBookmarkLsKey, []) as AddressBookmark[] : [],
     openResolutionEdit: false,
     resolutions: ls.getItemJSON(resolutionsLsKey, []) as { id: string, width: number, height: number }[],
     // Loaded from DB in initData
@@ -360,7 +373,7 @@ export default function initState () {
     upgradeInfo: {} as StoreRecord,
 
     // serial list related
-    serials: [] as StoreRecord[],
+    serials: [] as import('../types/ipc').SerialPortInfo[],
     loaddingSerials: false,
 
     appPath: '',
@@ -402,7 +415,7 @@ export default function initState () {
     credentialProviderName: '',
     // move item
     openMoveModal: false,
-    moveItem: null as Bookmark | BookmarkGroup | null,
+    moveItem: null as Bookmark | StoredBookmarkGroup | null,
     moveItemIsGroup: false
   }
 }
