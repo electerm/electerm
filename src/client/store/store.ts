@@ -3,7 +3,7 @@
  */
 
 import initState, { type StoreState, type StoreTab } from './init-state'
-import type { PendingStoreMethods, StoreConfig } from '../types/platform'
+import type { StoreConfig } from '../types/platform'
 import methods, { type StoreMethods } from './methods.ts'
 import isColorDark from '../common/is-color-dark'
 import { getReverseColor } from '../common/reverse-color'
@@ -352,6 +352,5 @@ class Store {
 // shared and the computed getters lazy, with only state on each instance.
 Object.assign(Store.prototype, methods)
 
-export type ClientStore = Store & StoreState & StoreMethods & PendingStoreMethods
-type RemainingMethods = Omit<typeof methods, keyof ClientStore>
-export const StateStore = Store as new () => ClientStore & RemainingMethods
+export type ClientStore = Store & StoreState & StoreMethods
+export const StateStore = Store as new () => ClientStore

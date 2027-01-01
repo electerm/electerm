@@ -1,24 +1,56 @@
-import { getTerminalRef } from '../components/common/ref.js'
 import { isWin, isMac } from '../common/platform.ts'
 import { getTerminalContext } from '../components/terminal/terminal-context.js'
+import type { StoreTab } from './init-state'
 import {
+  type McpTerminalRef,
+  getMcpTerminalRef,
   currentTerminal,
   requireWritable,
   setTabMcpStatus,
   setTabMcpStatusAuto,
   hasMcpTerminalActivity,
   withTerminalActivity
-} from './mcp-activity.js'
+} from './mcp-activity.ts'
 
-export function terminalContext (tab, term) {
+interface TerminalContext {
+  type: string
+  platform: 'unknown' | 'win32' | 'darwin' | 'linux'
+  shell: string
+  shellSource: 'unknown' | 'session' | 'config' | 'startup'
+  shellVersion: string | null
+  cwd: string | null
+  executionMode: 'exec' | 'pty' | 'unknown'
+}
+
+interface TerminalArgs {
+  tabId?: string
+}
+
+interface OutputArgs extends TerminalArgs {
+  lines?: number
+}
+
+interface WaitArgs extends OutputArgs {
+  timeout?: number
+  minWait?: number
+}
+
+type WaitResult = {
+  tabId: string
+  elapsed: number
+  output: string
+  lineCount: number
+} & ({ timedOut: false } | { timedOut: true, message: string })
+
+export function terminalContext (tab: StoreTab, term: McpTerminalRef | undefined) {
   const platform = window.et?.isWebApp ? 'unknown' : isWin ? 'win32' : isMac ? 'darwin' : 'linux'
-  return getTerminalContext(tab, term, platform)
+  return getTerminalContext(tab, term, platform) as TerminalContext
 }
 
 export default {
   hasMcpTerminalActivity,
 
-  mcpSendTerminalCommand (args) {
+  mcpSendTerminalCommand (args: TerminalArgs & { command: string, inputOnly?: boolean }) {
     const { store } = window
     const tabId = args.tabId || store.activeTabId
     const command = args.command
@@ -38,12 +70,12 @@ export default {
     setTabMcpStatusAuto(tabId, 'running', 15000)
 
     return {
-      success: true,
+      success: true as const,
       message: 'Command sent to terminal'
     }
   },
 
-  mcpGetTerminalSelection (args) {
+  mcpGetTerminalSelection (args: TerminalArgs) {
     const { store } = window
     const tabId = args.tabId || store.activeTabId
 
@@ -51,7 +83,7 @@ export default {
       throw new Error('No active terminal')
     }
 
-    const term = getTerminalRef(tabId)
+    const term = getMcpTerminalRef(tabId)
     if (!term || !term.term) {
       throw new Error('Terminal not found')
     }
@@ -64,7 +96,7 @@ export default {
     }
   },
 
-  mcpGetTerminalOutput (args) {
+  mcpGetTerminalOutput (args: OutputArgs) {
     const { store } = window
     const tabId = args.tabId || store.activeTabId
     const lineCount = args.lines || 50
@@ -73,7 +105,7 @@ export default {
       throw new Error('No active terminal')
     }
 
-    const term = getTerminalRef(tabId)
+    const term = getMcpTerminalRef(tabId)
     if (!term || !term.term) {
       throw new Error('Terminal not found')
     }
@@ -92,7 +124,7 @@ export default {
     const actualContentEnd = baseY + cursorY + 1
     const startLine = Math.max(0, actualContentEnd - lineCount)
     const endLine = Math.min(totalLines, actualContentEnd)
-    const lines = []
+    const lines: string[] = []
 
     for (let i = startLine; i < endLine; i++) {
       const line = buffer.getLine(i)
@@ -111,7 +143,7 @@ export default {
     }
   },
 
-  mcpWaitForTerminalIdle: withTerminalActivity(async (args, { tab }) => {
+  mcpWaitForTerminalIdle: withTerminalActivity(async (args: WaitArgs, { tab }): Promise<WaitResult> => {
     const { store } = window
     const tabId = tab.id
     const timeout = Math.min(args.timeout || 30000, 120000)
@@ -128,7 +160,7 @@ export default {
     }
 
     const collectOutput = () => {
-      const term = getTerminalRef(tabId)
+      const term = getMcpTerminalRef(tabId)
       if (!term || !term.term) return { output: '', lineCount: 0 }
       const buffer = term.term.buffer.active
       if (!buffer) return { output: '', lineCount: 0 }
@@ -138,7 +170,7 @@ export default {
       const actualContentEnd = baseY + cursorY + 1
       const startLine = Math.max(0, actualContentEnd - lineCountToFetch)
       const endLine = Math.min(totalLines, actualContentEnd)
-      const lines = []
+      const lines: string[] = []
       for (let i = startLine; i < endLine; i++) {
         const line = buffer.getLine(i)
         if (line) lines.push(line.translateToString(true))
@@ -176,7 +208,7 @@ export default {
     }
   }),
 
-  mcpGetTerminalStatus (args) {
+  mcpGetTerminalStatus (args: TerminalArgs) {
     const { store } = window
     const tabId = args.tabId || store.activeTabId
     if (!tabId) {
@@ -186,14 +218,14 @@ export default {
     const tab = store.tabs.find(t => t.id === tabId)
     if (!tab) throw new Error(`Tab not found: ${tabId}`)
     const onData = store.tabActivity.get(tabId)?.type || ''
-    const term = getTerminalRef(tabId)
+    const term = getMcpTerminalRef(tabId)
 
     let output = ''
     let lineCount = 0
     if (term && term.term) {
       const buffer = term.term.buffer.active
       if (buffer) {
-        const lines = []
+        const lines: string[] = []
         const cursorY = buffer.cursorY || 0
         const baseY = buffer.baseY || 0
         const totalLines = buffer.length || 0
@@ -232,7 +264,7 @@ export default {
   // writes a newline to the PTY once the session has been idle, which resets
   // shell idle timers). This is what keeps a session alive during a long
   // SFTP transfer when nobody is typing into the terminal.
-  mcpSetTerminalKeepalive (args) {
+  mcpSetTerminalKeepalive (args: TerminalArgs & { enabled: boolean }) {
     const { store } = window
     const tabId = (args && args.tabId) || store.activeTabId
     if (!tabId) {
@@ -253,7 +285,7 @@ export default {
     tab.keepaliveEnabled = enabled
 
     return {
-      success: true,
+      success: true as const,
       tabId,
       keepalive: enabled,
       message: enabled
@@ -262,7 +294,7 @@ export default {
     }
   },
 
-  mcpCancelTerminalCommand (args) {
+  mcpCancelTerminalCommand (args: TerminalArgs) {
     const { store } = window
     const tabId = args.tabId || store.activeTabId
     if (!tabId) {
@@ -273,7 +305,7 @@ export default {
     requireWritable(term)
     term.attachAddon._sendData('\x03')
     return {
-      success: true,
+      success: true as const,
       message: 'Sent Ctrl+C to terminal',
       tabId
     }

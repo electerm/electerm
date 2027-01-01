@@ -24,6 +24,7 @@ declare global {
   }
 
   export interface Window extends DbWatchers, Partial<Record<`${SyncType}IsSyncing`, boolean>> {
+    _mcpHandlerInitialized?: boolean
     onSyncAll?: boolean
     api?: HostApi
     migrating?: boolean
