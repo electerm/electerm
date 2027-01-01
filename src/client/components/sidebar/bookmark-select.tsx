@@ -6,7 +6,7 @@ import { useState, type CSSProperties } from 'react'
 import type { DataId, Identified } from '../../common/bookmark-types'
 import type { BookmarkPanel } from '../../store/bookmark'
 import type { ClientStore } from '../../types/platform'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import TreeList from '../tree-list/tree-list'
 import { BookmarkSessionCounts } from '../tree-list/bookmark-session-count'
 

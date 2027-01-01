@@ -1,6 +1,6 @@
 import type { ClientStore } from '../../types/platform'
 import type { StoreTab } from '../../store/init-state'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import Layouts from './layouts'
 import TabsWrap from '../tabs/index'
 import { isMac } from '../../common/platform.ts'
@@ -91,11 +91,11 @@ export default auto(function Layout (props: { store: ClientStore }) {
     : 0
   const tabBars = getTabBarLayout(styles.wrapStyles, layoutSize, leftControls)
 
+  // The config getter returns a deep copy. Share one snapshot across the
+  // tab bars and sessions for this render, including in split layouts.
+  const { tabs, config, isMobile, addPanelWidth } = store
+
   function renderSessions () {
-    const {
-      store
-    } = props
-    const { tabs } = store
     const tabsBatch: StoreTab[][] = []
     for (const tab of tabs) {
       let { batch } = tab
@@ -119,20 +119,9 @@ export default auto(function Layout (props: { store: ClientStore }) {
         ...v,
         ...tabBars[i],
         tabs: tabsBatch[i] || [],
-        ...pick(store, [
-          'isMaximized',
-          'config',
-          'resolutions',
-          'fileOperation',
-          'pinnedQuickCommandBar',
-          'tabsHeight',
-          'appPath',
-          'leftSidePanelWidth',
-          'addPanelWidth',
-          'pinned',
-          'openedSideBar',
-          'isMobile'
-        ])
+        config,
+        isMobile,
+        addPanelWidth
       }
       return (
         <TabsWrap
@@ -169,10 +158,10 @@ export default auto(function Layout (props: { store: ClientStore }) {
       'leftSidePanelWidth',
       'pinned',
       'openedSideBar',
-      'config',
       'fullscreen'
     ]),
-    tabs: store.tabs,
+    config,
+    tabs,
     layout
   }
   return [

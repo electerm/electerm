@@ -1,5 +1,5 @@
 import { Input, Select, Space, Switch } from 'antd'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { MoonOutlined, SunOutlined } from '@ant-design/icons'
 import { isWin, proxyHelpLink } from '../../common/constants'
 import createEditLangLink from '../../common/create-lang-edit-link'

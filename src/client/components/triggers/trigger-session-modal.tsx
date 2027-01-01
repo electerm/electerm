@@ -6,7 +6,7 @@
  * with session-only switches (memory, per tab), plus a temp rule editor.
  * Predefined trigger management (create/edit) lives in the settings panel.
  */
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { Modal, Tabs, Alert, Switch, Button, Empty, Tag } from 'antd'
 import { SettingOutlined } from '@ant-design/icons'
 import TriggerEditor, { matchSummary, actionSummary } from './trigger-editor.tsx'

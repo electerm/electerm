@@ -281,7 +281,7 @@ class SessionPortSocket extends EventTarget implements TerminalSocket {
     // arrives. Otherwise the worker holds an intentionally closed tab open.
     const port = this.port
     if (!port) return
-    if (this.pendingWrite) this.pendingWrite.then(() => this.closePort(port))
+    if (this.pendingWrite) this.pendingWrite.then(() => this.closePort(port)).catch(() => this.finish(true))
     else this.closePort(port)
   }
 

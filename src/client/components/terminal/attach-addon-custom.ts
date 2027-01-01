@@ -1,5 +1,5 @@
 import { loadAttachAddon } from './xterm-loader.ts'
-import { promptText, stripAnsi } from './automation/strip-ansi.ts'
+import { clearPromptLine, isAuthPrompt, matchesExpectLine, readAuthPrompt, visiblePromptText } from './terminal-prompt.ts'
 import { decodeTerminalBytes } from './output-decoder.ts'
 import { SCREEN_SWITCH, trailingModePrefix, trimBacklog } from './output-backlog.ts'
 import { findOsc633Frame, isTerminalReport, osc633PartialTail } from './terminal-reports.ts'
@@ -64,8 +64,6 @@ const MAX_SUPPRESSED_CHARS = 200000
 // Bounded tail of passively received initial output. Used only to recognize
 // a network-device CLI before shell integration writes anything.
 const MAX_STARTUP_SCREEN_CHARS = 32768
-// A 1024-character Expect prompt can also contain terminal styling.
-const MAX_RAW_PROMPT_CHARS = 4096
 
 // xterm yields between writes, never in the middle of one. Keep the backlog
 // here, where Ctrl+C can skip it, rather than filling xterm's parser queue.
@@ -84,12 +82,6 @@ function binaryInput (data: string | Uint8Array) {
   const bytes = new Uint8Array(data.length)
   for (let i = 0; i < data.length; i++) bytes[i] = data.charCodeAt(i) & 255
   return bytes
-}
-
-// A trigger can reply before the closing bytes of a styling sequence arrive.
-// Both prompt detection and the input gate must see the same visible text.
-function visiblePromptText (raw: string) {
-  return stripAnsi(promptText(raw).text).trim()
 }
 
 export default class AttachAddonCustom implements StartupAddon, ITerminalAddon {
@@ -380,8 +372,7 @@ export default class AttachAddonCustom implements StartupAddon, ITerminalAddon {
           this._passwordPromptDetected = false
           this.term?.parent?.onPasswordPromptCancelled?.()
         }
-        this._lastOutputLine = ''
-        this._outputLineTruncated = false
+        clearPromptLine(this)
         this._pendingEchoCheck = null
         if (this._echoCheckTimer !== null) clearTimeout(this._echoCheckTimer)
         this._echoCheckTimer = null
@@ -392,6 +383,7 @@ export default class AttachAddonCustom implements StartupAddon, ITerminalAddon {
         if (typeof data === 'string') this.term?.parent?.startupQueue?.onStartupWrite?.(this, data)
         base._sendData(data)
       }
+      return undefined
     }
   }
 
@@ -497,8 +489,7 @@ export default class AttachAddonCustom implements StartupAddon, ITerminalAddon {
     }
     if (discard && this.outputSuppressed) {
       // Discarded command echo must never become a startup prompt.
-      this._lastOutputLine = ''
-      this._outputLineTruncated = false
+      clearPromptLine(this)
     }
     this.outputSuppressed = false
     this._osc633Carry = ''
@@ -581,66 +572,7 @@ export default class AttachAddonCustom implements StartupAddon, ITerminalAddon {
     this.writeToTerminal(ev.data, ev.interrupted)
   }
 
-  static passwordPromptPatterns = [
-    // The keyword must start a token (or the line), not be the last word of a
-    // path: `PS C:\src\password>` and `me@host:~/password>` are prompts.
-    /(?:^|[\s[(<])password\s*[:\]>]\s*$/i,
-    /\[sudo\]\s*password\s+for\s+\S+\s*:\s*$/i,
-    /enter\s+passphrase/i,
-    /enter\s+password/i,
-    /密码[：:]\s*$/,
-    /パスワード[：:]\s*$/,
-    /mot de passe\s*[:\]]\s*$/i,
-    /passwort[:\]]\s*$/i,
-    /contraseña[:\]]\s*$/i
-  ]
-
-  // Authentication prompts that are not a plain "Password:" line - an OTP,
-  // a passcode, a one-time code, a login name. They must not wait behind the
-  // startup-directory input hold: a login challenge has a short lifetime, and
-  // an unsent response times out. Deliberately separate from the password
-  // patterns above, which also drive the password dropdown UI. Same token
-  // boundary rule: a path that ends in `login>` is a shell prompt.
-  static authPromptPattern =
-    /(?:^|[\s[(<])(?:passcode|one[- ]time\s+(?:password|code)|verification\s+code|authenticator\s+code|security\s+code|enter\s+code|otp|mfa|2fa|two[- ]factor|token|pin|login|username|senha|пароль|wachtwoord)\s*[:\]>]\s*$/i
-
-  _isAuthPrompt = () => this._authPromptAbove || !!this._authPromptKind(visiblePromptText(this._lastOutputLine))
-
-  _authPromptKind = (line: string) => {
-    // A PowerShell prompt can legitimately end in a directory named `login`
-    // or `password`; it is never an authentication challenge.
-    if (!line || /^PS\s+[A-Za-z]:[\\/]/.test(line)) {
-      return ''
-    }
-    if (AttachAddonCustom.passwordPromptPatterns.some(p => p.test(line))) return 'password'
-    return AttachAddonCustom.authPromptPattern.test(line) ? 'challenge' : ''
-  }
-
-  _readAuthPrompt = (str: string) => {
-    // Extract last non-empty line from the output
-    const lines = str.split(/\r?\n|\r/)
-    lines[0] = this._lastOutputLine + lines[0]
-    // The pty can split even the word "Password" between two messages.
-    // Keep a bounded tail of the unfinished line, including its whitespace.
-    const tail = lines[lines.length - 1]
-    this._outputLineTruncated = tail.length > MAX_RAW_PROMPT_CHARS || (lines.length === 1 && this._outputLineTruncated)
-    this._lastOutputLine = tail.slice(-MAX_RAW_PROMPT_CHARS)
-    for (let i = lines.length - 1; i >= 0; i--) {
-      // 按可见文字匹配密码，保留原始带样式文本用于显示和跨块拼接。
-      // Cursor visibility and erase controls are meaningful to Expect but
-      // don't make an otherwise blank input field a new prompt.
-      const line = visiblePromptText(lines[i])
-      if (line) {
-        // Some login programs put the input field on the following line.
-        // Preserve the challenge across blank chunks without changing the
-        // raw cursor line used by Expect.
-        const kind = this._authPromptKind(line)
-        this._authPromptAbove = i < lines.length - 1 && !!kind
-        return kind ? { raw: lines[i], password: kind === 'password' } : null
-      }
-    }
-    return null
-  }
+  _isAuthPrompt = () => isAuthPrompt(this)
 
   get currentPromptLength () {
     return this._lastOutputLine.length
@@ -653,16 +585,7 @@ export default class AttachAddonCustom implements StartupAddon, ITerminalAddon {
     // parsed write. Wait for the callback of the newest batch before replying.
     if (this._bufferChars || this._pendingWrite) return null
     if (this.term?.buffer?.active?.type === 'alternate') return false
-    const raw = this._lastOutputLine
-    const { text: line, incomplete } = promptText(raw)
-    if (/\p{Cc}/u.test(line.replaceAll('\t', ''))) return false
-    // Count only text received while this step was listening, even if a
-    // styling sequence straddled that boundary.
-    const old = raw.slice(0, Math.max(0, raw.length - receivedChars))
-    const oldText = promptText(old).text
-    if (!line.slice(oldText.length).includes(prompt)) return false
-    // Wait for the final byte before deciding whether a control is harmless.
-    return incomplete ? null : true
+    return matchesExpectLine(this._lastOutputLine, prompt, receivedChars)
   }
 
   _onEchoCheckTimeout = () => {
@@ -675,8 +598,7 @@ export default class AttachAddonCustom implements StartupAddon, ITerminalAddon {
       // Server sent data back while we were waiting → echo is ON → not password
       if (str.includes(String(this._pendingEchoCheck.char))) {
         this._passwordPromptDetected = false
-        this._lastOutputLine = ''
-        this._outputLineTruncated = false
+        clearPromptLine(this)
         if (this._echoCheckTimer !== null) clearTimeout(this._echoCheckTimer)
         this._pendingEchoCheck = null
         this._echoCheckTimer = null
@@ -778,7 +700,7 @@ export default class AttachAddonCustom implements StartupAddon, ITerminalAddon {
       this._droppedChars += dropped
       str = output
     }
-    const challenge = this._readAuthPrompt(str)
+    const challenge = readAuthPrompt(this, str)
     // A query or a color change leaves the pre-submission prompt on screen.
     // Inspect the assembled line so a split control cannot count as text.
     if (this._awaitingOutput && !this.outputSuppressed &&
@@ -829,7 +751,7 @@ export default class AttachAddonCustom implements StartupAddon, ITerminalAddon {
           current.row === promptLine.row && current.text === promptLine.text
         const visible = (replaceLine ? '\r\x1b[J' : '\r\n') + buf.slice(frame.start)
         // Still run the upstream step that updates Expect state from the visible prompt.
-        this._readAuthPrompt(visible)
+        readAuthPrompt(this, visible)
         this._enqueueWrite(visible)
         return
       }

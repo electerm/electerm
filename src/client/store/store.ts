@@ -1,5 +1,5 @@
 /**
- * central state store powered by manate - https://github.com/tylerlong/manate
+ * central state store powered by @electerm/manate
  */
 
 import initState, { type StoreState, type StoreTab } from './init-state'

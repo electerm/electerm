@@ -12,9 +12,8 @@ test('leaving a single pane distributes tabs once and keeps the active tab visib
     config: { autoDistributeTabsWhenLayoutChange: true },
     focus () {}
   }
-  const { paneCount } = await load.loadStoreModule('tab', { store }, { '../common/constants': layout })
   Object.assign(store, await load('tab-layout', { store }, {
-    './tab.ts': { paneCount },
+    '../models/tab-navigation.ts': require('../../client/models/tab-navigation.ts'),
     '../common/constants/layout.ts': layout,
     '../common/safe-local-storage.ts': { setItem () {} },
     '../common/distribute-tabs.ts': require('../../client/common/distribute-tabs.ts')

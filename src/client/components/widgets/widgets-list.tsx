@@ -34,7 +34,7 @@ import {
 import { openDialog } from '../../services/dialogs.ts'
 import {
   auto
-} from 'manate/react'
+} from '@electerm/manate/react'
 
 const e = window.translate
 

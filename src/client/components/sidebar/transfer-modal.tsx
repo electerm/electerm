@@ -2,7 +2,7 @@ import { Button, Empty, Tabs } from 'antd'
 import { CloseOutlined, HistoryOutlined, SwapOutlined } from '@ant-design/icons'
 import { createContext, lazy, useContext } from 'react'
 import { PanelSuspense } from '../common/lazy-boundary'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import type { FileTransfer } from '../../models/transfer'
 import Transports from './transfer-list-control'
 

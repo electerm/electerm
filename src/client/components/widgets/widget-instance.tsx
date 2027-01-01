@@ -9,7 +9,7 @@ import { CloseOutlined, CopyOutlined, ThunderboltOutlined } from '@ant-design/ic
 import { copy } from '../../common/clipboard'
 import { maskUrl } from '../../common/mask-url'
 import classnames from 'classnames'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import type { WidgetInstance as Instance } from '../../types/widgets'
 
 const e = window.translate

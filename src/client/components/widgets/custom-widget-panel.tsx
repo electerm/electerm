@@ -12,7 +12,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Tooltip } from 'antd'
 import { PlayCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { copy } from '../../common/clipboard'
 import { errorText } from '../../common/error-text'
 import type { WidgetAIConfig as AIOffer } from '../../common/ai-feature'

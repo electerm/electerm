@@ -153,7 +153,14 @@ async function onMsg ({ data }: MessageEvent<WorkerRequest>) {
   }
 }
 
-self.addEventListener('message', onMsg)
+self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
+  onMsg(event).catch(error => {
+    // A synchronous WebSocket constructor failure never generates a close event.
+    const { data } = event
+    if (data.action === 'create') send({ action: 'close', id: data.id })
+    else console.error('worker message failed', error)
+  })
+})
 setTimeout(() => {
   send({
     action: 'worker-init'

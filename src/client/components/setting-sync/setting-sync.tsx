@@ -10,7 +10,7 @@ import { allowedSyncTypes, type SyncType } from '../../common/constants'
 import type { ClientStore } from '../../types/platform'
 import DataTransport from './data-import'
 import DataSelect from './data-select'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 
 type Props = Pick<ClientStore, 'config' | 'syncType'>
 

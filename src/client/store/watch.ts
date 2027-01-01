@@ -4,7 +4,7 @@
 
 import createTitle from '../common/create-title'
 import { forgetBellNotify } from '../common/tab-bell'
-import { autoRun } from 'manate'
+import { autoRun } from '@electerm/manate'
 import { update, remove, insert, chatHistoryBaseline, dbNamesForWatch, dbNamesForSync } from '../common/db'
 import {
   sftpDefaultSortSettingKey,

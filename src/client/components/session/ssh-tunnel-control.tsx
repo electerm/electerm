@@ -115,7 +115,11 @@ export default function SshTunnelControl ({ tabId, compact, results = [] }: Prop
             <SshTunnelForm
               formChild={form}
               initialValues={defaultInitialValues}
-              onFinish={tunnel => request({ command: 'add', tunnel })}
+              onFinish={tunnel => {
+                const { sshTunnel } = tunnel
+                if (typeof sshTunnel !== 'string') return setError('Invalid SSH tunnel')
+                request({ command: 'add', tunnel: { ...tunnel, sshTunnel } })
+              }}
               submitLabel={e('start')}
               disabled={busy}
             />

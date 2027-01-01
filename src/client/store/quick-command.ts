@@ -142,7 +142,7 @@ export function getBatchTerminals (ids: Iterable<string>) {
     }
     targets.set(id, term)
   }
-  if (targets.size) return targets
+  return targets.size ? targets : undefined
 }
 
 // prompt steps waiting for the user, oldest first. The store only gets what
@@ -285,6 +285,7 @@ export default {
     const tid = tabId || window.store.activeTabId
     if (blockedByMove(tid)) return false
     terminalRef(tid)?.runQuickCommand(cmd, inputOnly)
+    return undefined
   },
 
   // runs the quick command in the given tabs, the active tab by default. An

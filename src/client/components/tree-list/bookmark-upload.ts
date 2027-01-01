@@ -5,7 +5,7 @@
 import { importBookmarksById } from '../../common/import-bookmarks-by-id.ts'
 import copy from 'json-deep-copy'
 import { uniq } from 'lodash-es'
-import { action as manateAction, type writeEmitter } from 'manate'
+import { action as manateAction, type writeEmitter } from '@electerm/manate'
 import type { Identified } from '../../common/bookmark-types'
 import type { BookmarkId, StoredBookmarkGroup, StoreState } from '../../store/init-state'
 import type { SelectedFile } from '../common/upload'

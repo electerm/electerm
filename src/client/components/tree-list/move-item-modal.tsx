@@ -8,8 +8,8 @@ import buildGroupData, { type GroupNode } from '../bookmark-form/common/bookmark
 import type { BookmarkId, StoredBookmarkGroup, StoreState } from '../../store/init-state'
 import { Tree, Button, Input, type TreeProps } from 'antd'
 import Modal from '../common/modal'
-import { action as manateAction, type writeEmitter } from 'manate'
-import { auto } from 'manate/react'
+import { action as manateAction, type writeEmitter } from '@electerm/manate'
+import { auto } from '@electerm/manate/react'
 const action: typeof writeEmitter.action = manateAction
 const e = window.translate
 

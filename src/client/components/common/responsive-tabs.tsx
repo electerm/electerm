@@ -22,7 +22,7 @@
  * `store.isMobile`.
  */
 
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { Dropdown, Tabs, type TabsProps } from 'antd'
 import { DownOutlined } from '@ant-design/icons'
 import classNames from 'classnames'

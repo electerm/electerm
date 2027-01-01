@@ -135,6 +135,7 @@ function FrameByte ({ label, value, onChange }: FrameByteProps) {
       return b
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
+      return undefined
     }
   }
   function apply () {

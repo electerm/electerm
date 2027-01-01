@@ -80,5 +80,6 @@ export function normalizeShortcut (input: string) {
   let character = keyNames.get(key)
   if (/^(?:[a-z0-9]|f(?:[1-9]|1[0-9]|2[0-4]))$/.test(key)) character = key
   if (/^key[a-z]$|^digit[0-9]$/.test(key)) character = key.slice(-1)
-  if (character) return [...modifiers.filter(m => pressed.includes(m)), character].join('+')
+  if (!character) return
+  return [...modifiers.filter(m => pressed.includes(m)), character].join('+')
 }

@@ -2,7 +2,7 @@
  * bookmark group functions
  */
 
-import { action as manateAction, type writeEmitter } from 'manate'
+import { action as manateAction, type writeEmitter } from '@electerm/manate'
 import { defaultBookmarkGroupId } from '../common/constants/bookmark.ts'
 import { settingMap } from '../common/constants/settings.ts'
 import { findBookmarkGroupParent, getGroupBookmarkIds } from '../common/bookmark-group-tree.ts'

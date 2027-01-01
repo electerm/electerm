@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import type { RemoteMonitorBarProps } from './remote-monitor-bar'
 import { isRemoteMonitorBarVisible } from './visibility'
 import LazyBoundary from '../common/lazy-boundary'

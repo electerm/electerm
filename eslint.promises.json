@@ -1,0 +1,42 @@
+{
+  "parser": "@typescript-eslint/parser",
+  "parserOptions": {
+    "project": "./tsconfig.client.json"
+  },
+  "plugins": ["@typescript-eslint"],
+  "rules": {
+    "@typescript-eslint/no-floating-promises": "error",
+    "@typescript-eslint/no-misused-promises": "error"
+  },
+  "overrides": [
+    {
+      "files": ["src/client/models/**/*.{ts,tsx,mts}"],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          { "name": "window", "message": "Pass model inputs explicitly." }
+        ],
+        "no-restricted-imports": ["error", {
+          "patterns": [
+            "**/components", "**/components/**",
+            "**/store", "**/store/**",
+            "**/services", "**/services/**",
+            "**/entry", "**/entry/**"
+          ]
+        }]
+      }
+    },
+    {
+      "files": ["src/client/services/**/*.{ts,tsx,mts}"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "patterns": [
+            "**/components", "**/components/**",
+            "**/store", "**/store/**",
+            "**/entry", "**/entry/**"
+          ]
+        }]
+      }
+    }
+  ]
+}

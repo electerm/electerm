@@ -1,4 +1,4 @@
-import { Component } from 'manate/react/class-components'
+import { Component } from '@electerm/manate/react/class-components'
 import type { ChangeEvent, MouseEvent } from 'react'
 import {
   Input,

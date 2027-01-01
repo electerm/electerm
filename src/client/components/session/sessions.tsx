@@ -1,4 +1,4 @@
-import { Component } from 'manate/react/class-components'
+import { Component } from '@electerm/manate/react/class-components'
 import Session, { type SessionProps } from './session.tsx'
 import type { StoreTab } from '../../store/init-state'
 import type layoutAlg from '../layout/layout-alg'
@@ -47,19 +47,35 @@ export default class Sessions extends Component<SessionsProps> {
       termControlHeight
   }
 
-  computeSessionStyle = (batch: number) => {
-    const style = this.props.styles[batch] || this.props.styles[0] || {}
-    return pixed(style)
-  }
-
   renderSessions () {
     const {
-      config,
       tabs,
       activeTabId,
-      sizes
+      sizes,
+      styles
     } = this.props
     const fallbackSize = sizes[0] || { height: 0, width: 0 }
+    const paneStyles = styles.map(pixed)
+    const shared = {
+      activeTabId,
+      ...pick(this.props, [
+        'layout',
+        'config',
+        'resolutions',
+        'fileOperation',
+        'pinnedQuickCommandBar',
+        'tabsHeight',
+        'appPath',
+        'leftSidePanelWidth',
+        'pinned',
+        'openedSideBar',
+        'fullscreen'
+      ]),
+      reloadTab: this.reloadTab,
+      computeHeight: this.computeHeight,
+      delTab: this.delTab,
+      editTab: this.editTab
+    }
     return tabs.map((tab) => {
       const { id, batch } = tab
       // MCP/AI-created tabs may carry an out-of-range or missing batch.
@@ -73,40 +89,14 @@ export default class Sessions extends Component<SessionsProps> {
           'session-batch-active': id === currentBatchTabId
         }
       )
-      const sessionWrapProps = {
-        style: this.computeSessionStyle(batch),
-        className: cls
-      }
-      const sessProps = {
-        activeTabId,
-        layout: this.props.layout,
-        tab,
-        width,
-        height,
-        ...pick(this.props, [
-          'resolutions',
-          'fileOperation',
-          'pinnedQuickCommandBar',
-          'tabsHeight',
-          'appPath',
-          'leftSidePanelWidth',
-          'pinned',
-          'openedSideBar',
-          'fullscreen'
-        ]),
-        config,
-        ...pick(this, [
-          'reloadTab',
-          'computeHeight',
-          'delTab',
-          'editTab'
-        ]),
-        currentBatchTabId
-      }
       return (
-        <div {...sessionWrapProps} key={id}>
+        <div style={paneStyles[batch] || paneStyles[0]} className={cls} key={id}>
           <Session
-            {...sessProps}
+            {...shared}
+            tab={tab}
+            width={width}
+            height={height}
+            currentBatchTabId={currentBatchTabId}
           />
         </div>
       )

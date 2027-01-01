@@ -92,7 +92,7 @@ export default defineConfig({
             },
             {
               name: 'vendor-utils',
-              test: /node_modules[\\/](lodash-es|manate|classnames|json-deep-copy|fast-deep-equal|filesize|dayjs|nanoid|uid|is-plain-object|copy-to-clipboard)[\\/]/,
+              test: /node_modules[\\/](lodash-es|@electerm[\\/]manate|classnames|json-deep-copy|fast-deep-equal|filesize|dayjs|nanoid|uid|is-plain-object|copy-to-clipboard)[\\/]/,
               priority: 18
             },
             {

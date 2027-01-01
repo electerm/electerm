@@ -128,6 +128,7 @@ export default class Upgrade extends PureComponent<Props, State> {
     } finally {
       this.changeProps({ upgrading: false })
     }
+    return undefined
   }, 100)
 
   handleSkipVersion = () => {

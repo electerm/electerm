@@ -1,7 +1,7 @@
 import type { ChangeEvent, DragEvent, ReactNode } from 'react'
 import type { StoreTab } from '../../store/init-state'
 import type { ClientStore } from '../../types/platform'
-import { Component } from 'manate/react/class-components'
+import { Component } from '@electerm/manate/react/class-components'
 import { refsTabs, getTerminalRef } from '../common/ref'
 import {
   CloseOutlined,
@@ -157,6 +157,7 @@ class Tab extends Component<TabProps> {
       delete tab.autoTitle
     }
     tab.title = titleTemp
+    return undefined
   }
 
   handleChange = (e: ChangeEvent<globalThis.HTMLInputElement>) => {
@@ -372,7 +373,7 @@ class Tab extends Component<TabProps> {
       },
       status
     )
-    const title = createName(tab)
+    const title = createName(tab, true, config)
     const oscTitle = getOscTitle(tab, config?.useTerminalControlledTitle, config?.hideIP)
     const tooltipLabel = oscTitle
       ? <><div className='tab-osc-tooltip'><bdi>{oscTitle}</bdi></div>{title}</>

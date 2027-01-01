@@ -6,21 +6,13 @@ import fetch from './fetch-from-server'
 import {
   baseUpdateCheckUrls, packInfo
 } from './constants'
-import dayjs from 'dayjs'
 import updateMirrors from './update-mirrors.json'
 import normalizeReleaseTag from './normalize-release-tag'
+import { readRelease } from './release-info.ts'
 
-interface ReleaseInfo {
-  release?: {
-    body?: string
-    published_at?: string
-    assets?: { name: string, browser_download_url: string }[]
-  }
-}
-
-async function fetchData<T> (url: string, options: { action: string, headers: Record<string, string>, timeout: number }) {
+async function fetchData (url: string, options: { action: string, headers: Record<string, string>, timeout: number }) {
   const data = {
-    action: 'fetch',
+    action: 'fetch' as const,
     options: {
       ...options,
       url,
@@ -28,13 +20,13 @@ async function fetchData<T> (url: string, options: { action: string, headers: Re
     },
     proxy: window.store.getProxySetting()
   }
-  return fetch<T>(data)
+  return fetch(data)
 }
 
-function getInfo<T = unknown> (url: string) {
+function getInfo (url: string) {
   const n = Date.now()
   const tail = url.includes('?') ? '&_=' + n : '?_=' + n
-  return fetchData<T>(url + tail, {
+  return fetchData(url + tail, {
     action: 'get-update-info',
     headers: {
       'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/59.0.3071.115 Safari/537.36'
@@ -70,6 +62,7 @@ export async function getLatestReleaseVersion (n?: boolean | number) {
     const tag = normalizeReleaseTag(await getInfo(`${base}/${versionFile}${q}`))
     if (tag) return { tag_name: tag }
   }
+  return undefined
 }
 
 export function getDownloadUrl (browserDownloadUrl: string | undefined, mirror: string) {
@@ -82,18 +75,18 @@ export async function getLatestReleaseInfo () {
   const { installSrc } = window.store
   const src = installSrc ? '?src=' + encodeURIComponent(installSrc) : ''
   let url = `${baseUpdateCheckUrls[0]}/data/electerm-github-release.json${src}`
-  let res = await getInfo<ReleaseInfo>(url)
-  if (!res?.release?.body) {
+  let res = await getInfo(url).then(readRelease)
+  if (!res?.body) {
     url = `${baseUpdateCheckUrls[1]}/data/electerm-github-release.json${src}`
-    res = await getInfo<ReleaseInfo>(url)
+    res = await getInfo(url).then(readRelease) ?? res
   }
-  if (!res || !res.release) {
+  if (!res) {
     return undefined
   }
-  const asset = (res.release.assets || []).find(r => installSrc && r.name.endsWith('-' + installSrc))
+  const asset = res.downloads.find(r => installSrc && r.name.endsWith('-' + installSrc))
   return {
-    body: res.release.body,
-    date: dayjs(res.release.published_at).format('YYYY-MM-DD'),
+    body: res.body,
+    date: res.date,
     browserDownloadUrl: asset ? asset.browser_download_url : ''
   }
 }

@@ -6,7 +6,7 @@ async function setup () {
   const store = { bookmarks: [], profiles: [], addressBookmarksLocal: [], addressBookmarks: [] }
   const window = { store }
   const stubs = {
-    manate: require('manate'),
+    '@electerm/manate': require('@electerm/manate'),
     'json-deep-copy': require('json-deep-copy'),
     '../common/constants/settings.ts': require('../../client/common/constants/settings.ts'),
     '../common/icon-value.ts': require('../../client/common/icon-value.ts'),

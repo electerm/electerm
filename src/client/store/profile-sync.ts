@@ -1,4 +1,4 @@
-import { action as manateAction, autoRun, type writeEmitter } from 'manate'
+import { action as manateAction, autoRun, type writeEmitter } from '@electerm/manate'
 import { modals, settingMap, settingPasswordsId } from '../common/constants'
 import { dbNamesForSync } from '../common/db'
 import copy from 'json-deep-copy'
@@ -224,7 +224,8 @@ export function observeProfile (store: ClientStore) {
       const keys = Object.keys({ ...before, ...after }) as (keyof typeof after)[]
       const changes = keys.filter(key => !equal(before[key], after[key]))
       const provider = (key: string) => {
-        if (!key.endsWith('LastSyncTime')) return key.match(/^(github|gitee|custom|cloud|webdav)[A-Z]/)?.[1] as SyncType | undefined
+        if (key.endsWith('LastSyncTime')) return
+        return key.match(/^(github|gitee|custom|cloud|webdav)[A-Z]/)?.[1] as SyncType | undefined
       }
       const providers = new Set(changes.map(provider).filter(type => type !== undefined))
       // A blank optional field may never have existed in this window.

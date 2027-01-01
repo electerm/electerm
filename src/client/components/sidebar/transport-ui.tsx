@@ -14,7 +14,7 @@ import {
   PauseCircleOutlined,
   VerticalAlignTopOutlined
 } from '@ant-design/icons'
-import { action } from 'manate'
+import { action } from '@electerm/manate'
 import { addClass, removeClass } from '../../common/class'
 import { refsStatic } from '../common/ref'
 import { isDropAfterHalf, setDropIndicator, clearDropIndicator } from '../../common/drop-position'

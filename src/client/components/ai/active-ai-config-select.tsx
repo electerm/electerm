@@ -1,5 +1,5 @@
 import { Select, type SelectProps } from 'antd'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { getAIConfigName, getAIConfigsLabel } from '../../common/ai-feature'
 import './ai-config.styl'
 

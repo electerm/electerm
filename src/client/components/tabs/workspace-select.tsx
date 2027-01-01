@@ -8,7 +8,7 @@ import {
   SaveOutlined,
   DeleteOutlined
 } from '@ant-design/icons'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import type { ClientStore } from '../../types/platform'
 
 const e = window.translate

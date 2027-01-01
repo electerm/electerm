@@ -1,5 +1,5 @@
 import type { SettingsTabProps } from './setting-modal'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { useState } from 'react'
 import SettingCol from './col'
 import QuickCommandsList from '../quick-commands/quick-commands-list'

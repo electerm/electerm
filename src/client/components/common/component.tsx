@@ -1,5 +1,5 @@
 import React from 'react'
-import { writeEmitter, run } from 'manate'
+import { writeEmitter, run } from '@electerm/manate'
 
 type WriteListener = Parameters<typeof writeEmitter.on>[0]
 type WriteLog = Parameters<WriteListener>[0]

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { ClearOutlined, SortAscendingOutlined, SortDescendingOutlined } from '@ant-design/icons'
 import { Button, Pagination, Select } from 'antd'
 import time from '../../common/time'

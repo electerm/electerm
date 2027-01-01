@@ -21,11 +21,10 @@ async function setup () {
   const actions = await load('tab', window, {
     'lodash-es': require('lodash-es'),
     'json-deep-copy': require('json-deep-copy'),
-    manate: require('manate'),
+    '@electerm/manate': require('@electerm/manate'),
     '../common/constants': {
       ...require('../../client/common/constants/layout.ts'),
-      ...require('../../client/common/constants/connection.ts'),
-      maxHistory: 100
+      ...require('../../client/common/constants/connection.ts')
     },
     '../common/new-terminal.ts': { __esModule: true, default: () => ({ autoTitle: true }), updateCount: () => ++count },
     '../common/id-with-stamp': () => 'tab-' + count,
@@ -34,7 +33,8 @@ async function setup () {
     '../common/ssh-auth-fields.ts': require('../../client/common/ssh-auth-fields.ts'),
     '../common/dangerous-session-fields': require('../../client/common/dangerous-session-fields.ts').default,
     '../components/common/ref': { pendingTabMoves: pending },
-    '../common/tab-order': require('../../client/common/tab-order.ts')
+    '../models/connection-history.ts': require('../../client/models/connection-history.ts'),
+    '../models/tab-navigation.ts': require('../../client/models/tab-navigation.ts')
   })
   Object.assign(store, actions)
   return { store, window, pending, events, stopped }
@@ -72,6 +72,22 @@ test('closing tabs keeps the newest in each pane and clears empty panes', async 
   assert.equal(store.activeTabId, '')
   assert.equal(store.activeTabId1, '')
   assert.deepEqual(stopped, ['d', 'a', 'b', 'c'])
+})
+
+test('shortcuts preserve other pane selections and closing a background tab restores focus', async t => {
+  const { store } = await setup()
+  store.focus = t.mock.fn()
+  for (const [id, batch] of [['a', 0], ['b', 1], ['c', 0]]) store.addTab({ id, batch })
+  store.clickBioTab(1)
+  assert.equal(store.activeTabId, 'a')
+  assert.equal(store.activeTabId0, 'a')
+  assert.equal(store.activeTabId1, 'b')
+  assert.equal(store.focus.mock.callCount(), 0)
+  store.delTab('b')
+  assert.equal(store.activeTabId, 'a')
+  assert.equal(store.activeTabId1, '')
+  assert.equal(store.currentLayoutBatch, 0)
+  assert.equal(store.focus.mock.callCount(), 1)
 })
 
 test('a moved snapshot stays off the tab and out of history, even at a middle insertion', async () => {
@@ -203,4 +219,39 @@ test('tab handoff keeps the source open without a desktop socket or serializer',
     ['offerTab', 'ticket', null]
   ])
   assert.deepEqual(finishMove.mock.calls.map(c => [...c.arguments]), [[false]])
+})
+
+test('distinct connections evict the oldest entry and revisits move to the front', async () => {
+  const { maxHistory } = require('../../client/common/constants/bookmark.ts')
+  const { store } = await setup()
+  const initial = store.history
+  for (let n = 0; n <= maxHistory; n++) {
+    store.addTab({ host: 'host-' + n })
+  }
+  assert.equal(initial, store.history)
+  assert.equal(initial.length, maxHistory)
+  assert.equal(initial.at(-1).tab.host, 'host-1')
+  const last = initial.at(-1)
+  store.addTab({ host: 'host-1' })
+  assert.equal(initial[0], last)
+  assert.equal(last.count, 2)
+  assert.equal(initial.length, maxHistory)
+  // Oversized history imported from an older build is trimmed on either path.
+  initial.push({ id: 'orphan' }, { id: 'extra' })
+  store.addTab({ host: 'host-1' })
+  assert.equal(initial.length, maxHistory)
+  assert.equal(initial[0].count, 3)
+})
+
+test('history snapshots omit live state, remote passwords and ineligible connections', async () => {
+  const { store } = await setup()
+  const tab = { type: 'electerm-remote', password: 'invitation', host: 'remote', options: { zoom: 2 } }
+  store.addTab(tab)
+  tab.options.zoom = 4
+  assert.deepEqual(store.history[0].tab, { type: 'electerm-remote', host: 'remote', options: { zoom: 2 } })
+  store.updateHistory({ ...tab, options: { zoom: 2 }, password: 'changed', keepaliveEnabled: true, isTransporting: true })
+  assert.equal(store.history[0].count, 2)
+  store.config.disableConnectionHistory = true
+  store.addTab({ host: 'ignored' })
+  assert.equal(store.history.length, 1)
 })

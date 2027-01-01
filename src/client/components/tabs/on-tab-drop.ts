@@ -1,4 +1,4 @@
-import { action } from 'manate'
+import { action } from '@electerm/manate'
 import type { DragEvent } from 'react'
 import { isDropAfterHalf } from '../../common/drop-position.ts'
 import { isTouchDrag } from '../../common/touch-drag.ts'
@@ -46,9 +46,8 @@ export function endTabDrag (e: Pick<globalThis.DragEvent, 'screenX' | 'screenY' 
     height: window.outerHeight
   })
   e?.dataTransfer?.clearData()
-  if (shouldDetach) {
-    return window.store.moveTabToNewWindow(tab.id, { x: e.screenX, y: e.screenY })
-  }
+  if (!shouldDetach) return
+  return window.store.moveTabToNewWindow(tab.id, { x: e.screenX, y: e.screenY })
 }
 
 export function onTabDropRequest (event: unknown, { dragId, ticket }: DropRequest) {
@@ -139,4 +138,5 @@ export function dropTab (...args: DropArgs) {
     }
   })()
   if (horizontal) store.focus()
+  return undefined
 }

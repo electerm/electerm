@@ -6,7 +6,7 @@ import copy from 'json-deep-copy'
 import { maxBatchInput, batchInputLsKey } from '../common/constants'
 import { uniq } from 'lodash-es'
 import * as ls from '../common/safe-local-storage'
-import { action as manateAction, type writeEmitter } from 'manate'
+import { action as manateAction, type writeEmitter } from '@electerm/manate'
 import { getBatchTerminals } from './quick-command'
 
 const action: typeof writeEmitter.action = manateAction

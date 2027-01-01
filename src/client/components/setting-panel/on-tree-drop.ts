@@ -5,7 +5,7 @@
 import { defaultBookmarkGroupId } from '../../common/constants/bookmark.ts'
 import { isEqual, remove } from 'lodash-es'
 import copy from 'json-deep-copy'
-import { action as manateAction, type writeEmitter } from 'manate'
+import { action as manateAction, type writeEmitter } from '@electerm/manate'
 import type { BookmarkId, StoredBookmarkGroup } from '../../store/init-state'
 
 const action: typeof writeEmitter.action = manateAction

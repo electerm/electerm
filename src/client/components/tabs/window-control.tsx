@@ -3,7 +3,7 @@
  */
 
 import { CloseOutlined, MinusOutlined } from '@ant-design/icons'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import * as appWindow from '../../services/window.ts'
 import type { ClientStore } from '../../types/platform'
 import {

@@ -1,6 +1,6 @@
 import { bookmarkSchemas } from '../../common/bookmark-schemas'
 import { commonDataBits, commonStopBits, settingMap } from '../../common/constants'
-import { runInAction } from 'manate'
+import { runInAction } from '@electerm/manate'
 import { parseWebBookmarkUrl, webBookmarkUrlPattern } from '../../common/web-bookmark-url'
 import { credentialMask } from './agent-redaction'
 import { stepProperties } from './agent-creators'
@@ -18,7 +18,6 @@ import { validateBookmarkData } from '../bookmark-form/fix-bookmark-default'
 import encodes, { serialEncodes, serialEncoding, supportsTerminalEncoding, terminalEncodings } from '../bookmark-form/common/encodes'
 import { parseTelnetPrompt } from '../../common/telnet-prompt.mts'
 import uid from '../../common/uid'
-import type { AlgorithmChoices } from '../bookmark-form/common/ssh-algorithms'
 import type { BookmarkId, QuickCommand, StoredBookmarkGroup } from '../../store/init-state'
 import type { BookmarkDefaults, BookmarkHop } from '../../types/bookmark-form'
 
@@ -164,9 +163,9 @@ export async function loadBookmarkEditOptions ({ type, updates: input }: EditInp
   else if (type === 'ftp') labels = encodes
   else if (typeof updates?.encode === 'string' && updates.encode) labels = [updates.encode]
   const [choices, layout, serverEncodings] = await Promise.all([
-    needsAlgorithms ? wsFetch<AlgorithmChoices>({ action: 'ssh-algorithms' }) : undefined,
+    needsAlgorithms ? wsFetch({ action: 'ssh-algorithms' }) : undefined,
     needsLayout ? readNativeKeyLayout() : undefined,
-    labels ? wsFetch<string[]>({ action: 'supported-encodings', labels }) : undefined
+    labels ? wsFetch({ action: 'supported-encodings', labels }) : undefined
   ])
   if (needsAlgorithms && !choices?.supported) throw new Error('Cannot read the supported SSH algorithms')
   return { algorithms: choices?.supported, layout, serverEncodings }

@@ -1,5 +1,5 @@
 import { Component } from 'react'
-import { autoRun, action } from 'manate'
+import { autoRun, action } from '@electerm/manate'
 import { refsStatic } from '../common/ref'
 import type { DataId } from '../../common/bookmark-types'
 import type { FileTransfer } from '../../models/transfer'

@@ -2,14 +2,10 @@
  * tabs related functions
  */
 
-import { isEqual } from 'lodash-es'
+import { recordConnection } from '../models/connection-history.ts'
 import {
-  isSplitLayout,
-  splitConfig,
   statusMap,
-  paneMap,
-  terminalRemoteType,
-  maxHistory
+  paneMap
 } from '../common/constants'
 import { refsStatic, sharedSshRequests, pendingTabMoves, getTerminalRef, getSftpRef } from '../components/common/ref'
 import message from '../components/common/message'
@@ -18,15 +14,15 @@ import deepCopy from 'json-deep-copy'
 import generate from '../common/id-with-stamp'
 import uid from '../common/uid'
 import { reopenTab } from '../models/tab.ts'
+import { adjacentTab, paneCount, resolveTabBatch, selectionAfterRemoval, tabsToClose } from '../models/tab-navigation.ts'
 import newTerm, { updateCount } from '../common/new-terminal.ts'
-import { action } from 'manate'
+import { action } from '@electerm/manate'
 import { shouldCaptureTerminalReloadState } from '../components/terminal/ssh-reload-state.ts'
 import { checkLaunchIdentity } from '../common/ssh-auth-fields.ts'
 import dangerousSessionFields from '../common/dangerous-session-fields'
 import { isNativeRdpTab } from '../components/rdp/native-rdp.ts'
 import { publishTabEvent } from '../common/widget-tab-events'
 import { isTabInUse } from '../common/tab-in-use'
-import { tabsInDisplayOrder } from '../common/tab-order'
 import confirmCloseTabs from '../components/tabs/confirm-close-tabs'
 import type { ParsedQuickConnect } from '../common/parse-quick-connect'
 import type { Endpoint } from '../models/profile'
@@ -38,8 +34,10 @@ import type { Without } from '../models/overlay'
 
 export type TabInput = Partial<Without<StoreTab, 'batch'>> & { batch?: number | string }
 
-export function paneCount (layout: string) {
-  return isSplitLayout(layout) ? splitConfig[layout].children : 1
+function selectTab (id: string, batch: number) {
+  const { store } = window
+  store.activeTabId = id
+  store[`activeTabId${batch}`] = id
 }
 
 export function captureSshSessionState (tab: StoreTab, config: Partial<StoreConfig>): StoreTab['_reloadState'] {
@@ -151,12 +149,8 @@ export default {
 
   closeTabsRight (id: string) {
     const { store } = window
-    const target = store.tabs.find(t => t.id === id)
-    if (!target) return
-    const pane = store.tabs.filter(t => t.batch === target.batch)
-    const tabs = tabsInDisplayOrder(pane, store.isMobile)
-    const index = tabs.findIndex(t => t.id === id)
-    store.closeTabs(tabs.slice(index + 1), id)
+    const closing = tabsToClose(store.tabs, id, 'right', store.isMobile)
+    if (closing) store.closeTabs(closing, id)
   },
 
   reloadTab (tabId?: string): StoreTab | undefined {
@@ -251,8 +245,7 @@ export default {
     store.updateHistory(duplicatedTab)
 
     // Set the duplicated tab as current
-    store.activeTabId = duplicatedTab.id
-    store[`activeTabId${sourceTab.batch}`] = duplicatedTab.id
+    selectTab(duplicatedTab.id, sourceTab.batch)
     publishTabEvent('tabOpen', duplicatedTab)
   },
 
@@ -300,12 +293,8 @@ export default {
 
   closeOtherTabs (id: string) {
     const { store } = window
-    const { tabs } = store
-    const targetTab = tabs.find(t => t.id === id)
-    if (!targetTab) {
-      return
-    }
-    store.closeTabs(tabs.filter(t => t.id !== id && t.batch === targetTab.batch), id)
+    const closing = tabsToClose(store.tabs, id, 'other', store.isMobile)
+    if (closing) store.closeTabs(closing, id)
   },
 
   removeTabs (condition: Partial<StoreTab> | ((tab: StoreTab, index: number) => boolean)) {
@@ -366,30 +355,16 @@ export default {
   },
 
   fixCurrentTabIds (remainingTabs: readonly StoreTab[], removedIds: readonly string[]) {
-    const store = window.store
-    const removedSet = new Set(removedIds)
-    const batchFirstTabs: Partial<Record<number, StoreTab>> = {}
-    const currentIdNeedFix = removedSet.has(store.activeTabId)
-    // Find the newest tab per pane in one pass, keeping the first on ties.
-    for (const tab of remainingTabs) {
-      const first = batchFirstTabs[tab.batch]
-      if (!first || tab.tabCount > first.tabCount) batchFirstTabs[tab.batch] = tab
-    }
-
-    // Moving the only tab in a pane leaves that pane empty. Never point
-    // it at a tab in a different pane, or route keys to the departed tab.
-    const count = paneCount(store.layout)
-    for (let batch = 0; batch < count; batch++) {
-      const key = `activeTabId${batch}` as const
-      const current = store[key]
-      if (!current || removedSet.has(current)) store[key] = batchFirstTabs[batch]?.id || ''
-    }
-    if (currentIdNeedFix) {
-      const batch = batchFirstTabs[store.currentLayoutBatch]
-        ? store.currentLayoutBatch
-        : remainingTabs[0]?.batch
-      if (batch === undefined) store.activeTabId = ''
-      else store.clickTab(store[`activeTabId${batch}`] || '', batch)
+    const { store } = window
+    const { updates, activeRemoved, nextBatch } = selectionAfterRemoval(remainingTabs, removedIds, {
+      activeId: store.activeTabId,
+      currentBatch: store.currentLayoutBatch,
+      paneIds: Array.from({ length: paneCount(store.layout) }, (_, batch) => store[`activeTabId${batch}`])
+    })
+    for (const { batch, id } of updates) store[`activeTabId${batch}`] = id
+    if (activeRemoved) {
+      if (nextBatch === undefined) store.activeTabId = ''
+      else store.clickTab(store[`activeTabId${nextBatch}`] || '', nextBatch)
     }
     store.focus()
   },
@@ -426,16 +401,8 @@ export default {
   },
 
   clickTab (id: string, batch: number) {
-    const { store } = window
-
-    // Update current batch
-    store.currentLayoutBatch = batch
-
-    // Update current tab id
-    store.activeTabId = id
-
-    // Update batch-specific current tab id
-    store[`activeTabId${batch}`] = id
+    window.store.currentLayoutBatch = batch
+    selectTab(id, batch)
   },
 
   addTab (input?: TabInput, index?: number, batch?: number | string, move?: PendingTabMove): string | undefined {
@@ -453,18 +420,7 @@ export default {
     const { store } = window
     const { tabs } = store
     newTab.tabCount = store.nextTabCount()
-    // Sanitize batch: MCP/AI callers may pass a missing, string, or
-    // out-of-range batch which would crash Sessions (sizes[batch]
-    // undefined). Clamp to a valid pane index for the current layout.
-    let batchNum = Number(batch ?? newTab.batch ?? window.openTabBatch ?? window.store.currentLayoutBatch)
-    const maxBatch = paneCount(store.layout)
-    if (!Number.isInteger(batchNum) || batchNum < 0 || batchNum >= maxBatch) {
-      batchNum = Number(window.store.currentLayoutBatch) || 0
-      if (!Number.isInteger(batchNum) || batchNum < 0 || batchNum >= maxBatch) {
-        batchNum = 0
-      }
-    }
-    newTab.batch = batchNum
+    newTab.batch = resolveTabBatch(store.layout, batch ?? newTab.batch ?? window.openTabBatch, store.currentLayoutBatch)
     // Keepalive is per-session runtime state set by the toolbar heartbeat
     // icon / MCP set_electerm_terminal_keepalive on an already-open tab.
     // Every path that creates a tab (history replay, bookmark open, MCP
@@ -496,9 +452,7 @@ export default {
     const slot = insert ? Math.trunc(index) : tabs.length
     if (insert) tabs.splice(slot, 0, tab)
     else tabs.push(tab)
-    store[`activeTabId${batchNum}`] = tab.id
-    store.activeTabId = tab.id
-    store.currentLayoutBatch = batchNum
+    store.clickTab(tab.id, tab.batch)
     if (move) {
       // Keep transfer state on the managed tab, never in persisted data.
       pendingTabMoves.set(tabs[slot], move)
@@ -524,37 +478,8 @@ export default {
 
   clickBioTab (diff: 1 | -1) {
     const { store } = window
-    const { tabs, activeTabId } = store
-
-    // Find the current tab index and its batch
-    const currentIndex = tabs.findIndex(t => t.id === activeTabId)
-
-    if (currentIndex === -1) {
-      return // Current tab not found, do nothing
-    }
-
-    const currentBatch = tabs[currentIndex].batch
-
-    // Function to find the next valid tab index
-    const findNextTabIndex = (startIndex: number, direction: number) => {
-      let nextIndex = startIndex
-      do {
-        nextIndex = (nextIndex + direction + tabs.length) % tabs.length
-        if (tabs[nextIndex].batch === currentBatch) {
-          return nextIndex
-        }
-      } while (nextIndex !== startIndex)
-      return -1 // No other tabs in the same batch
-    }
-
-    // Find the next tab index
-    const nextIndex = findNextTabIndex(currentIndex, diff)
-
-    // If a valid next tab is found, update the activeTabId
-    if (nextIndex !== -1 && nextIndex !== currentIndex) {
-      store.activeTabId = tabs[nextIndex].id
-      store[`activeTabId${currentBatch}`] = tabs[nextIndex].id
-    }
+    const tab = adjacentTab(store.tabs, store.activeTabId, diff)
+    if (tab) selectTab(tab.id, tab.batch)
   },
 
   changeActiveTabId (id: string) {
@@ -564,86 +489,15 @@ export default {
     if (!tab) {
       return
     }
-    store.activeTabId = id
-    store[`activeTabId${tab.batch}`] = id
+    selectTab(id, tab.batch)
     store.focus()
   },
 
   updateHistory (tab: StoreTab) {
-    // A one-use invitation is neither reusable nor suitable for synced history.
-    if (tab.type === terminalRemoteType && tab.remoteRoom) return
-    if (
-      !tab.type &&
-      !tab.host
-    ) {
-      return
-    }
-    // a tab opened by a custom widget carries credentials that widget produced
-    // (a password manager, for instance); they must not be copied into the
-    // connection history, which is synced
-    if (typeof tab.from === 'string' && tab.from.startsWith('widget:')) {
-      return
-    }
     const { store } = window
-    if (store.config.disableConnectionHistory) {
-      return
-    }
-    const tabPropertiesExcludes = [
-      'id',
-      'from',
-      'srcId',
-      'status',
-      'pane',
-      'batch',
-      'tabCount',
-      'sftpCreated',
-      'sshSftpSplitView',
-      'sshTunnelResults',
-      'displayRaw',
-      'autoReConnect',
-      '_reloadState',
-      'isPinned',
-      'oscTitle',
-      'autoTitle'
-    ]
-    // A Remote invitation may contain a rotating or static password. Never
-    // copy it from the live tab into synced connection history.
-    if (tab.type === terminalRemoteType) tabPropertiesExcludes.push('password')
-    const { history } = store
-    const index = history.findIndex(d => {
-      if (!d.id || !d.tab) return false
-      for (const key in tab) {
-        if (tabPropertiesExcludes.includes(key)) {
-          continue
-        }
-        if (!isEqual(d.tab[key], tab[key])) {
-          return false
-        }
-      }
-      return true
-    })
-    if (index === -1) {
-      const copiedTab: Partial<StoreTab> = deepCopy(tab)
-      tabPropertiesExcludes.forEach(d => {
-        delete copiedTab[d]
-      })
-      return history.unshift({
-        tab: copiedTab,
-        time: Date.now(),
-        count: 1,
-        id: uid()
-      })
-    }
-    const match = history[index]
-    match.count = (match.count || 0) + 1
-    match.time = Date.now()
-    action(function () {
-      const [m] = history.splice(index, 1)
-      history.unshift(m)
-      if (history.length > maxHistory) {
-        history.pop()
-      }
-    })()
+    if (store.config.disableConnectionHistory) return
+    // The persistence watcher must see one reorder, including eviction.
+    action(() => recordConnection(store.history, tab, Date.now(), uid))()
   },
 
   remoteList (tabId: DataId) {

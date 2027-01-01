@@ -2,7 +2,7 @@
  * session tabs component
  */
 
-import { Component } from 'manate/react/class-components'
+import { Component } from '@electerm/manate/react/class-components'
 import React from 'react'
 import type { ClientStore } from '../../types/platform'
 import type { StoreTab } from '../../store/init-state'
@@ -230,7 +230,7 @@ export default class Tabs extends Component<TabsProps, { overflow: boolean }> {
     )
   }
 
-  renderExtra () {
+  renderExtra (tabs: StoreTab[]) {
     return (
       <div className='tabs-extra pd1x'>
         {this.renderAddBtn()}
@@ -242,17 +242,17 @@ export default class Tabs extends Component<TabsProps, { overflow: boolean }> {
           className='mg1x iblock pointer font12 tab-scroll-icon'
           onClick={this.handleScrollRight}
         />
-        {this.renderSessionList(this.getSortedTabs())}
+        {this.renderSessionList(tabs)}
       </div>
     )
   }
 
-  renderContent () {
+  renderContent (tabs: StoreTab[]) {
     const { showLayoutMenu, layout } = this.props
     const content = (
       <>
         {showLayoutMenu && <LayoutMenu key={layout} layout={layout} />}
-        {this.renderContentInner()}
+        {this.renderContentInner(tabs)}
       </>
     )
     if (window.store.hasNativeTitleStrip) {
@@ -261,8 +261,7 @@ export default class Tabs extends Component<TabsProps, { overflow: boolean }> {
     return <AppDrag>{content}</AppDrag>
   }
 
-  renderContentInner () {
-    const tabs = this.getSortedTabs()
+  renderContentInner (tabs: StoreTab[]) {
     const len = tabs.length
     const { overflow } = this.state
     return (
@@ -441,13 +440,14 @@ export default class Tabs extends Component<TabsProps, { overflow: boolean }> {
     if (this.props.isMobile) {
       return this.renderMobileTabs()
     }
+    const tabs = this.getSortedTabs()
     return (
       <div {...this.tabBarProps()}>
-        {this.renderContent()}
+        {this.renderContent(tabs)}
         {
           this.renderWindowControl()
         }
-        {overflow && this.renderExtra()}
+        {overflow && this.renderExtra(tabs)}
       </div>
     )
   }

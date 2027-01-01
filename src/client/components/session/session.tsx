@@ -7,7 +7,7 @@ import type { StoreTab } from '../../store/init-state'
 import type { ClientStore } from '../../types/platform'
 import type { TerminalSnapshot } from '../../types/tab-move'
 import type { TerminalProps } from '../terminal/mixins'
-import { Component } from 'manate/react/class-components'
+import { Component } from '@electerm/manate/react/class-components'
 import { dropTab } from '../tabs/on-tab-drop.ts'
 import Term from '../terminal/terminal.tsx'
 import TermSearch from '../terminal/term-search'
@@ -504,6 +504,7 @@ export default class SessionWrapper extends Component<SessionProps, SessionState
     // one source of truth — an MCP-driven change must light the icon up.
     const enabled = term.toggleKeepalive()
     this.editTab({ keepaliveEnabled: enabled })
+    return undefined
   }
 
   handleExitGracefully = () => {

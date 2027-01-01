@@ -25,7 +25,7 @@ async function setup (t, request) {
     hook.deregister()
     delete global.window
   })
-  const { manage, exclude } = await import('manate')
+  const { manage, exclude } = await import('@electerm/manate')
   const { default: createTerminalThemeMethods } = await import('../../client/store/terminal-theme.ts')
   const { default: uiTheme } = await import('../../client/store/ui-theme.ts')
   const { default: createSettingMethods } = await import('../../client/store/setting.ts')
@@ -47,7 +47,7 @@ test('only load the selected scheme until a consumer requests the catalog', asyn
     calls.push([id, list.length])
     return structuredClone(list)
   })
-  const { isManaged } = await import('manate')
+  const { isManaged } = await import('@electerm/manate')
   await store.loadActiveItermTheme()
   store._config.theme = 'custom'
   await store.loadActiveItermTheme()

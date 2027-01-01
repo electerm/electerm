@@ -1,6 +1,6 @@
 import { limitNotice, serverLink } from './limits.ts'
 import { useEffect, useState } from 'react'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { Badge, Button, Input, InputNumber, Radio, Select, Space, Switch } from 'antd'
 import { CopyOutlined, PlayCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
 import { copy } from '../../common/clipboard'
@@ -194,6 +194,7 @@ const HostSettings = auto(function HostSettings () {
       if (validPort) next.port = port
     }
     savePreferences(next)
+    return undefined
   }
 
   async function changePassword (value: string | null) {

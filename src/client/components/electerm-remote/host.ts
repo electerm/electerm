@@ -142,6 +142,7 @@ export async function setPassword (password: PasswordOptions['password'], allowT
     return true
   } catch (err) {
     message.error(errorText(err))
+    return undefined
   } finally {
     state.savingPassword = false
   }

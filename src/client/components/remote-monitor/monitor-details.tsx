@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { Button, Popconfirm, Table, type TableColumnType } from 'antd'
 import {
   BarChartOutlined,
