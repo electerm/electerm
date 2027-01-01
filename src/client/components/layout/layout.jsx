@@ -1,14 +1,14 @@
 import { auto } from 'manate/react'
 import Layouts from './layouts'
 import TabsWrap from '../tabs/index'
+import { isMac } from '../../common/platform.js'
 import {
-  isMac,
   splitConfig,
   quickCommandBoxHeight,
   footerHeight,
   remoteMonitorBarHeight,
   shortcutBarHeight
-} from '../../common/constants'
+} from '../../common/constants/layout.js'
 import layoutAlg from './layout-alg'
 import calcSessionSize from './session-size-alg'
 import { getTabBarLayout } from './layout-splits'

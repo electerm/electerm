@@ -2,7 +2,8 @@
  * check event if control/meta key pressed
  */
 
-import { isMacJs } from './constants'
+import { isMacJs } from './platform.js'
+
 export default e => {
   if (e.metaKey && e.ctrlKey) {
     return false

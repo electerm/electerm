@@ -7,11 +7,8 @@ before(async () => {
   global.window = { pre: {}, api: { openDialog: async () => [] } }
   const stubs = {
     '../../common/message': 'export default { warning: m => window.notices.push(m), error: m => window.notices.push(m) }',
-    '../../../common/constants.js': 'export const isWin = false',
-    '../../common/constants.js': 'export const transferTypeMap = {}',
     '../sftp/file-read.js': 'export const getLocalFileInfo = async path => window.stat(path)',
-    '../components/sftp/file-read': 'export const getFolderFromFilePath = () => ({})',
-    './constants': 'export const typeMap = {}'
+    '../components/sftp/file-read': 'export const getFolderFromFilePath = () => ({})'
   }
   const hook = registerHooks({
     resolve (name, context, next) {

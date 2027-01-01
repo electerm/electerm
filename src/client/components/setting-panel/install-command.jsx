@@ -7,7 +7,7 @@ import {
 } from '@ant-design/icons'
 import message from '../common/message'
 import HelpIcon from '../common/help-icon'
-import { installCommandHelpLink } from '../../common/constants'
+import { installCommandHelpLink } from '../../common/constants/links.js'
 
 // window.translate is installed by entry/basic.js, so look it up at call time
 // rather than capturing it when this module is evaluated.

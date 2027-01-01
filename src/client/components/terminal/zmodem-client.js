@@ -6,7 +6,7 @@
 import { throttle } from 'lodash-es'
 import { filesize } from 'filesize'
 import { TransferClientBase } from './transfer-client-base.js'
-import { transferTypeMap } from '../../common/constants.js'
+import { transferTypeMap } from '../../common/constants/transfer.js'
 
 /**
  * ZmodemClient class handles zmodem UI and client-side logic

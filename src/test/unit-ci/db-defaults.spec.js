@@ -335,10 +335,6 @@ describe('built in seed items stay deletable', () => {
     path.join(clientDir, 'components/setting-panel/list.jsx'),
     'utf8'
   )
-  const constantsSrc = fs.readFileSync(
-    path.join(clientDir, 'common/constants.js'),
-    'utf8'
-  )
 
   it('the delete button is no longer hidden by a "default" id prefix', () => {
     assert.doesNotMatch(
@@ -349,34 +345,26 @@ describe('built in seed items stay deletable', () => {
     assert.match(listSrc, /undeletableIds\.has\(item\.id\)/)
   })
 
-  it('still protects the real built in items', () => {
-    assert.match(constantsSrc, /export const undeletableIds = new Set\(\[/)
-    for (const id of [
-      'settingSyncId',
-      'settingCommonId',
-      'defaultBookmarkGroupId',
-      'defaultThemeId',
-      'defaultThemeLightId'
-    ]) {
-      assert.ok(constantsSrc.includes(id), `${id} should be undeletable`)
-    }
-  })
-
-  it('seeded ids never collide with the undeletable ones', () => {
+  it('still protects the real built in items', async () => {
+    const { undeletableIds } = await import('../../client/common/constants/settings.js')
     // 'default' is both the default bookmark group and the default theme id
-    const protectedIds = new Set([
+    assert.deepEqual(undeletableIds, new Set([
       'setting-sync',
       'setting-common',
       'default',
       'defaultLight'
-    ])
+    ]))
+  })
+
+  it('seeded ids never collide with the undeletable ones', async () => {
+    const { undeletableIds } = await import('../../client/common/constants/settings.js')
     const seededIds = [
       ...entry('quickCommands').data.map(q => q._id),
       ...entry('bookmarks').data.map(b => b._id)
     ]
     assert.ok(seededIds.length > 0)
     for (const id of seededIds) {
-      assert.equal(protectedIds.has(id), false, `${id} would be undeletable`)
+      assert.equal(undeletableIds.has(id), false, `${id} would be undeletable`)
     }
   })
 })

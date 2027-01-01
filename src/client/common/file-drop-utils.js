@@ -3,7 +3,7 @@
  */
 
 import { getFolderFromFilePath } from '../components/sftp/file-read'
-import { typeMap } from './constants'
+import { typeMap } from './constants/transfer.js'
 
 /**
  * Safely get file path from dropped file
