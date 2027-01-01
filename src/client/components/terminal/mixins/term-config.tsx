@@ -1,3 +1,5 @@
+import type { TerminalHost, TerminalProps } from './index'
+import type { ITerminalOptions } from '@xterm/xterm'
 import message from '../../common/message'
 import ExternalLink from '../../common/external-link.tsx'
 import { isWin, rendererTypes } from '../../../common/constants.ts'
@@ -6,32 +8,47 @@ import {
   resetWebglCircuit
 } from '../terminal-webgl-circuit-breaker.mts'
 
+// These settings are pushed into the live xterm instance on configuration changes.
+const terminalConfigProps = [
+  { name: 'scrollOnEraseInDisplay', type: 'glob' },
+  { name: 'rightClickSelectsWord', type: 'glob' },
+  { name: 'mouseEventsRequireAlt', type: 'glob' },
+  { name: 'fontSize', type: 'glob_local' },
+  { name: 'fontFamily', type: 'glob_local' }
+] as const
+
+type Setting = typeof terminalConfigProps[number]
+type Settings = Pick<ITerminalOptions, Setting['name']>
+
+function setOption<K extends keyof Settings> (options: Settings, name: K, value: Settings[K]) {
+  options[name] = value
+}
+
 /**
  * Reacting to config changes that cannot be handled by a re-render: they need
  * the live xterm instance (font/renderer) or the shell integration sequence.
  */
 export const configMixin = {
-  getValue (props, type, name) {
+  getValue<K extends keyof Settings> (props: { config: Settings, tab: Settings }, type: Setting['type'], name: K): Settings[K] {
     return type === 'glob'
       ? props.config[name]
       : props.tab[name] || props.config[name]
   },
 
-  checkConfigChange (prevProps, props) {
+  checkConfigChange (prevProps: TerminalProps, props: TerminalProps): void {
     if (prevProps.config.keywords !== props.config.keywords) {
       this.keywordAddon?.setKeywords(props.config.keywords)
     }
-    for (const k of this.terminalConfigProps) {
-      const { name, type } = k
+    for (const { name, type } of terminalConfigProps) {
       const prev = this.getValue(prevProps, type, name)
       const curr = this.getValue(props, type, name)
       if (this.term && prev !== curr) {
-        this.term.options[name] = curr
+        setOption(this.term.options, name, curr)
         if (['fontFamily', 'fontSize'].includes(name)) {
           this.onResize()
         }
         if (name === 'fontSize') {
-          this.originalFontSize = curr
+          this.originalFontSize = typeof curr === 'number' ? curr : undefined
           this.setState({ fontSizeChanged: false })
         }
       }
@@ -120,4 +137,4 @@ export const configMixin = {
       </span>
       , 7)
   }
-}
+} satisfies ThisType<TerminalHost>

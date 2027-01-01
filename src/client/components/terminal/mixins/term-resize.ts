@@ -1,3 +1,4 @@
+import type { TerminalHost } from './index'
 import { logTerminalRender } from '../terminal-render-diagnostics.mts'
 import { throttle } from 'lodash-es'
 import { resizeTerm } from '../terminal-apis.ts'
@@ -66,7 +67,7 @@ export const resizeMixin = {
    * is skipped and the DOM refresh stands. This path never resets the breaker
    * and never activates anything.
    */
-  onWindowFocus (shouldFocus = true, source = 'tab-visible') {
+  onWindowFocus (shouldFocus = true, source: 'focus' | 'tab-visible' = 'tab-visible') {
     const reason = source === 'tab-visible' ? 'tab visible' : 'window focus'
     logTerminalRender(this, source === 'tab-visible' ? 'tab-visible' : 'focus-recovery', { shouldFocus })
     // A hidden terminal (e.g. a background pane reached by a global focus
@@ -91,7 +92,7 @@ export const resizeMixin = {
       logTerminalRender(this, 'texture-invalidation', { invalidated })
     }
     refreshTerminalAfterWindowFocus(this.term, shouldFocus)
-    window.cancelAnimationFrame(this.timers.focusRefreshRaf)
+    if (typeof this.timers.focusRefreshRaf === 'number') window.cancelAnimationFrame(this.timers.focusRefreshRaf)
     this.timers.focusRefreshRaf = window.requestAnimationFrame(() => {
       this.timers.focusRefreshRaf = null
       this.fitAndRefresh()
@@ -99,7 +100,7 @@ export const resizeMixin = {
     // Second, slower fit: one frame after a tab switch the layout is usually
     // final, while a Space restore on macOS can take a few hundred ms to
     // settle the drawing surface.
-    clearTimeout(this.timers.focusRefresh)
+    clearTimeout(this.timers.focusRefresh ?? undefined)
     this.timers.focusRefresh = setTimeout(() => {
       this.timers.focusRefresh = null
       this.fitAndRefresh()
@@ -116,15 +117,15 @@ export const resizeMixin = {
     this._resizeThrottled()
   },
 
-  onResizeTerminal (size) {
+  onResizeTerminal (size: { cols: number, rows: number }) {
     const { cols, rows } = size
     this.pausedTerm?.resize(cols, rows)
     resizeTerm(this.pid, cols, rows)
   },
 
-  zoom (v) {
+  zoom (v: number) {
     const { term } = this
-    if (!term) {
+    if (term?.options.fontSize == null) {
       return
     }
     const next = Math.max(
@@ -155,4 +156,4 @@ export const resizeMixin = {
     this.setState({ fontSizeChanged: false })
     term.focus()
   }
-}
+} satisfies ThisType<TerminalHost>

@@ -55,7 +55,7 @@ export interface StartupHost {
   }
   attachAddon?: StartupAddon | null
   cmdAddon?: Pick<CommandTrackerAddon, 'getCwd' | 'onPrompt' | 'currentCommand' | 'hasShellIntegration' | 'isAtTrackedPrompt'> | null
-  term?: Pick<Terminal, 'buffer'>
+  term?: Pick<Terminal, 'buffer'> | null
   startupQueue?: { running: boolean }
   state?: { sessionStopped?: boolean }
   socket?: Pick<SessionSocket, 'readyState' | 'send' | 'addEventListener' | 'removeEventListener'> | null

@@ -1,3 +1,13 @@
+import type { TerminalHost, TerminalProps, TerminalState } from './index'
+import type { LiveTerminal } from './term-init'
+import type { DebouncedFunc } from 'lodash-es'
+import type { SendResult, TerminalEndpoint, TerminalSocket } from '../../../types/socket'
+import type { PendingTabMove, TerminalSnapshot } from '../../../types/tab-move'
+import type { StartupInput } from '../../../types/terminal-startup'
+import type AttachAddon from '../attach-addon-custom'
+import type { createTriggerManager } from '../automation'
+import type { ExitStatus } from '../session-end'
+import type { BroadcastTarget } from '../startup-broadcast'
 import {
   statusMap,
   isWin,
@@ -34,11 +44,54 @@ import { openBookmarkSession } from '../../../common/bookmark-password.ts'
 import getSourceBookmark from '../../../common/get-source-bookmark.ts'
 import { serialEncoding } from '../../bookmark-form/common/encodes.ts'
 
+export interface SessionFields {
+  pid: string
+  port?: number
+  localShell?: string
+  initialCwd?: string
+  sessionEndpoint?: TerminalEndpoint
+  sessionExit?: ExitStatus | null
+  supportsLocalCwd?: boolean
+  supportsStartupCwd?: boolean
+  fileSessionLifetime?: AbortController
+  sshShareToken?: string | null
+  credentials?: Awaited<ReturnType<typeof credentialsFromProvider>>
+  sharedOpenFailed?: boolean
+  resumingMove?: boolean
+  oscTitleStopped?: boolean
+  userTypeExit?: boolean
+  userTypeExitAt: number
+  sendingBatchInput?: boolean
+  sendControl(data: StartupInput): SendResult
+  encode?: string
+  _keepaliveEnabled?: boolean
+  nextFeedAt?: number
+  _notifyOnDataDebounced?: DebouncedFunc<() => void> | null
+  attachAddon?: AttachAddon | null
+  triggerManager?: ReturnType<typeof createTriggerManager> | null
+  keywordAddon?: KeywordHighlighterAddon | null
+  zmodemClient?: ZmodemClient | null
+  trzszClient?: TrzszClient | null
+  xmodemClient?: XmodemClient | null
+}
+
+interface AttachOptions extends Pick<TerminalSnapshot, 'input' | 'triggers' | 'highlights'> {
+  moved?: boolean
+  executable?: string
+}
+
+type SessionTab = TerminalProps['tab']
+
+interface BroadcastRef {
+  socket?: BroadcastTarget['socket'] | null
+  props?: { tab: { pane: string } }
+}
+
 const execKey = isWin ? 'execWindows' : isMac ? 'execMac' : 'execLinux'
 
 // Expands \n \t \r \\ and \xHH hex byte escapes, used to let users type
 // control bytes (e.g. \x01 = Ctrl+A) in the serial "closeSequence" field.
-function expandCloseSequence (text) {
+function expandCloseSequence (text: string) {
   let result = ''
   for (let i = 0; i < text.length; i++) {
     if (text[i] === '\\' && i + 1 < text.length) {
@@ -74,7 +127,7 @@ function expandCloseSequence (text) {
  * restore a shell session (ssh, local, telnet, serial) after a reload.
  */
 export const socketMixin = {
-  buildWsUrl (port) {
+  buildWsUrl (port?: number) {
     const { host, tokenElecterm } = this.props.config
     const { id } = this.props.tab
     if (window.et.buildWsUrl) {
@@ -96,14 +149,15 @@ export const socketMixin = {
     return true
   },
 
-  async resumeTabMove (term, { ticket, snapshot }) {
+  async resumeTabMove (term: LiveTerminal, { ticket, snapshot }: PendingTabMove) {
     const { tab } = this.props
+    if (!('screen' in snapshot)) throw new Error('Expected a terminal snapshot')
     const [{ restoreMovedScreen }] = await Promise.all([
       import('../terminal-move'),
       tab.enableSsh !== false && loadAttachAddon()
     ])
     if (this.onClose) return
-    if (snapshot.zoom) this.zoom(snapshot.zoom - term.options.fontSize)
+    if (snapshot.zoom) this.zoom(snapshot.zoom - term.options.fontSize!)
     // Restore at the original dimensions before fitting the new pane.
     await restoreMovedScreen(term, snapshot)
     if (this.onClose) return
@@ -112,7 +166,7 @@ export const socketMixin = {
     if (snapshot.backgroundTasks?.length) window.store.initMcpHandler()
     const endpoint = await window.pre.runGlobalAsync('claimTab', ticket, true)
     pendingTabMoves.delete(tab)
-    if (!endpoint) {
+    if (!endpoint || endpoint === true) {
       if (!this.onClose) window.store.delTab(tab.id)
       return
     }
@@ -124,7 +178,7 @@ export const socketMixin = {
     }
     this.localShell = snapshot.localShell
     this.initialCwd = snapshot.initialCwd
-    Object.assign(this.cmdAddon, snapshot.tracker)
+    Object.assign(this.cmdAddon!, snapshot.tracker)
     Object.assign(this.startupQueue, snapshot.startup)
     if (snapshot.tracker.cwd) this.setCwd(snapshot.tracker.cwd)
     const { input, triggers, highlights } = snapshot
@@ -132,8 +186,9 @@ export const socketMixin = {
     return this.attachSession(term, endpoint, tab, { moved: true, input, triggers, highlights })
   },
 
-  async remoteInit (term = this.term) {
-    if (this.onClose) return
+  async remoteInit (term?: LiveTerminal | null) {
+    if (term === undefined) term = this.term
+    if (this.onClose || !term) return
     this.oscTitleStopped = false
     this.setState({
       loading: true,
@@ -144,7 +199,8 @@ export const socketMixin = {
     if (move) return this.resumeTabMove(term, move)
     const { cols, rows } = term
     const { config, logName, sessionOptions } = this.props
-    const tab = window.store.applyProfileToTabs(this.props.tab || {})
+    // Applying a profile preserves the tab identity and terminal fields.
+    const tab = window.store.applyProfileToTabs(this.props.tab || {}) as SessionTab
     const { srcId, from = 'bookmarks', id } = tab
     // A fresh attempt: any "needs input" mark belongs to the previous one.
     clearNeedsInteractiveInput(id)
@@ -177,8 +233,8 @@ export const socketMixin = {
       })
     }
     const liveTab = window.store.tabs.find(t => t.id === id)
-    const source = sharedSshRequests.get(liveTab)
-    sharedSshRequests.delete(liveTab)
+    const source = liveTab && sharedSshRequests.get(liveTab)
+    if (liveTab) sharedSshRequests.delete(liveTab)
     this.sshShareToken = null
     if (source) {
       opts.shareFrom = source
@@ -205,9 +261,6 @@ export const socketMixin = {
       releaseUnusedSession(r, window.et, port => this.buildWsUrl(port))
       return
     }
-    if (typeof r === 'string' && r.includes('fail')) {
-      return this.promote()
-    }
     if (!r) {
       this.setState({ loading: false })
       if (isAutoReconnect && !needsInteractiveInput(id)) {
@@ -225,7 +278,7 @@ export const socketMixin = {
     return this.attachSession(term, r, tab, { executable: opts[execKey] })
   },
 
-  async attachSession (term, r, tab, { moved, input, triggers, highlights, executable }) {
+  async attachSession (term: LiveTerminal, r: TerminalEndpoint, tab: SessionTab, { moved, input, triggers, highlights, executable }: AttachOptions) {
     const { id, displayRaw } = tab
     const desktop = !!window.et.openSessionSocket
     this.supportsLocalCwd = r.supportsLocalCwd === true
@@ -252,7 +305,7 @@ export const socketMixin = {
     this.resetTypedLine()
     // The PTY still owns this input. Do not copy keystrokes or interpret
     // Ctrl+D as an empty-line EOF until the user clears or submits the line.
-    if (input?.pending) this.typedLine.trusted = false
+    if (input?.pending) this.typedLine!.trusted = false
     this.sessionExit = null
     // Only SSH shells get a shareToken, and only desktop ports pace output.
     const flowControlled = desktop && !!r.shareToken
@@ -279,7 +332,7 @@ export const socketMixin = {
     await this.initLocalPathLinks(term)
     // 仅在可见时 fit，隐藏标签跳过，避免 0 列损坏提示符。
     if (this.isElementVisible()) {
-      this.fitAddon.fit()
+      this.fitAddon!.fit()
     }
     // Force-send the current size now that `this.pid` is finally valid.
     // A resize may already have fired earlier (e.g. from the tab-becomes-
@@ -294,7 +347,7 @@ export const socketMixin = {
     resizeTerm(this.pid, term.cols, term.rows)
   },
 
-  handleError ({ message: errorMessage, from, srcId }) {
+  handleError ({ message: errorMessage, from, srcId }: NonNullable<TerminalState['terminalError']>) {
     this.resumingMove = false
     this.setState({
       loading: false,
@@ -314,17 +367,17 @@ export const socketMixin = {
     window.store.openBookmarkEdit(item)
   },
 
-  initSocketEvents () {
+  initSocketEvents (this: Parameters<typeof installSocketSender>[0]) {
     installSocketSender(this)
   },
 
-  setLocalCwdFollow (enabled) {
+  setLocalCwdFollow (enabled?: boolean) {
     if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify({ action: 'follow-local-cwd', enabled }))
     }
   },
 
-  trackSessionStatus (socket) {
+  trackSessionStatus (socket: TerminalSocket) {
     listenForSessionStatus(this, socket)
   },
 
@@ -344,9 +397,9 @@ export const socketMixin = {
     })
   },
 
-  canReceiveBroadcast (termRef) {
+  canReceiveBroadcast (termRef: BroadcastRef): termRef is BroadcastTarget['terminal'] {
     return (
-      termRef.socket &&
+      !!termRef.socket &&
       termRef.props?.tab.pane === paneMap.terminal
     )
   },
@@ -355,11 +408,11 @@ export const socketMixin = {
     return captureBroadcastTargets(this, refs)
   },
 
-  broadcastSocketData (data, targets = this.getBroadcastTargets()) {
-    broadcastToTargets(data, targets)
+  broadcastSocketData (data: StartupInput, targets?: readonly BroadcastTarget[]) {
+    broadcastToTargets(data, targets === undefined ? this.getBroadcastTargets() : targets)
   },
 
-  onerrorSocket (err) {
+  onerrorSocket (err: Event) {
     console.error('onerrorSocket', err)
   },
 
@@ -469,18 +522,18 @@ export const socketMixin = {
     return createTerminalReloadState({ cwd, screen })
   },
 
-  restoreReloadScreen (term) {
+  restoreReloadScreen (term: LiveTerminal) {
     const screen = this.props.tab._reloadState?.screen
     if (!screen) {
       return Promise.resolve()
     }
-    return new Promise(resolve => {
+    return new Promise<void>(resolve => {
       term.write(screen, () => {
         // The framebuffer has been replayed; do not keep a potentially large
         // duplicate string on the live tab. A later reload serializes afresh.
-        delete this.props.tab._reloadState.screen
+        delete this.props.tab._reloadState!.screen
         resolve()
       })
     })
   }
-}
+} satisfies ThisType<TerminalHost>

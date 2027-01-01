@@ -11,7 +11,8 @@ import type { SftpPane } from '../../store/mcp-sftp'
 import type { TransferTerminal } from '../../store/mcp-zmodem'
 import type { InfoTerminal } from '../../store/panels'
 import type { FilePane, TerminalPane } from '../../store/tab-move'
-import type { PendingTabMove, TerminalSnapshot } from '../../types/tab-move'
+import type { PendingTabMove } from '../../types/tab-move'
+import type Term from '../terminal/terminal'
 import type { ConfirmAgentTool } from '../ai/agent-approval'
 import type BatchOpRunner from '../batch-op/batch-op-runner'
 import type { BatchOpLogsHandle } from '../batch-op/batch-op-logs'
@@ -30,7 +31,7 @@ import type { ConfirmTransfer } from '../setting-sync/transfer-confirmation'
 
 // The store only needs the public actions on a mounted component. Keep these
 // dependencies type-only so looking up a ref never loads a lazy screen.
-type TerminalRef = TerminalPane & McpTerminalRef & TransferTerminal & InfoTerminal & TerminalViewPane & PromptSession & {
+type TerminalRef = Pick<Term, 'setState'> & TerminalPane & McpTerminalRef & TransferTerminal & InfoTerminal & TerminalViewPane & PromptSession & {
   props: { config: Pick<StoreConfig, 'backspaceMode'> }
   showPendingPasswordSuggestions(): void
   getCurrentInput(): string
@@ -43,12 +44,7 @@ type TerminalRef = TerminalPane & McpTerminalRef & TransferTerminal & InfoTermin
   pid?: string
   startupQueue: { getLocalExec(): { shell: string, args: unknown } }
   cd(path: string): void
-  cmdAddon?: { getCwd(): string, hasShellIntegration(): boolean }
-  setState(state: Partial<TerminalSnapshot['logging'] & {
-    searchResults: number[]
-    matchIndex: number
-    totalLines: number
-  }>): void
+  cmdAddon?: { getCwd(): string, hasShellIntegration(): boolean } | null
   switchEncoding(encode: string): void
   sshShareToken?: string | null
   getReloadState?(): StoreTab['_reloadState']
@@ -60,6 +56,8 @@ type TerminalRef = TerminalPane & McpTerminalRef & TransferTerminal & InfoTermin
 type FileSide = FileTransfer['typeFrom']
 type DirectoryListing = Promise<readonly (TransferFile & { name: string })[] | undefined>
 type SftpRef = FilePane & SftpPane & {
+  connection?: Promise<FilePane['sftp']> | null
+  initData(terminalId: string, port?: number, session?: import('../../types/socket').FileSession): void
   type?: string
   terminalId?: string
   forgetRemovedFiles(files: readonly { path: string, name: string }[]): void

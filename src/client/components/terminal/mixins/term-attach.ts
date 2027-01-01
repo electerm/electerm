@@ -1,3 +1,5 @@
+import type { TerminalHost } from './index'
+import type { TerminalSnapshot } from '../../../types/tab-move'
 import { debounce } from 'lodash-es'
 import { shouldMarkUnseenOutput } from '../../../common/tab-attention.ts'
 import message from '../../common/message'
@@ -18,20 +20,23 @@ const feedDelay = 1000
  */
 export const attachMixin = {
   async initAttachAddon () {
+    // The socket open handler runs after bindTerminalSocket sets both fields.
+    const { term, socket } = this
+    if (!term || !socket) return
     this.attachAddon = new AttachAddon(
-      this.term,
-      this.socket,
+      term,
+      socket,
       isWin && !this.isRemote()
     )
     const { encode } = this.props.tab
     this.attachAddon.decoder = new TextDecoder(
       this.isSerial() ? serialEncoding(encode) : this.encode || encode || 'utf-8'
     )
-    await this.attachAddon.activate(this.term)
+    await this.attachAddon.activate(term)
     this.initTriggerManager()
   },
 
-  switchEncoding (encode) {
+  switchEncoding (encode: string) {
     if (this.isSerial()) {
       // Reselecting the current label must preserve a partially received character.
       if (!serialEncodes.includes(encode) || encode === serialEncoding(this.props.tab.encode)) return
@@ -59,7 +64,7 @@ export const attachMixin = {
   // state instead of each owning their own copy.
   // Returns the resulting flag; before the attach addon exists (terminal
   // not connected yet) the request is refused and false is returned.
-  setKeepalive (enabled) {
+  setKeepalive (enabled: boolean) {
     if (!this.attachAddon) {
       return false
     }
@@ -72,18 +77,18 @@ export const attachMixin = {
     return !!this._keepaliveEnabled
   },
 
-  batchInput (cmd) {
+  batchInput (cmd: string) {
     // xterm fires onData synchronously. The caller already selected the
     // destinations, and this input isn't a keystroke to record or broadcast.
     this.sendingBatchInput = true
     try {
       if (!/[\r\n]/.test(cmd)) {
-        this.attachAddon._sendData(cmd + '\r')
+        this.attachAddon!._sendData(cmd + '\r')
         return
       }
       // Let each terminal normalize line endings and bracket the paste if
       // its shell requested it. Enter must be outside the pasted block.
-      const { term } = this
+      const term = this.term!
       const bracketed = term.modes.bracketedPasteMode && !term.options.ignoreBracketedPasteMode
       term.paste(cmd)
       // Without brackets a trailing newline already submits the last line.
@@ -97,14 +102,14 @@ export const attachMixin = {
     }
   },
 
-  runQuickCommand (cmd, inputOnly = false) {
+  runQuickCommand (cmd: string, inputOnly = false) {
     if (this.term && this.attachAddon) {
       this.attachAddon._sendData(cmd + (inputOnly ? '' : '\r'))
       this.term.focus()
     }
   },
 
-  cd (p) {
+  cd (p: string) {
     if (isUnsafeFilename(p)) {
       return message.error('File name contains unsafe characters')
     }
@@ -202,7 +207,7 @@ export const attachMixin = {
 
   // The previous feed can still be visible while a newer write awaits
   // its trailing notification. Preserve both deadlines through the move.
-  restoreOutputActivity ({ feedAt, nextFeedAt, password }) {
+  restoreOutputActivity ({ feedAt, nextFeedAt, password }: NonNullable<TerminalSnapshot['input']>) {
     if (password) return
     const { id } = this.props.tab
     if (feedAt) window.store.notifyTabOnData(id, feedAt)
@@ -217,4 +222,4 @@ export const attachMixin = {
     if (remaining > 0) this.timers.movedFeed = setTimeout(notify, remaining)
     else notify()
   }
-}
+} satisfies ThisType<TerminalHost>

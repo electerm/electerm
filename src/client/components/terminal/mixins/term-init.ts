@@ -1,3 +1,13 @@
+import type { TerminalHost } from './index'
+import type { IBuffer, IDisposable, ITerminalOptions, Terminal } from '@xterm/xterm'
+import type { FitAddon } from '@xterm/addon-fit'
+import type { ImageAddon } from '@xterm/addon-image'
+import type { SearchAddon } from '@xterm/addon-search'
+import type { SerializeAddon } from '@xterm/addon-serialize'
+import type { DebouncedFunc } from 'lodash-es'
+import type { RendererAddon } from '../terminal-render-recovery.mts'
+import type { createTerminalRendererLifecycle } from '../terminal-render-lifecycle.mts'
+import type { SelectionTerminal } from './term-theme'
 import { loadTerminalDependencies } from '../xterm-loader.ts'
 import { isEqual, throttle } from 'lodash-es'
 import { CommandTrackerAddon } from '../command-tracker-addon.ts'
@@ -8,6 +18,39 @@ import { fileUrlToPath } from '../local-path-links.ts'
 import { refsStatic } from '../../common/ref.ts'
 import keyControlPressed from '../../../common/key-control-pressed.ts'
 import { listenOscNotifications } from '../../../common/osc-notification.ts'
+
+export interface LiveTerminal extends Terminal {
+  parent?: TerminalHost | null
+  pid?: string
+  displayRaw?: boolean
+}
+
+// The public search API exposes a match count but no rows or cache invalidation.
+interface TerminalSearch extends SearchAddon {
+  _resultTracker: { searchResults: readonly { row: number }[] }
+  _lineCache: { clear(): void }
+}
+
+export interface DisplayFields {
+  term?: LiveTerminal | null
+  pausedTerm?: Terminal | null
+  fitAddon?: FitAddon | null
+  cmdAddon?: CommandTrackerAddon | null
+  serializeAddon?: SerializeAddon | null
+  searchAddon?: TerminalSearch | null
+  osc52Addon?: Osc52Addon
+  imageAddon?: ImageAddon | null
+  webglAddon?: RendererAddon | null
+  webglContextLossDisposable?: IDisposable | null
+  rendererLifecycle: ReturnType<typeof createTerminalRendererLifecycle> | null
+  localPathLinkDisposable?: IDisposable | null
+  onOscTitleChange?: DebouncedFunc<(title: string) => void>
+  onViewPausedChange?: () => void
+  releaseSearchViewport?: ((resume?: boolean) => void) | null
+  bufferMode?: IBuffer['type']
+  originalFontSize?: number
+  _resizeThrottled?: DebouncedFunc<() => void>
+}
 
 /**
  * How many matches the search addon highlights (and reports) at once. Its
@@ -26,30 +69,34 @@ const termSearchHighlightLimit = 100
  */
 export const initMixin = {
   async initTerminal () {
-    const { themeConfig, tab = {}, config = {} } = this.props
+    const { themeConfig, tab, config } = this.props
     // Always start with the built-in DOM renderer's theme: the terminal begins
     // on DOM, and the lifecycle controller activates WebGL lazily once it is
     // really visible and re-applies the theme there.
     const tc = this.getRendererThemeConfig(rendererTypes.dom)
     const [Terminal, FitAddon, SerializeAddon, SearchAddon, LigaturesAddon, Unicode11Addon, ImageAddon] =
       await loadTerminalDependencies(tab.enableTerminalImage)
-    const term = new Terminal({
+    // The pane may have unmounted while the lazy chunks were loading.
+    if (!this.domRef.current) return
+    const { scrollback } = config
+    const term: LiveTerminal & SelectionTerminal = new Terminal({
       allowProposedApi: true,
       // Old configs or imports can contain a fractional line count.
-      scrollback: Number.isFinite(config.scrollback) ? Math.max(0, Math.trunc(config.scrollback)) : undefined,
+      scrollback: scrollback != null && Number.isFinite(scrollback) ? Math.max(0, Math.trunc(scrollback)) : undefined,
       rightClickSelectsWord: config.rightClickSelectsWord || false,
       fontFamily: tab.fontFamily || config.fontFamily,
       theme: tc,
       allowTransparency: true,
       wordSeparator: config.terminalWordSeparator,
-      cursorStyle: config.cursorStyle,
+      // xterm validates cursor styles, including values from imported configs.
+      cursorStyle: config.cursorStyle as ITerminalOptions['cursorStyle'],
       cursorBlink: config.cursorBlink,
       fontSize: tab.fontSize || config.fontSize,
       screenReaderMode: config.screenReaderMode
     })
 
     term.parent = this
-    term.open(this.domRef.current, true)
+    term.open(this.domRef.current)
     this.registerTerminalColorQueryHandlers(term, themeConfig)
     this.fixSelectionColors(term)
     // The theme is intentionally not re-applied here based on
@@ -79,7 +126,7 @@ export const initMixin = {
     })
     this.searchAddon = new SearchAddon({
       highlightLimit: termSearchHighlightLimit
-    })
+    }) as TerminalSearch
     // Search selects matches synchronously, including when output or a resize
     // refreshes the results. Keep mouse copying active between searches.
     let searching = false
@@ -125,7 +172,7 @@ export const initMixin = {
     // OSC 0/2: a program (shell, agent) reports its status in the window title.
     // Mirror it onto the tab, throttled so a spinner does not redraw the tab
     // bar on every frame (#4731).
-    this.onOscTitleChange = throttle(title => {
+    this.onOscTitleChange = throttle((title: string) => {
       const { tab } = this.props
       if (!this.onClose && !this.oscTitleStopped && tab.oscTitle !== title) {
         window.store.updateTab(tab.id, { oscTitle: title })
@@ -146,7 +193,8 @@ export const initMixin = {
       this.applyTerminalTheme()
     }
     term.onSelectionChange(this.onSelectionChange)
-    term.attachCustomKeyEventHandler(this.handleKeyboardEvent)
+    // xterm intercepts only an explicit false. A shortcut can also return void.
+    term.attachCustomKeyEventHandler(event => this.handleKeyboardEvent(event) !== false)
     this.initOsc8LinkHandler(term)
     // Every terminal starts on the built-in DOM renderer; only a really
     // visible one gets WebGL, activated lazily by the lifecycle controller on
@@ -170,6 +218,7 @@ export const initMixin = {
 
   onSelectionChange () {
     const view = this.getVisibleTerminal()
+    if (!view) return
     const hasSelection = view.hasSelection()
     const txt = hasSelection ? view.getSelection().trim() : ''
     this.setState({ hasSelection })
@@ -184,7 +233,7 @@ export const initMixin = {
    * ignores every other scheme - `shell.openExternal` would happily hand
    * `smb:`/`search-ms:`/... to the OS (#4737).
    */
-  initOsc8LinkHandler (term) {
+  initOsc8LinkHandler (term: Terminal) {
     if (!term || !term.options) {
       return
     }
@@ -201,7 +250,7 @@ export const initMixin = {
    * A right click is never an activation, so the context menu keeps working on
    * top of a link.
    */
-  shouldActivateTerminalLink (event) {
+  shouldActivateTerminalLink (event: MouseEvent) {
     if (event?.button === 2) {
       return false
     }
@@ -209,11 +258,11 @@ export const initMixin = {
       !!keyControlPressed(event)
   },
 
-  activateOsc8Link (event, url) {
+  activateOsc8Link (event: MouseEvent, url: string) {
     const text = String(url || '')
     if (/^https?:\/\//i.test(text)) {
       if (this.shouldActivateTerminalLink(event)) {
-        window.openLink(text, '_blank')
+        window.openLink(text)
       }
       return
     }
@@ -226,12 +275,12 @@ export const initMixin = {
     }
   },
 
-  webLinkHandler (event, url) {
+  webLinkHandler (event: MouseEvent, url: string) {
     if (event?.button === 2) {
       return false
     }
     if (this.shouldActivateTerminalLink(event)) {
-      window.openLink(url, '_blank')
+      window.openLink(url)
     }
   },
 
@@ -245,7 +294,7 @@ export const initMixin = {
    * Registered per connection, so a reconnect replaces the previous provider
    * instead of stacking a second one that would open the same folder twice.
    */
-  async initLocalPathLinks (term) {
+  async initLocalPathLinks (term: Terminal) {
     this.localPathLinkDisposable?.dispose()
     this.localPathLinkDisposable = null
     if (!this.canLinkLocalPaths()) {
@@ -276,4 +325,4 @@ export const initMixin = {
       this.isLocal() &&
       !!(window.pre && window.pre.showItemInFolder)
   }
-}
+} satisfies ThisType<TerminalHost>

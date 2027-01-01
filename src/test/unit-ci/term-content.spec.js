@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 
 // term-content.js has no imports, so it loads straight into node.
 const loadMixin = async () => {
-  const { contentMixin } = await import('../../client/components/terminal/mixins/term-content.js')
+  const { contentMixin } = await import('../../client/components/terminal/mixins/term-content.ts')
   return contentMixin
 }
 

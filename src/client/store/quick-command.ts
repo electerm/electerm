@@ -42,7 +42,7 @@ interface CommandTerminal {
     addDataTap?(tap: (data: string) => void): () => void
     _sendData(data: string): void
   } | null
-  term?: Pick<Terminal, 'focus' | 'modes'>
+  term?: Pick<Terminal, 'focus' | 'modes'> | null
   batchInput(cmd: string): void
   runQuickCommand(cmd: string, inputOnly?: boolean): void
 }

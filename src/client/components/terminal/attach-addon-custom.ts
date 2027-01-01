@@ -44,7 +44,7 @@ interface AttachPane {
   handleInputEvent(data: string): void
   onPasswordPromptCancelled?(): void
   onPasswordPromptDetected?(): void
-  invalidateImagePaste?(): void
+  invalidateImagePaste?: (() => void) | null
   onOutputActivity?(lastFlushTime: number, lastInputTime: number, length: number): void
   notifyOnData(): void
   onTerminalWrite?(): void
@@ -52,7 +52,7 @@ interface AttachPane {
 }
 
 interface AttachTerminal extends Pick<Terminal, 'write' | 'onData' | 'onBinary' | 'onKey' | 'buffer' | 'registerMarker'> {
-  parent?: AttachPane
+  parent?: AttachPane | null
   _core?: { _inputHandler?: { _parser?: { currentState: number, initialState: number } } }
 }
 

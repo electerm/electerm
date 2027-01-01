@@ -1,8 +1,12 @@
+import type { TerminalHost } from './index'
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
+import type { IMarker, Terminal } from '@xterm/xterm'
+import type { ShortcutEvent } from '../../shortcuts/terminal-key-combo'
 import { Input } from 'antd'
 import Modal from '../../common/modal'
 import { readClipboardAsync, readClipboard, copy } from '../../../common/clipboard.ts'
 import createSftp from '../../../common/sftp.ts'
-import { inputToCursor } from '../typed-line.ts'
+import { inputToCursor, type TypedLine } from '../typed-line.ts'
 import message from '../../common/message'
 import { isWin, isMac, isMacJs, connectionMap } from '../../../common/constants.ts'
 import iconsMap from '../../sys-menu/icons-map.tsx'
@@ -20,19 +24,33 @@ import {
 
 const e = window.translate
 
+const menuActions = [
+  'onCopy', 'onPaste', 'onPasteSelected', 'onSelectAll', 'onSelectTextMode',
+  'explainWithAi', 'onClear', 'toggleSearch', 'onSaveTerminalLog', 'onStopRecord',
+  'onRecord', 'onResumeView', 'onXmodemSend', 'onXmodemReceive'
+] as const
+
+type MenuItem = {
+  key: typeof menuActions[number]
+  icon: ReactNode
+  label: string
+  disabled?: boolean
+  extra?: string
+} | { type: 'divider', key?: never }
+
 // Follow the original input line through scrollback trimming and soft wraps.
 // A busy SSH link can still be echoing text typed before the shortcut.
-function samePasteLine (term, marker, line, typed) {
+function samePasteLine (term: Terminal, marker: IMarker | null, line: ReturnType<typeof inputToCursor>, typed?: TypedLine) {
   if (!marker) return true // Alternate screen. The application owns the display.
   const current = inputToCursor(term)
-  if (marker.isDisposed || marker.line !== current?.row) return false
+  if (!line || !current || marker.isDisposed || marker.line !== current.row) return false
   // The text after the cursor may be a suggestion or a real suffix (e.g.
   // a closing quote). Accept an expected edit in either representation.
   return matchesEcho(line.text.trimEnd(), current.text.trimEnd(), typed) ||
     matchesEcho(line.fullText.trimEnd(), current.fullText.trimEnd(), typed)
 }
 
-function matchesEcho (before, text, typed) {
+function matchesEcho (before: string, text: string, typed?: TypedLine) {
   if (text === before) return true
   // Readline owns history and editing shortcuts. When a shell redraws the
   // input, compare the prompt rather than predicting the resulting command.
@@ -58,7 +76,7 @@ function matchesEcho (before, text, typed) {
   }
   const inserted = text.slice(start, end).trim()
   const removed = before.slice(start, oldEnd).trim()
-  if (removed && (typed?.eraseFrom == null || start < typed.eraseFrom || removed.length > typed.erased)) return false
+  if (removed && (typed?.eraseFrom == null || start < typed.eraseFrom || removed.length > (typed.erased ?? 0))) return false
   return !inserted || (typed && (typed.text + (typed.tail || '')).includes(inserted))
 }
 
@@ -67,7 +85,7 @@ function matchesEcho (before, text, typed) {
  * Menu item `key`s are method names, so `onContextMenu` just dispatches.
  */
 export const contextMenuMixin = {
-  renderContextMenu () {
+  renderContextMenu (): MenuItem[] {
     const { hasSelection, recording } = this.state
     const copyed = true
     const copyShortcut = this.getShortcut('terminal_copy')
@@ -76,7 +94,7 @@ export const contextMenuMixin = {
     const searchShortcut = this.getShortcut('terminal_search')
     const selectAllShortcut = isMacJs ? 'meta+a' : 'ctrl+shift+a'
     const isSerial = this.props.tab?.type === connectionMap.serial
-    const items = [
+    const items: MenuItem[] = [
       {
         key: 'onCopy',
         icon: <iconsMap.CopyOutlined />,
@@ -102,29 +120,25 @@ export const contextMenuMixin = {
         icon: <iconsMap.CheckSquareOutlined />,
         label: e('selectall'),
         extra: selectAllShortcut
-      },
-      // Touch only: a selection dragged out on the canvas can only ever be an
-      // approximation of a native one, so offer the overlay where the OS does
-      // the selecting (see term-touch.js / terminal-select-text.jsx).
-      ...(
-        this.isTouchMode()
-          ? [{
-              key: 'onSelectTextMode',
-              icon: <iconsMap.SelectOutlined />,
-              label: e('selectText')
-            }]
-          : []
-      ),
-      ...(
-        isAIDisabled()
-          ? []
-          : [{
-              key: 'explainWithAi',
-              icon: <AIIcon />,
-              label: e('explainWithAi'),
-              disabled: !hasSelection
-            }]
-      ),
+      }
+    ]
+    // Touch only: offer the overlay where the OS supplies selection handles.
+    if (this.isTouchMode()) {
+      items.push({
+        key: 'onSelectTextMode',
+        icon: <iconsMap.SelectOutlined />,
+        label: e('selectText')
+      })
+    }
+    if (!isAIDisabled()) {
+      items.push({
+        key: 'explainWithAi',
+        icon: <AIIcon />,
+        label: e('explainWithAi'),
+        disabled: !hasSelection
+      })
+    }
+    items.push(
       {
         key: 'onClear',
         icon: <iconsMap.ReloadOutlined />,
@@ -147,11 +161,11 @@ export const contextMenuMixin = {
         icon: recording ? <iconsMap.StopOutlined /> : <iconsMap.PlayCircleFilled />,
         label: e(recording ? 'stopRecord' : 'record')
       }
-    ]
+    )
     if (this.state.viewPaused) {
       return [
         { key: 'onResumeView', icon: <iconsMap.PlayCircleFilled />, label: e('resume') },
-        ...items.filter(item => ['onCopy', 'onSelectAll', 'onSelectTextMode'].includes(item.key))
+        ...items.filter(item => item.key && ['onCopy', 'onSelectAll', 'onSelectTextMode'].includes(item.key))
       ]
     }
     if (isSerial) {
@@ -174,11 +188,12 @@ export const contextMenuMixin = {
     return items
   },
 
-  onContextMenu ({ key }) {
-    this[key]()
+  onContextMenu ({ key }: { key: string }) {
+    const action = menuActions.find(name => name === key)
+    if (action) this[action]()
   },
 
-  onContextMenuInner (e) {
+  onContextMenuInner (e: ReactMouseEvent) {
     const behavior = getRightClickBehavior(this.props.config)
     if (behavior === rightClickBehaviors.passthrough) {
       // leave the event alone: xterm may report it to the running program,
@@ -196,7 +211,7 @@ export const contextMenuMixin = {
 
   /**
    * Stop a right click that electerm is going to act on from also reaching the
-   * program in the terminal - see ../right-click-report.js for why one click
+   * program in the terminal - see ../right-click-report.ts for why one click
    * must have one owner (vim's `'mousemodel'` turns a forwarded right click
    * into a visual selection, and on Linux the release is lost on top of that).
    *
@@ -204,7 +219,7 @@ export const contextMenuMixin = {
    * the only place left to stop the event, because xterm's `mousedown` listener
    * sits on the element inside it and encodes the report.
    */
-  onRightMouseDownCapture (e) {
+  onRightMouseDownCapture (e: MouseEvent) {
     if (e.button !== 2 || !this.term) {
       return
     }
@@ -248,16 +263,16 @@ export const contextMenuMixin = {
   },
 
   copySelectionToClipboard () {
-    this.copyToClipboard(this.getVisibleTerminal().getSelection())
+    this.copyToClipboard(this.getVisibleTerminal()?.getSelection())
   },
 
   /**
-   * Shared clipboard write. Lives here rather than in term-touch.js so that
+   * Shared clipboard write. Lives here rather than in term-touch.ts so that
    * the touch module keeps clear of the clipboard/UI plumbing (it is loaded
    * directly by a node:test unit spec), and so every copy raises the same
    * `copied` toast.
    */
-  copyToClipboard (txt) {
+  copyToClipboard (txt?: string) {
     if (txt) {
       copy(txt)
     }
@@ -265,19 +280,19 @@ export const contextMenuMixin = {
 
   onCopy () {
     this.copySelectionToClipboard()
-    this.getVisibleTerminal().focus()
+    this.getVisibleTerminal()?.focus()
   },
 
   onSelectAll () {
-    this.getVisibleTerminal().selectAll()
+    this.getVisibleTerminal()?.selectAll()
   },
 
-  confirmLargePaste (text) {
+  confirmLargePaste (text?: string | null) {
     if (this.props.config.disableConfirmForLargeClipboardContent) {
       return false
     }
     // Shortcuts must decide synchronously whether to prevent the native paste.
-    let draft = text ?? readClipboard()
+    let draft = text ?? readClipboard() ?? ''
     if (draft.length <= 500) {
       return false
     }
@@ -311,8 +326,9 @@ export const contextMenuMixin = {
     }
   },
 
-  pasteText (selected) {
-    if (isWin && this.isRemote()) {
+  pasteText (selected: string | null) {
+    if (!this.term) return
+    if (selected && isWin && this.isRemote()) {
       selected = selected.replace(/\r\n/g, '\n')
     }
     if (selected) this.term.paste(selected)
@@ -321,9 +337,10 @@ export const contextMenuMixin = {
 
   async pasteClipboardImage () {
     const { socket, term, attachAddon, typedLine, sessionEndpoint, pid, port } = this
-    const terminalPort = socket?.port
+    if (!socket || !term || !this.cmdAddon) return
+    const terminalPort = socket.port
     const current = () => !this.onClose && this.socket === socket &&
-      socket?.readyState === WebSocket.OPEN && this.term === term
+      socket.readyState === WebSocket.OPEN && this.term === term
     // Reattachment keeps the socket OPEN but drops input. Never replay a
     // delayed paste on the replacement port, which may have a new prompt.
     const connected = () => current() && socket.attached && socket.port === terminalPort
@@ -341,17 +358,16 @@ export const contextMenuMixin = {
     const keypress = term.onKey(this.invalidateImagePaste)
     const bufferChange = term.buffer.onBufferChange(this.invalidateImagePaste)
     const unsubscribePrompt = this.cmdAddon.onPrompt(this.invalidateImagePaste)
-    let temporary
+    let temporary: Awaited<ReturnType<typeof createSftp>> | undefined
     try {
       const png = await window.pre.runGlobalAsync('readClipboardPng')
-      if (!png || !connected()) return
+      if (typeof png !== 'string' || !png || !connected()) return
       // A shell and its file pane can already occupy every SSH session slot.
       // Only borrow a client belonging to this exact connection.
       const pane = getSftpRef(pid)
-      let client
-      if (pane && pane.sessionEndpoint === sessionEndpoint) {
-        client = pane.sftp || await pane.connection
-      }
+      const client = pane && pane.sessionEndpoint === sessionEndpoint
+        ? pane.sftp || await pane.connection
+        : undefined
       if (!connected()) return
       let path = client?.ws.connected ? await client.uploadClipboardImage(png) : null
       if (path === null && connected()) {
@@ -361,7 +377,7 @@ export const contextMenuMixin = {
         path = await temporary.uploadClipboardImage(png)
       }
       // Parse already-received PTY output before checking for prompt changes.
-      if (connected() && !changed) await new Promise(attachAddon._drainOutput)
+      if (connected() && !changed) await new Promise<void>(attachAddon._drainOutput)
       if (!current()) return
       if (!path) throw new Error('SFTP channel unavailable')
       if (!connected() || changed || !samePasteLine(term, marker, line, typedLine)) {
@@ -384,7 +400,7 @@ export const contextMenuMixin = {
         this.sendingBatchInput = false
       }
     } catch (err) {
-      if (current()) message.error('Image paste failed: ' + err.message)
+      if (current()) message.error('Image paste failed: ' + (err instanceof Error ? err.message : String(err)))
     } finally {
       marker?.dispose()
       keypress.dispose()
@@ -396,6 +412,7 @@ export const contextMenuMixin = {
   },
 
   onPasteSelected () {
+    if (!this.term) return
     const selected = this.term.getSelection()
     if (selected) {
       this.term.paste(selected)
@@ -404,18 +421,13 @@ export const contextMenuMixin = {
   },
 
   onClear () {
-    const shouldClear = this.searchAddon &&
-      window.store.termSearchOpen &&
-      window.store.termSearch
-    if (
-      shouldClear
-    ) {
-      this.searchAddon.clearDecorations()
-    }
+    if (!this.term) return
+    const search = window.store.termSearchOpen && window.store.termSearch && this.searchAddon
+    if (search) search.clearDecorations()
     this.term.clear()
     this.term.focus()
-    if (shouldClear) {
-      this.searchAddon._lineCache.clear()
+    if (search) {
+      search._lineCache.clear()
       this.timers.clearSearchTimer = setTimeout(() => {
         refsStatic.get('term-search')?.next()
       }, 100)
@@ -426,24 +438,25 @@ export const contextMenuMixin = {
     if (this.xmodemClient) {
       this.xmodemClient.initiateSend()
     }
-    this.term.focus()
+    this.term?.focus()
   },
 
   onXmodemReceive () {
     if (this.xmodemClient) {
       this.xmodemClient.initiateReceive()
     }
-    this.term.focus()
+    this.term?.focus()
   },
 
   explainWithAi () {
+    if (!this.term) return
     window.store.explainWithAi(
       this.term.getSelection()
     )
   },
 
   // ---- shortcut handlers, dispatched by handleKeyboardEvent ----
-  clearShortcut (e) {
+  clearShortcut (e: ShortcutEvent) {
     e.stopPropagation()
     this.onClear()
   },
@@ -453,8 +466,8 @@ export const contextMenuMixin = {
   //   this.term.selectAll()
   // }
 
-  copyShortcut (e) {
-    const sel = this.term.getSelection()
+  copyShortcut (e: ShortcutEvent) {
+    const sel = this.term?.getSelection()
     if (sel) {
       e.stopPropagation()
       this.copySelectionToClipboard()
@@ -462,19 +475,19 @@ export const contextMenuMixin = {
     }
   },
 
-  pasteSelectedShortcut (e) {
+  pasteSelectedShortcut (e: ShortcutEvent) {
     e.preventDefault()
     e.stopPropagation()
     this.onPasteSelected()
     return false
   },
 
-  searchShortcut (e) {
+  searchShortcut (e: ShortcutEvent) {
     e.stopPropagation()
     this.toggleSearch()
   },
 
-  pasteShortcut (e) {
+  pasteShortcut (e: ShortcutEvent) {
     if (!window.et.isWebApp && this.confirmLargePaste()) {
       e.preventDefault()
       e.stopPropagation()
@@ -493,10 +506,10 @@ export const contextMenuMixin = {
     return false
   },
 
-  showNormalBufferShortcut (e) {
+  showNormalBufferShortcut (e: ShortcutEvent) {
     e.preventDefault()
     e.stopPropagation()
     this.openNormalBuffer()
     return false
   }
-}
+} satisfies ThisType<TerminalHost>

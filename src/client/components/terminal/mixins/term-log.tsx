@@ -1,3 +1,4 @@
+import type { TerminalHost, TerminalState } from './index'
 import { pick } from 'lodash-es'
 import { notification } from '../../common/notification'
 import ShowItem from '../../common/show-item.tsx'
@@ -7,21 +8,22 @@ import { startTerminalLogFile, toggleTerminalLog } from '../terminal-apis.ts'
 import { getFolderFromFilePath } from '../../sftp/file-read.ts'
 
 const e = window.translate
+const infoFields = ['saveTerminalLogToFile', 'addTimeStampToTermLog', 'logPath', 'logFileName'] as const
 
 /**
  * Session logging / recording: dumping the buffer to disk and keeping the
  * timestamped log file running.
  */
 export const logMixin = {
-  syncTermInfo (stateUpdate) {
+  syncTermInfo<K extends typeof infoFields[number]> (stateUpdate: Pick<TerminalState, K>) {
     this.setState(stateUpdate)
-    const infoUpdate = pick(stateUpdate, ['saveTerminalLogToFile', 'addTimeStampToTermLog', 'logPath', 'logFileName'])
+    const infoUpdate = pick(stateUpdate, infoFields) as typeof stateUpdate
     if (Object.keys(infoUpdate).length) {
       getTerminalInfoRef(this.props.tab.id)?.setState(infoUpdate)
     }
   },
 
-  async openLogSaveDialog (titleKey) {
+  async openLogSaveDialog (titleKey: string) {
     const { logName } = this.props
     const result = await saveDialog({
       title: e(titleKey),
@@ -39,7 +41,7 @@ export const logMixin = {
 
   async onSaveTerminalLog () {
     const filePath = await this.openLogSaveDialog('saveTerminalLogToFile')
-    if (!filePath) {
+    if (!filePath || !window.fs.writeFile) {
       return
     }
     const content = this.getTerminalBufferText()
@@ -94,4 +96,4 @@ export const logMixin = {
     }
     Object.assign(window.store.terminalInfoProps, infoProps)
   }
-}
+} satisfies ThisType<TerminalHost>

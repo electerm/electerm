@@ -39,7 +39,7 @@ interface RecoverableTerminal {
   onClose?: boolean
   isElementVisible?(): boolean
   onWindowFocus?(shouldFocus: boolean, source: FocusSource): void
-  term?: Pick<Terminal, 'focus'>
+  term?: Pick<Terminal, 'focus'> | null
 }
 
 // A late connection or window refresh must not steal the search field's focus.
