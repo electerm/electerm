@@ -74,7 +74,9 @@ declare const syncAction: 'writeClipboard' | 'getConstants'
 pre.runSync(syncAction)
 
 const session = { pid: 'tab', attachToken: 'token' }
-et.openSessionSocket?.(session, { route: 'terminals', id: 'tab', query: {}, protocols: [] })
+const socket = et.openSessionSocket?.(session, { route: 'terminals', id: 'tab', query: {}, protocols: [] })
+const dropped = socket?.send('input') === false
+dropped satisfies boolean
 // @ts-expect-error A channel requires an identifier.
 et.openSessionSocket?.(session, { route: 'sftp' })
 // @ts-expect-error The preload requires a route, too.

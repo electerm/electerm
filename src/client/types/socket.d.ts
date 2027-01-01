@@ -22,8 +22,11 @@ export interface TerminalEndpoint extends FileSession {
 }
 
 export type SessionSocket = Pick<WebSocket,
-  'send' | 'close' | 'binaryType' | 'onerror' | 'onmessage' | 'onopen' | 'onclose' |
-  'protocol' | 'readyState' | 'addEventListener' | 'removeEventListener' | 'url'>
+  'close' | 'binaryType' | 'onerror' | 'onmessage' | 'onopen' | 'onclose' |
+  'protocol' | 'readyState' | 'addEventListener' | 'removeEventListener' | 'url'> & {
+  // A detached desktop session rejects the write. Do not broadcast it.
+  send(data: Parameters<WebSocket['send']>[0]): void | false
+}
 
 export type GraphicsRoute = 'vnc' | 'rdp' | 'spice'
 export type GraphicsTarget<Route extends GraphicsRoute> = string | (Route extends 'vnc' ? SessionSocket : never)
