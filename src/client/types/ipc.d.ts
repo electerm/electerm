@@ -198,8 +198,8 @@ interface AsyncCommands {
   listWidgets(): InstalledWidget[]
   listWidgetInstances(): HostWidgetInstance[]
   runWidget(widgetId: string, config?: WidgetConfig): unknown
-  runWidgetFunc(instanceId: string, funcName: string, ...args: unknown[]): unknown
-  stopWidget(instanceId: string): unknown
+  runWidgetFunc(instanceId: HostWidgetInstance['instanceId'], funcName: string, ...args: unknown[]): unknown
+  stopWidget(instanceId: HostWidgetInstance['instanceId']): unknown
   prepareMcpLaunch(hasMcpAutoRun: boolean): { notice: string, needsKey?: never } | { needsKey: boolean, notice?: never } | undefined
   startPendingMcp(key?: string): void
   callWidgetFunc(id: string, method: string, ...args: unknown[]): unknown

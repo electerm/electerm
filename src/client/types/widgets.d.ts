@@ -43,7 +43,7 @@ export type InstalledWidget = ProviderWidget & {
 )
 
 export interface HostWidgetInstance {
-  instanceId: string
+  instanceId: DataId
   widgetId: string
   name: string
   startedAt: number
@@ -54,7 +54,7 @@ export interface HostWidgetInstance {
 
 // The renderer adds a localized title and the matching saved launch entry.
 export type WidgetInstance = Omit<HostWidgetInstance, 'instanceId' | 'name'> & {
-  id: string
+  id: DataId
   title: string
   autoRun: boolean
   autoRunId?: DataId

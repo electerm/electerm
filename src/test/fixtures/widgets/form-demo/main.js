@@ -96,7 +96,18 @@ module.exports = {
   },
 
   inspectEndpoint (row) {
-    return { message: `Endpoint ${row[0]}:${row[1]}` }
+    return {
+      message: `Endpoint ${row[0]}:${row[1]}`,
+      table: {
+        columns: [{ key: '', title: 'Value' }],
+        rows: ['sample', 0, false],
+        rowButtons: [{ label: 'Read value', action: 'readValue' }]
+      }
+    }
+  },
+
+  readValue (row, config) {
+    return { message: `Value ${row} for ${config.host}` }
   },
 
   echo (config) {

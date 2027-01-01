@@ -7,6 +7,7 @@ test('widget run messages, failures and instance details remain distinct', () =>
   const serverInfo = { url: 'http://localhost:1234', path: '/fixture' }
   const instance = widgetRunResult({ instanceId: 'one', serverInfo, msg: 'started' })
   assert.equal(instance.instanceId, 'one')
+  assert.equal(widgetRunResult({ instanceId: 123 }).instanceId, 123)
   assert.equal(instance.msg, 'started')
   assert.deepEqual(instance.serverInfo, serverInfo)
   assert.equal(widgetRunResult({ success: false, error: 'failed' }).success, false)
@@ -55,6 +56,6 @@ test('malformed widget fields cannot turn into a model offer or a row action', (
   })
   assert.deepEqual(result.details, [])
   assert.deepEqual(result.table.columns, [])
-  assert.deepEqual(result.table.rows, [row])
+  assert.deepEqual(result.table.rows, [null, row, 1])
   assert.equal(result.table.rowButtons[0].action, undefined)
 })

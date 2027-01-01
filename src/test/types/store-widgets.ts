@@ -20,6 +20,9 @@ await store.startInstalledAssetWidget(widget)
 await store.startAutoRunWidgets(true)
 
 const [host] = await pre.runGlobalAsync('listWidgetInstances')
+host.instanceId satisfies string | number
+store.stopWidget(42) satisfies Promise<boolean>
+// @ts-expect-error Widget IDs are not necessarily strings.
 host.instanceId.trim()
 store.applyWidgetAIConfig(host.aiConfig)
 const [instance] = store.widgetInstances

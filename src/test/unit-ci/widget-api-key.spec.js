@@ -74,6 +74,26 @@ test('only an instance result refreshes the host list and merges saved autorun s
   assert.deepEqual(row.aiConfig, aiConfig)
 })
 
+test('numeric widget instance IDs survive the run result, host refresh and stop', async t => {
+  const { widgetRunResult } = await import('../../client/components/widgets/widget-result.ts')
+  const store = await loadWidgetStore()
+  const instance = { instanceId: 123, widgetId: 'probe', name: 'Probe', config: {} }
+  let running = true
+  const runGlobalAsync = async (command, id) => {
+    if (command === 'listWidgetInstances') return running ? [instance] : []
+    if (command === 'runWidget') return { instanceId: instance.instanceId }
+    assert.equal(command, 'stopWidget')
+    assert.equal(id, instance.instanceId)
+    running = false
+  }
+  global.window = { store, pre: { runGlobalAsync }, getLang: () => ({}) }
+  t.after(() => { delete global.window })
+  const { instanceId } = widgetRunResult(await store.runWidget('probe'))
+  assert.equal(store.widgetInstances[0].id, instanceId)
+  assert.equal(await store.stopWidget(instanceId), true)
+  assert.deepEqual(store.widgetInstances, [])
+})
+
 test('applying a widget endpoint keeps user preferences and reuses only matching credentials', async t => {
   const { store } = await mockWidgetStore(t)
   window.translate = key => key

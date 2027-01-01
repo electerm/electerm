@@ -108,6 +108,14 @@ test('config mode renders the form and the action result', async () => {
     assert.deepEqual(await page.locator('.cwf-table .cwf-cell').allInnerTexts(), ['demo.local', '22'])
     await inspect.click()
     await page.waitForFunction(() => document.body.textContent.includes('Endpoint demo.local:22'))
+    // Scalar rows, including falsy values, retain both the action arguments and Back navigation.
+    const readValue = page.locator('.cwf-table .ant-table-row button', { hasText: 'Read value' })
+    await readValue.first().waitFor()
+    assert.deepEqual(await page.locator('.cwf-table .cwf-cell').allInnerTexts(), ['sample', '0', 'false'])
+    await readValue.nth(2).click()
+    await page.waitForFunction(() => document.body.textContent.includes('Value false for demo.local'))
+    await page.locator('.cwf-result-head button').first().click()
+    await readValue.first().waitFor()
     await page.locator('.cwf-result-head button').first().click()
     await inspect.waitFor()
     // Each row action stacks its result, so there is a way back.

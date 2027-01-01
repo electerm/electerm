@@ -12,7 +12,7 @@
  *     details?: [{ label, value, copy?, secret? }],
  *     table?: {
  *       columns: [{ key, title, copy?, secret? }],
- *       rows: [object],
+ *       rows: [value],
  *       rowButtons?: [{ label, action, danger? }]
  *     },
  *     buttons?: [{ label, action, danger? }],
@@ -57,7 +57,7 @@ import openWidgetTab from './widget-open-tab'
 import WidgetAIConfig from './widget-ai-config'
 import WidgetBookmarks, { getBookmarkOffer } from './widget-bookmarks'
 import { widgetRowKey } from './row-key'
-import { widgetActionResult, type WidgetRow } from './widget-result'
+import { widgetActionResult } from './widget-result'
 import {
   renderConfigItem,
   configInitialValues
@@ -69,7 +69,7 @@ type ActionResult = ReturnType<typeof widgetActionResult>
 type ActionName = string | undefined
 interface ActionProps {
   busy: boolean
-  onAction: (action: ActionName, row?: WidgetRow) => void
+  onAction: (action: ActionName, ...row: [] | [unknown]) => void
 }
 interface ResultProps extends ActionProps {
   result: ActionResult | null
@@ -218,13 +218,13 @@ function ResultView ({ result, busy, onAction, onBack, canBack }: ResultProps) {
         </div>
       )}
       {table && (
-        <Table<WidgetRow>
+        <Table<unknown>
           className='cwf-table'
           size='small'
           rowKey={widgetRowKey}
           pagination={table.rows.length > 20 ? { pageSize: 20 } : false}
           dataSource={table.rows}
-          columns={table.columns.map<TableColumnType<WidgetRow>>((column, ci) => ({
+          columns={table.columns.map<TableColumnType<unknown>>((column, ci) => ({
             title: column.title,
             dataIndex: column.dataIndex,
             key: column.key || ci,
@@ -263,7 +263,7 @@ function ResultView ({ result, busy, onAction, onBack, canBack }: ResultProps) {
               ? [{
                   title: '',
                   key: '__actions',
-                  render: (_: unknown, row: WidgetRow) => (
+                  render: (_: unknown, row: unknown) => (
                     <Space size={0}>
                       {table.rowButtons.map((button, i) => (
                         <Button
@@ -317,7 +317,7 @@ export default function CustomWidgetForm ({ widget }: { widget: InstalledWidget 
     return v
   }
 
-  const invoke = async (action: ActionName, values: WidgetConfig, row?: WidgetRow) => {
+  const invoke = async (action: ActionName, values: WidgetConfig, ...row: [] | [unknown]) => {
     if (typeof action !== 'string' || !action) {
       setError('This widget does not name an action for that button')
       return
@@ -325,7 +325,7 @@ export default function CustomWidgetForm ({ widget }: { widget: InstalledWidget 
     setBusy(true)
     setError('')
     try {
-      const args = row ? [row, values] : [values]
+      const args = [...row, values]
       const raw = await window.pre.runGlobalAsync('callWidgetFunc', id, action, ...args)
       const result: Record<string, unknown> = raw && typeof raw === 'object' ? { ...raw } : { message: String(raw ?? '') }
       if (result.openTab) {
@@ -338,7 +338,7 @@ export default function CustomWidgetForm ({ widget }: { widget: InstalledWidget 
         }
       }
       const view = widgetActionResult(result)
-      setResults(old => row ? [...old, view] : [view])
+      setResults(old => row.length ? [...old, view] : [view])
     } catch (err) {
       console.error(`widget ${id} action ${action} failed`, err)
       setError(errorText(err))
@@ -398,7 +398,7 @@ export default function CustomWidgetForm ({ widget }: { widget: InstalledWidget 
         busy={busy}
         canBack={results.length > 1}
         onBack={back}
-        onAction={(action, row) => invoke(action, values(), row)}
+        onAction={(action, ...row) => invoke(action, values(), ...row)}
       />
     </div>
   )
