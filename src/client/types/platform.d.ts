@@ -1,10 +1,24 @@
-import type { IpcBridge, PackageInfo, PlatformConstants, SyncHelpers } from './ipc'
+import type { IpcBridge, PackageInfo, PlatformConstants, StartupTheme, SyncHelpers } from './ipc'
 import type { StoreTab, BookmarkGroup, BookmarkId, StoreRecord } from '../store/init-state.js'
 
 export type OpenDialogResult = string[] | { fileName: string, fileContent: string } | undefined
 export interface SaveDialogResult {
   canceled: boolean
   filePath: string
+}
+
+export interface RemoteDesktopEvent {
+  type: string
+  id?: string
+  value?: unknown
+  stopped?: boolean
+}
+
+interface WebviewAuthRequest {
+  id: number
+  url: string
+  host: string
+  isProxy: boolean
 }
 
 // Desktop, browser and mobile hosts provide different parts of the bridge.
@@ -16,10 +30,14 @@ export interface HostApi extends Partial<IpcBridge> {
   requestCommonChannel?(requestId: string, token: string): void
   requestSessionPort?(pid: string, attachToken: string, requestId: string, channel: object): Promise<unknown>
   releaseSession?(pid: string, attachToken: string): Promise<unknown>
+  onRemoteDesktop?(listener: (event: RemoteDesktopEvent) => void): () => void
+  onWebviewAuthRequest?(listener: (request: WebviewAuthRequest) => void): () => void
+  sendWebviewAuthResponse?(response: { id: number, username: string, password: string }): void
+  sendMcpResponse?(response: { requestId: string } & ({ result: unknown } | { error: string })): void
 }
 
 export interface Preload extends IpcBridge, PlatformConstants, SyncHelpers {
-  versions: Record<string, string>
+  versions: Partial<Record<string, string>>
   requireAuth: boolean
 }
 
@@ -38,7 +56,7 @@ export interface ClientEnvironment {
   url?(path: string): string
   disableUpgradeCheck?: boolean
   disableAIFeature?: boolean
-  startupTheme?: Record<string, string>
+  startupTheme?: StartupTheme
   langs?: { id: string, name: string }[]
   fonts?: string[]
   profileRevision?: number

@@ -1,4 +1,5 @@
 export type Dictionary = Partial<Record<string, string>>
+export type StartupTheme = Record<'main' | 'main-dark' | 'text', string>
 
 export interface PackageInfo {
   name: string
@@ -41,7 +42,7 @@ export interface SyncHelpers {
 interface SyncCommands extends SyncHelpers {
   getConstants(): PlatformConstants & { versions: string }
   getLocale(language?: string): { language: string, lang: Dictionary }
-  getStartupTheme(): Record<string, string>
+  getStartupTheme(): StartupTheme | null
   shouldAuth(): boolean
   hasClipboardImage(): boolean
   nodePtyCheck(): boolean
@@ -49,13 +50,16 @@ interface SyncCommands extends SyncHelpers {
   isSystemTitleBar(): boolean
   isSecondInstance(): boolean
   getInitTime(): number
+  getLoadTime(): { initTime: number, loadTime?: never } | { initTime?: never, loadTime: number }
+  setLoadTime(ms: number): void
 }
 
 export type ExitAction = 'closeApp' | 'exit' | 'quit'
+export type WindowSize = { height: number } & ({ innerWidth: number } | { width: number })
 
 interface AsyncCommands {
   getScreenSize(): { width: number, height: number }
-  setWindowSize(size: { height: number } & ({ innerWidth: number } | { width: number })): void
+  setWindowSize(size: WindowSize): void
   setTitle(title: string): void
   setBackgroundColor(color: string | null): void
   setTitleBarOverlay(colors: { color: string, symbolColor: string }): void
@@ -89,8 +93,12 @@ export type IpcListener<Name extends string> =
   (event: unknown, ...args: Name extends keyof Events ? Events[Name] : unknown[]) => void
 
 export interface IpcBridge {
-  runSync<Name extends string>(name: Name, ...args: Parameters<Command<SyncCommands, Name>>): ReturnType<Command<SyncCommands, Name>>
-  runGlobalAsync<Name extends string>(name: Name, ...args: Parameters<Command<AsyncCommands, Name>>): Promise<ReturnType<Command<AsyncCommands, Name>>>
+  runSync<Name extends string>(
+    name: Name, ...args: Parameters<Command<SyncCommands, Name>>
+  ): ReturnType<Command<SyncCommands, Name>>
+  runGlobalAsync<Name extends string>(
+    name: Name, ...args: Parameters<Command<AsyncCommands, Name>>
+  ): Promise<ReturnType<Command<AsyncCommands, Name>>>
   ipcOnEvent<Name extends string>(name: Name, listener: IpcListener<Name>): void
   ipcOffEvent<Name extends string>(name: Name, listener: IpcListener<Name>): void
   getZoomFactor(): number
