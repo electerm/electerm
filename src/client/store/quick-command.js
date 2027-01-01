@@ -20,7 +20,7 @@ import { createAskGroup } from '../components/terminal/automation/ask-group'
 import generate from '../common/uid'
 import message from '../components/common/message'
 import * as ls from '../common/safe-local-storage'
-import { refs, pendingTabMoves } from '../components/common/ref'
+import { pendingTabMoves, getTerminalRef } from '../components/common/ref'
 import { offeredTabs } from './transfer-list'
 import templates from '../components/quick-commands/templates'
 import { readClipboardAsync } from '../common/clipboard'
@@ -94,7 +94,7 @@ export function isTerminalMoving (tabId, term) {
     pendingTabMoves.has(term?.props?.tab ?? window.store.tabs?.find(tab => tab.id === tabId))
 }
 
-function blockedByMove (tabId, term = refs.get('term-' + tabId)) {
+function blockedByMove (tabId, term = getTerminalRef(tabId)) {
   if (!isTerminalMoving(tabId, term)) return false
   message.warning('Wait for the tab to finish moving before running or recording a command.')
   return true
@@ -105,7 +105,7 @@ function blockedByMove (tabId, term = refs.get('term-' + tabId)) {
 export function getBatchTerminals (ids) {
   const targets = new Map()
   for (const id of ids) {
-    const term = refs.get('term-' + id)
+    const term = getTerminalRef(id)
     if (blockedByMove(id, term)) return
     const addon = term?.attachAddon
     if (!addon || addon.disposed || addon.socket?.attached === false) {
@@ -168,7 +168,7 @@ function removePrompt (id) {
 // can switch tabs in between.
 function runInTab (qm, tabId, askInput) {
   const { store } = window
-  const getTerm = () => refs.get('term-' + tabId)
+  const getTerm = () => getTerminalRef(tabId)
   const steps = quickCommandSteps(qm, { isWin })
   const entry = { qm, index: 0, total: steps.length, visible: false }
   // wait steps read the tab's output from the start of the run
@@ -252,7 +252,7 @@ export default {
   runQuickCommand (cmd, inputOnly = false, tabId) {
     const tid = tabId || window.store.activeTabId
     if (blockedByMove(tid)) return false
-    refs.get('term-' + tid)?.runQuickCommand(cmd, inputOnly)
+    getTerminalRef(tid)?.runQuickCommand(cmd, inputOnly)
   },
 
   // runs the quick command in the given tabs, the active tab by default. An
@@ -277,7 +277,7 @@ export default {
       return
     }
     if (ids.includes(store.activeTabId)) {
-      refs.get('term-' + store.activeTabId)?.term?.focus()
+      getTerminalRef(store.activeTabId)?.term?.focus()
     }
     // count the run, not the steps: frequency sorting follows how often a
     // quick command is used
@@ -320,7 +320,7 @@ export default {
   answerQmPrompt (id, value) {
     removePrompt(id)?.resolve(value)
     const { store } = window
-    refs.get('term-' + store.activeTabId)?.term?.focus()
+    getTerminalRef(store.activeTabId)?.term?.focus()
   },
 
   // "send to all terminals" in a prompt dialog
@@ -340,7 +340,7 @@ export default {
   startQuickCommandRecording (tabId) {
     const { store } = window
     const tid = tabId || store.activeTabId
-    const term = refs.get('term-' + tid)
+    const term = getTerminalRef(tid)
     if (!term || blockedByMove(tid)) {
       return
     }

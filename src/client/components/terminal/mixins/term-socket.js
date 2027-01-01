@@ -8,7 +8,7 @@ import {
 import { terminalSessionOptions } from '../../../models/session.js'
 import { credentialsFromProvider, connectedToProvider } from '../../../common/credential-provider.jsx'
 import { credentialOptions } from '../../../common/credential-provider-utils.js'
-import { refs, sharedSshRequests, pendingTabMoves } from '../../common/ref.js'
+import { refs, sharedSshRequests, pendingTabMoves, getSftpRef } from '../../common/ref.js'
 import { createTerm, resizeTerm } from '../terminal-apis.js'
 import { ZmodemClient } from '../zmodem-client.js'
 import { TrzszClient } from '../trzsz-client.js'
@@ -256,7 +256,7 @@ export const socketMixin = {
     this.port = r.port
     this.sessionEndpoint = r
     this.sshShareToken = r.shareToken
-    refs.get('sftp-' + id)?.initData(id, r.port, r)
+    getSftpRef(id)?.initData(id, r.port, r)
     term.pid = id
     this.pid = id
     if (tab.enableSsh === false) {
@@ -464,7 +464,7 @@ export const socketMixin = {
   },
 
   getBroadcastTargets () {
-    return captureBroadcastTargets(this, window.refs)
+    return captureBroadcastTargets(this, refs)
   },
 
   broadcastSocketData (data, targets = this.getBroadcastTargets()) {

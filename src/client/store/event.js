@@ -2,7 +2,7 @@
  * extend store
  */
 
-import { refs } from '../components/common/ref'
+import { getTerminalRef } from '../components/common/ref'
 import { recoverVisibleTerminals } from '../components/terminal/terminal-render-recovery.mjs'
 
 export default {
@@ -18,14 +18,14 @@ export default {
       .map(key => store[key])
     recoverVisibleTerminals(
       [...batchTabIds, store.activeTabId],
-      id => refs.get('term-' + id),
+      getTerminalRef,
       store.activeTabId
     )
   },
 
   blur () {
     window.focused = false
-    refs.get('term-' + window.store.activeTabId)?.term?.blur()
+    getTerminalRef(window.store.activeTabId)?.term?.blur()
   },
 
   onBlur () {
@@ -37,7 +37,7 @@ export default {
     // The native menu bypasses keydown. Selecting the terminal behind the
     // paste editor would also overwrite the clipboard when copy-on-select is on.
     if (document.querySelector('dialog.custom-modal-wrap[open]')) return
-    refs.get('term-' + window.store.activeTabId)?.term?.selectAll()
+    getTerminalRef(window.store.activeTabId)?.term?.selectAll()
   },
 
   triggerResize () {

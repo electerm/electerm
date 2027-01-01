@@ -26,7 +26,7 @@ import { auto } from 'manate/react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { DownOutlined, EditOutlined } from '@ant-design/icons'
-import { refs } from '../common/ref'
+import { getTerminalRef } from '../common/ref'
 import { backspaceSequence } from '../../common/terminal-key-sequences.js'
 import { shortcutBarHeight } from '../../common/constants'
 import { pinchStartEvent } from '../../common/pinch-zoom.js'
@@ -57,7 +57,7 @@ const appCursorMap = {
 
 function activeTerm () {
   const { store } = window
-  return refs.get('term-' + store.activeTabId)
+  return getTerminalRef(store.activeTabId)
 }
 
 function sendToTerminal (button) {

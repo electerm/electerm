@@ -1,6 +1,6 @@
 import deepCopy from 'json-deep-copy'
 import uid from '../common/uid.js'
-import { refs } from '../components/common/ref.js'
+import { getSftpRef } from '../components/common/ref.js'
 import {
   getLocalFileInfo,
   getRemoteFileInfo
@@ -24,7 +24,7 @@ export default {
     if (tab.type !== 'ssh' && tab.type !== 'ftp') {
       throw new Error(`Tab "${resolvedTabId}" is not an SSH/SFTP tab (type: ${tab.type || 'local'})`)
     }
-    const sftpEntry = refs.get('sftp-' + resolvedTabId)
+    const sftpEntry = getSftpRef(resolvedTabId)
     if (tab.type === 'ssh' && sftpEntry?.sessionEndpoint && !sftpEntry.sftp) {
       await sftpEntry.connectRemote()
     }

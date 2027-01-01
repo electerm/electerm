@@ -14,7 +14,7 @@ import { fileEntryPath } from '../../common/resolve'
 import { tagFilename } from '../../common/sanitize-filename'
 import { isMac, isWin } from '../../common/platform'
 import planFtpFolder from './plan-ftp-folder'
-import { refsTransfers, refsStatic, refs } from '../common/ref'
+import { refsTransfers, refsStatic, getSftpRef } from '../common/ref'
 import { notification } from '../common/notification'
 import './transfer.styl'
 
@@ -32,7 +32,7 @@ export default class TransportAction extends Component {
   constructor (props) {
     super(props)
     const { tabId } = props.transfer
-    const sftp = refs.get('sftp-' + tabId)
+    const sftp = getSftpRef(tabId)
     this.id = transferRefId(props.transfer)
     this.tabId = tabId
     refsTransfers.add(this.id, this)
@@ -82,7 +82,7 @@ export default class TransportAction extends Component {
   }
 
   remoteCheckExist = (path, tabId) => {
-    const sftp = refs.get('sftp-' + tabId)?.sftp
+    const sftp = getSftpRef(tabId)?.sftp
     if (!sftp) {
       console.log('remoteCheckExist error', 'sftp not exist')
       return false
@@ -275,7 +275,7 @@ export default class TransportAction extends Component {
           this.onError(e)
         })
     }
-    const panel = refs.get('sftp-' + tabId)
+    const panel = getSftpRef(tabId)
     const sftp = panel.sftp
     return sftp[operation](fromPath, finalToPath)
       .then(result => {
@@ -311,7 +311,7 @@ export default class TransportAction extends Component {
       ? fromPath
       : toPath
     const mode = toFile.mode || fromMode
-    const sftp = refs.get('sftp-' + this.tabId).sftp
+    const sftp = getSftpRef(this.tabId).sftp
     const transport = await sftp[transferType]({
       remotePath,
       localPath,
@@ -464,7 +464,7 @@ export default class TransportAction extends Component {
   }
 
   list = async (type, path, tabId) => {
-    const sftp = refs.get('sftp-' + tabId)
+    const sftp = getSftpRef(tabId)
     return sftp[type + 'List'](true, path)
   }
 
@@ -497,7 +497,7 @@ export default class TransportAction extends Component {
     const localPath = isDown ? toPath : fromPath
     const remotePath = isDown ? fromPath : toPath
     const mode = toFile.mode || fromMode
-    const sftp = refs.get('sftp-' + this.tabId).sftp
+    const sftp = getSftpRef(this.tabId).sftp
     return new Promise((resolve, reject) => {
       let transport
 
@@ -697,7 +697,7 @@ export default class TransportAction extends Component {
         .then(() => true)
         .catch(() => false)
     }
-    const sftp = refs.get('sftp-' + tabId).sftp
+    const sftp = getSftpRef(tabId).sftp
     // FTP ensureDir accepts existing directories. Surface a rejected
     // destination instead of treating it as a successful empty upload.
     await sftp.mkdir(toPath)

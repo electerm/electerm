@@ -8,7 +8,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { Spin } from 'antd'
 import ReactDiffViewer, { DiffMethod } from 'react-diff-viewer-continued'
 import { fileEntryPath } from '../../common/resolve'
-import { refs } from '../common/ref'
+import { getSftpRef } from '../common/ref'
 import { typeMap } from '../../common/constants'
 import isColorDark from '../../common/is-color-dark'
 import {
@@ -172,7 +172,7 @@ async function readFileContent (file, tab) {
   }
   const p = fileEntryPath(file)
   if (file.type === typeMap.remote) {
-    const sftpEntry = refs.get('sftp-' + tab.id)
+    const sftpEntry = getSftpRef(tab.id)
     const sftp = sftpEntry && sftpEntry.sftp
     if (!sftp) {
       throw new Error(e('sftp not ready'))

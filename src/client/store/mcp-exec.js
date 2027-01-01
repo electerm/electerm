@@ -1,5 +1,5 @@
 import uid from '../common/uid.js'
-import { refs } from '../components/common/ref.js'
+import { getTerminalRef } from '../components/common/ref.js'
 import { execCmd } from '../components/terminal/terminal-apis.js'
 import {
   createPtyExecLine,
@@ -23,7 +23,7 @@ function truncateTail (str, maxChars) {
 
 // Read up to maxLines lines from the active terminal buffer.
 function collectBufferLines (tabId, maxLines = 800) {
-  const term = refs.get('term-' + tabId)
+  const term = getTerminalRef(tabId)
   if (!term || !term.term) return []
   const buffer = term.term.buffer.active
   if (!buffer) return []
@@ -104,7 +104,7 @@ export default {
       // A command that ends the shell (`exit`) closes the tab or stops the
       // session, so the end sentinel is never coming. Report that instead of
       // polling a dead terminal for the rest of the timeout.
-      const session = refs.get('term-' + tabId)
+      const session = getTerminalRef(tabId)
       if (!session || session.state?.sessionStopped) {
         throw new Error(
           'The terminal session closed before the command finished — ' +

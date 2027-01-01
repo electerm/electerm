@@ -5,7 +5,7 @@
  */
 
 import { settingMap } from '../common/constants'
-import { refs } from '../components/common/ref'
+import { getTerminalRef } from '../components/common/ref'
 import { validateTriggers } from '../components/terminal/automation/trigger-engine.js'
 
 export function normalizeTrigger (t = {}) {
@@ -82,7 +82,7 @@ export default {
     const overrides = { ...(tab.triggerOverrides || {}) }
     overrides[triggerId] = !!enabled
     window.store.updateTab(id, { triggerOverrides: overrides })
-    refs.get('term-' + id)?.refreshTriggers?.()
+    getTerminalRef(id)?.refreshTriggers?.()
   },
 
   getSessionTriggers (tabId) {
@@ -98,14 +98,14 @@ export default {
       return errors
     }
     window.store.updateTab(id, { triggers: arr })
-    refs.get('term-' + id)?.refreshTriggers?.()
+    getTerminalRef(id)?.refreshTriggers?.()
     return []
   },
 
   refreshAllTriggers () {
     for (const tab of window.store.tabs || []) {
       try {
-        refs.get('term-' + tab.id)?.refreshTriggers?.()
+        getTerminalRef(tab.id)?.refreshTriggers?.()
       } catch (e) {
         console.debug(e)
       }

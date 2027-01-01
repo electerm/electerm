@@ -9,7 +9,7 @@ import { isTabInUse } from '../common/tab-in-use'
 import wait from '../common/wait'
 import message from '../components/common/message'
 import Modal from '../components/common/modal'
-import { refs, pendingTabMoves } from '../components/common/ref'
+import { pendingTabMoves, getTerminalRef, getSftpRef, getRemoteViewerRef } from '../components/common/ref'
 import { serializeForMove } from '../components/terminal/terminal-move.js'
 import { hasTabEditor } from '../components/text-editor/open-text-editor'
 import { canMoveDuringCommands, captureSshSessionState, reopenedStatus } from './tab'
@@ -42,7 +42,7 @@ function getMoveSnapshot (pane) {
     ...serializeForMove(pane.term, pane.serializeAddon),
     preferences: pane.props.getMovePreferences(),
     zoom: pane.state.fontSizeChanged ? pane.term.options.fontSize : null,
-    files: pick(refs.get('sftp-' + pane.props.tab.id)?.state, ['localPath', 'remotePath']),
+    files: pick(getSftpRef(pane.props.tab.id)?.state, ['localPath', 'remotePath']),
     initialCwd: pane.initialCwd,
     localShell: pane.localShell,
     encode: pane.encode,
@@ -66,7 +66,7 @@ export default async function moveTabToWindow (tabId, ticket, position) {
   const cancel = () => ticket ? pre.runGlobalAsync('offerTab', ticket, null) : false
   if (!source || movingTabs.has(tabId) || pendingTabMoves.has(source)) return cancel()
 
-  const files = () => refs.get('sftp-' + tabId)
+  const files = () => getSftpRef(tabId)
   const isFtp = source.type === terminalFtpType
   const liveFtp = () => {
     const pane = isFtp && files()
@@ -84,11 +84,11 @@ export default async function moveTabToWindow (tabId, ticket, position) {
       return false
     }
     // WebRTC peers and active file transfers have renderer-local state.
-    if (refs.get('remote-viewer-' + tabId)) {
+    if (getRemoteViewerRef(tabId)) {
       message.warning('Disconnect Electerm Remote before moving this tab to another window.')
       return false
     }
-    const term = refs.get('term-' + tabId)
+    const term = getTerminalRef(tabId)
     // A paused view can be the last copy of lines already scrolled out
     // of the live terminal. Keep that view and its selection intact.
     if (term?.isViewPaused()) {
@@ -115,7 +115,7 @@ export default async function moveTabToWindow (tabId, ticket, position) {
     // script. Never open a second connection or discard its queued input.
     const starting = () => {
       if (isFtp) return files()?.ftpBusy
-      const term = refs.get('term-' + tabId)
+      const term = getTerminalRef(tabId)
       return term && !term.state.sessionStopped && !term.state.terminalError &&
         (term.state.loading || term.startupQueue.running || term.startupQueue.queue.length)
     }
@@ -148,7 +148,7 @@ export default async function moveTabToWindow (tabId, ticket, position) {
       // in the original window until the destination actually asks for it.
       if (!ticket || !canMove() || starting() || (!reconnect && needsReconnect())) return cancel()
     }
-    const term = refs.get('term-' + tabId)
+    const term = getTerminalRef(tabId)
     const ftp = liveFtp()
     const endpoint = term?.sessionEndpoint
     const live = endpoint?.attachToken && (source.enableSsh === false || term.socket?.readyState === WebSocket.OPEN)
@@ -207,7 +207,7 @@ export default async function moveTabToWindow (tabId, ticket, position) {
     if (!moved && confirm) message.warning('The tab could not be moved. The original session is still open.')
     if (moved) socket?.finishMove(true)
     if (moved && live) store.releaseMcpBackgroundTasks(tabId)
-    if (moved && store.tabs.includes(source) && !refs.get('remote-viewer-' + tabId)) {
+    if (moved && store.tabs.includes(source) && !getRemoteViewerRef(tabId)) {
       // A file-only tab's lifetime now belongs to the receiving window.
       if (ftp) ftp.ftpLifetime = null
       if (live) term.fileSessionLifetime = null

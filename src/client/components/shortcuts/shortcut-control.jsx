@@ -10,7 +10,7 @@ import { TabSwitcher } from './tab-switcher.js'
 import { getKeyCombo } from './terminal-key-combo.js'
 import { debounce, throttle } from 'lodash-es'
 import { splitConfig } from '../../common/constants'
-import { refs, refsStatic } from '../common/ref'
+import { refsStatic, getTerminalRef, getSftpRef, getTabBarRef } from '../common/ref'
 import keyControlPressed from '../../common/key-control-pressed'
 import keyPressed from '../../common/key-pressed'
 
@@ -86,7 +86,7 @@ class ShortcutControl extends React.PureComponent {
 
   onTerminalWheel = e => {
     if (!getKeyCombo(e)) return
-    const terminal = refs.get('term-' + window.store.activeTabId)
+    const terminal = getTerminalRef(window.store.activeTabId)
     const term = terminal?.term
     if (!term?.element?.contains(e.target) || term.buffer.active.type === 'alternate') return
     // These protocols report wheel movement to the running program, even in
@@ -113,7 +113,7 @@ class ShortcutControl extends React.PureComponent {
   getActiveSftp = () => {
     const { activeTabId } = window.store
     if (!activeTabId) return null
-    const ref = refs.get('sftp-' + activeTabId)
+    const ref = getSftpRef(activeTabId)
     if (!ref || !ref.isActive()) return null
     return ref
   }
@@ -259,7 +259,7 @@ class ShortcutControl extends React.PureComponent {
     const { store } = window
     let index = Number(e.code.slice(5)) - 1
     for (let batch = 0; batch < splitConfig[store.layout].children; batch++) {
-      const tabs = refs.get('tab-bar-' + batch)?.getSortedTabs() || []
+      const tabs = getTabBarRef(batch)?.getSortedTabs() || []
       const tab = tabs[index]
       if (tab) return store.clickTab(tab.id, batch)
       index -= tabs.length
@@ -338,7 +338,7 @@ class ShortcutControl extends React.PureComponent {
     const { activeTabId } = window.store
     if (!activeTabId) return
     // Get the SFTP component which can sync the path
-    const sftp = refs.get('sftp-' + activeTabId)
+    const sftp = getSftpRef(activeTabId)
     if (!sftp) return
     this.clickSftpIcon()
     // Wait for the path to be synced

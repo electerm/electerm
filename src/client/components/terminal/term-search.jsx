@@ -14,7 +14,7 @@ import { RegularExpIcon } from '../icons/regular-exp'
 import classNames from 'classnames'
 import copy from 'json-deep-copy'
 import { debounce } from 'lodash-es'
-import { refsStatic, refs } from '../common/ref'
+import { refsStatic, getTerminalRef } from '../common/ref'
 import './term-search.styl'
 
 const e = window.translate
@@ -69,13 +69,13 @@ export default class TermSearch extends Component {
 
   componentDidMount () {
     refsStatic.add('term-search', this)
-    if (this.props.store.termSearchOpen && refs.get('term-' + this.props.tab.id)?.isViewPaused()) {
+    if (this.props.store.termSearchOpen && getTerminalRef(this.props.tab.id)?.isViewPaused()) {
       this.close()
     }
   }
 
   componentWillUnmount () {
-    refs.get('term-' + this.props.tab.id)?.releaseSearchViewport?.()
+    getTerminalRef(this.props.tab.id)?.releaseSearchViewport?.()
     refsStatic.remove('term-search')
     this.runSearchDebounced.cancel()
   }
@@ -91,7 +91,7 @@ export default class TermSearch extends Component {
   prev = (searchTerm) => {
     this.runSearchDebounced.cancel()
     const { termSearch, termSearchOptions } = this.props.store
-    refs.get('term-' + this.props.tab.id)
+    getTerminalRef(this.props.tab.id)
       ?.searchPrev(
         typeof searchTerm === 'string' ? searchTerm : termSearch,
         copy(termSearchOptions)
@@ -100,7 +100,7 @@ export default class TermSearch extends Component {
 
   next = () => {
     this.runSearchDebounced.cancel()
-    refs.get('term-' + this.props.tab.id)
+    getTerminalRef(this.props.tab.id)
       ?.searchNext(
         this.props.store.termSearch,
         copy(this.props.store.termSearchOptions)
@@ -121,7 +121,7 @@ export default class TermSearch extends Component {
 
   clearSearch = () => {
     this.runSearchDebounced.cancel()
-    const term = refs.get('term-' + this.props.tab.id)
+    const term = getTerminalRef(this.props.tab.id)
     term?.releaseSearchViewport?.()
     term?.searchAddon?.clearDecorations()
     term?.setState({

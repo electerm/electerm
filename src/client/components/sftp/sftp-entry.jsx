@@ -1,5 +1,5 @@
 import { Component, createRef } from 'react'
-import { filesRef, refs, pendingTabMoves } from '../common/ref'
+import { refs, pendingTabMoves, getFileRef } from '../common/ref'
 import generate from '../../common/uid'
 import { ftpListTimeSortKey } from '../../common/file-modify-time-sort'
 import { createDirectoryView, adjacentFile } from './directory-view'
@@ -280,7 +280,7 @@ export default class Sftp extends Component {
   onFilterFocus = type => {
     // A second click may still be waiting to start inline rename.
     const id = this.state.lastClickedFile?.id
-    if (id) filesRef.get('file-' + id)?.cancelClickRename()
+    if (id) getFileRef(id)?.cancelClickRename()
     if (this.state.searchType !== type) this.setState({ searchType: type })
   }
 

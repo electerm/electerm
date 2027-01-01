@@ -1,3 +1,5 @@
+import { transferRefId } from '../../models/transfer.js'
+
 // components instance reference holder
 window.refs = new Map()
 window.refsStatic = new Map()
@@ -16,6 +18,14 @@ class Ref {
 
   get (key) {
     return window[this.key].get(key)
+  }
+
+  forEach (callback) {
+    window[this.key].forEach(callback)
+  }
+
+  entries () {
+    return window[this.key].entries()
   }
 
   remove (key) {
@@ -66,3 +76,36 @@ export const refsTransfers = new Ref('refsTransfers')
 export const refsStatic = new Ref('refsStatic')
 export const refsTabs = new TabsRef('refsTabs')
 export const filesRef = new Ref('filesRef')
+
+// Resolve at the point of use. A tab or row can remount under the same ID.
+export function getTerminalRef (tabId) {
+  return refs.get('term-' + tabId)
+}
+
+export function getTerminalInfoRef (tabId) {
+  return refs.get('term-info-' + tabId)
+}
+
+export function getSftpRef (tabId) {
+  return refs.get('sftp-' + tabId)
+}
+
+export function getRemoteViewerRef (tabId) {
+  return refs.get('remote-viewer-' + tabId)
+}
+
+export function getTabRef (tabId) {
+  return refsTabs.get('tab-' + tabId)
+}
+
+export function getTabBarRef (batch) {
+  return refs.get('tab-bar-' + batch)
+}
+
+export function getTransferRef (transfer) {
+  return refsTransfers.get(transferRefId(transfer))
+}
+
+export function getFileRef (fileId) {
+  return filesRef.get('file-' + fileId)
+}

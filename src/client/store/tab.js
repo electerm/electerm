@@ -10,7 +10,7 @@ import {
   terminalRemoteType,
   maxHistory
 } from '../common/constants'
-import { refs, refsStatic, sharedSshRequests, pendingTabMoves } from '../components/common/ref'
+import { refsStatic, sharedSshRequests, pendingTabMoves, getTerminalRef, getSftpRef } from '../components/common/ref'
 import message from '../components/common/message'
 import { notifyNodePtyUnavailable } from '../common/node-pty-notification'
 import deepCopy from 'json-deep-copy'
@@ -29,7 +29,7 @@ import confirmCloseTabs from '../components/tabs/confirm-close-tabs'
 
 export function captureSshSessionState (tab, config) {
   return shouldCaptureTerminalReloadState(tab, config)
-    ? refs.get(`term-${tab.id}`)?.getReloadState?.()
+    ? getTerminalRef(tab.id)?.getReloadState?.()
     : undefined
 }
 
@@ -219,7 +219,7 @@ export default {
     }
 
     const sourceTab = tabs[targetIndex]
-    const source = reuseConnection && refs.get(`term-${tabId}`)?.sshShareToken
+    const source = reuseConnection && getTerminalRef(tabId)?.sshShareToken
     if (reuseConnection && !source) return
     const sessionState = !reuseConnection && captureSshSessionState(sourceTab, store.config)
     const duplicatedTab = reopenTab(deepCopy(sourceTab), {
@@ -623,14 +623,14 @@ export default {
   },
 
   remoteList (tabId) {
-    const sftp = refs.get('sftp-' + tabId)
+    const sftp = getSftpRef(tabId)
     if (sftp) {
       sftp.remoteListDebounce()
     }
   },
 
   localList (tabId) {
-    const sftp = refs.get('sftp-' + tabId)
+    const sftp = getSftpRef(tabId)
     if (sftp) {
       sftp.localListDebounce()
     }

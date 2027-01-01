@@ -8,7 +8,7 @@ import { INFO_PANEL_ITEM_IDS } from '../remote-monitor/monitor-model'
 import { setWatcherEnabled } from '../remote-monitor/watcher-toggle'
 import { watcherLabels } from '../../common/custom-watcher'
 import { toggleTerminalLog, toggleTerminalLogTimestamp } from '../terminal/terminal-apis'
-import { refs } from '../common/ref'
+import { refs, getTerminalRef } from '../common/ref'
 import ShowItem from '../common/show-item'
 import { osResolve } from '../../common/resolve'
 import createDefaultLogPath from '../../common/default-log-path'
@@ -47,7 +47,7 @@ export default class TerminalInfoBase extends Component {
     this.setState({
       addTimeStampToTermLog: nv
     })
-    refs.get('term-' + pid)?.setState({
+    getTerminalRef(pid)?.setState({
       addTimeStampToTermLog: nv,
       saveTerminalLogToFile
     })
@@ -86,7 +86,7 @@ export default class TerminalInfoBase extends Component {
     this.setState({
       saveTerminalLogToFile: nv
     })
-    refs.get('term-' + pid)?.setState({
+    getTerminalRef(pid)?.setState({
       saveTerminalLogToFile: nv,
       addTimeStampToTermLog
     })
@@ -96,7 +96,7 @@ export default class TerminalInfoBase extends Component {
     const {
       pid
     } = this.props
-    const term = refs.get('term-' + pid)
+    const term = getTerminalRef(pid)
     if (term) {
       this.setState({
         saveTerminalLogToFile: term.state.saveTerminalLogToFile,

@@ -1,6 +1,6 @@
 import { inferSshAuthType } from '../../common/ssh-auth-fields.js'
 import { Component } from 'react'
-import { refsStatic, refs } from '../common/ref'
+import { refsStatic, getTerminalRef } from '../common/ref'
 import { statusMap } from '../../common/constants'
 import { autoRun } from 'manate'
 import uid from '../../common/uid'
@@ -243,7 +243,7 @@ export default class BatchOpRunner extends Component {
       throw new Error('No active tab. Please connect first.')
     }
 
-    const term = refs.get('term-' + tabId)
+    const term = getTerminalRef(tabId)
     if (!term || !term.term) {
       throw new Error('Terminal not found')
     }

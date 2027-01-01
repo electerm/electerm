@@ -13,7 +13,7 @@ import {
   fileActions
 } from '../../common/constants'
 import { transferBatchPrefix, transferRefId } from '../../models/transfer.js'
-import { refsStatic, refsTransfers } from '../common/ref'
+import { refsStatic, refsTransfers, getTransferRef } from '../common/ref'
 
 const e = window.translate
 
@@ -57,18 +57,19 @@ export default class ConfirmModalStore extends Component {
   }
 
   act = (action) => {
-    if (!this.state.transferToConfirm) {
+    const transfer = this.state.transferToConfirm
+    if (!transfer) {
       return
     }
-    const { id, transferBatch } = this.state.transferToConfirm
+    const { id, transferBatch } = transfer
     const toAll = action.includes('All')
     const policy = toAll ? action.replace('All', '') : action
-    const trid = transferRefId(this.state.transferToConfirm)
     const doFilter = toAll && transferBatch
 
     // For "All" actions, update all existing transfers in the same batch
     if (doFilter) {
       // Update all existing transfers with same batch ID in DOM
+      const trid = transferRefId(transfer)
       const prefix = transferBatchPrefix(transferBatch)
       const pendingConflictIds = new Set([
         id,
@@ -76,7 +77,7 @@ export default class ConfirmModalStore extends Component {
           .filter(d => d.transferBatch === transferBatch)
           .map(d => d.id)
       ])
-      for (const [key, r] of window.refsTransfers.entries()) {
+      for (const [key, r] of refsTransfers.entries()) {
         if (key.startsWith(prefix)) {
           r.resolvePolicy = policy
           const transferId = r.props.transfer?.id
@@ -89,7 +90,7 @@ export default class ConfirmModalStore extends Component {
     }
 
     // Resolve current conflict
-    const currentTransfer = refsTransfers.get(trid)
+    const currentTransfer = getTransferRef(transfer)
     currentTransfer?.onDecision(policy)
 
     // Move to the next item

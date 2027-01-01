@@ -1,5 +1,5 @@
 import uid from '../common/uid.js'
-import { refs } from '../components/common/ref.js'
+import { getTerminalRef } from '../components/common/ref.js'
 import { runCmd } from '../components/terminal/terminal-apis.js'
 import { getIdleShellType } from '../components/terminal/idle-shell.js'
 import { isTerminalMoving } from './quick-command.js'
@@ -207,7 +207,7 @@ export default {
     if (!task) {
       return { success: true, message: 'Task not tracked (already cleaned)' }
     }
-    if (isTerminalMoving(task.tabId, refs.get('term-' + task.tabId))) {
+    if (isTerminalMoving(task.tabId, getTerminalRef(task.tabId))) {
       throw new Error('The terminal tab is moving. Retry in its current window.')
     }
     try {

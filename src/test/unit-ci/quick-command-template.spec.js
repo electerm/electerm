@@ -10,7 +10,6 @@ async function loadQuickCommandStore () {
         terminalWebType = "web", terminalFtpType = "ftp", remoteDesktopTypes = new Set(["rdp"])
     `],
     ['../components/common/message', 'export default { warning () {} }'],
-    ['../components/common/ref', 'export const refs = new Map(), pendingTabMoves = new WeakMap()'],
     ['./transfer-list', 'export const offeredTabs = new Set()'],
     ['../common/clipboard', 'export const readClipboardAsync = async () => window.clipboardText']
   ])
@@ -29,7 +28,8 @@ async function loadQuickCommandStore () {
   })
   try {
     const { default: quickCommand } = await import('../../client/store/quick-command.js')
-    const { refs, pendingTabMoves } = await import('data:text/javascript,' + stubs.get('../components/common/ref'))
+    const { pendingTabMoves } = await import('../../client/components/common/ref.js')
+    const refs = window.refs = new Map()
     const { offeredTabs } = await import('data:text/javascript,' + stubs.get('./transfer-list'))
     return { store: { ...quickCommand }, refs, pendingTabMoves, offeredTabs }
   } finally {

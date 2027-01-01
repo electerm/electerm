@@ -1,4 +1,4 @@
-import { refs } from '../components/common/ref.js'
+import { getTerminalRef } from '../components/common/ref.js'
 import { isWin, isMac } from '../common/platform.js'
 import { getTerminalContext } from '../components/terminal/terminal-context.js'
 import {
@@ -51,7 +51,7 @@ export default {
       throw new Error('No active terminal')
     }
 
-    const term = refs.get('term-' + tabId)
+    const term = getTerminalRef(tabId)
     if (!term || !term.term) {
       throw new Error('Terminal not found')
     }
@@ -73,7 +73,7 @@ export default {
       throw new Error('No active terminal')
     }
 
-    const term = refs.get('term-' + tabId)
+    const term = getTerminalRef(tabId)
     if (!term || !term.term) {
       throw new Error('Terminal not found')
     }
@@ -128,7 +128,7 @@ export default {
     }
 
     const collectOutput = () => {
-      const term = refs.get('term-' + tabId)
+      const term = getTerminalRef(tabId)
       if (!term || !term.term) return { output: '', lineCount: 0 }
       const buffer = term.term.buffer.active
       if (!buffer) return { output: '', lineCount: 0 }
@@ -186,7 +186,7 @@ export default {
     const tab = store.tabs.find(t => t.id === tabId)
     if (!tab) throw new Error(`Tab not found: ${tabId}`)
     const onData = store.tabActivity.get(tabId)?.type || ''
-    const term = refs.get('term-' + tabId)
+    const term = getTerminalRef(tabId)
 
     let output = ''
     let lineCount = 0

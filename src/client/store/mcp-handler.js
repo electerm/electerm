@@ -3,7 +3,7 @@
  * Handles IPC requests from the MCP server widget
  */
 
-import { refs } from '../components/common/ref.js'
+import { getTerminalRef } from '../components/common/ref.js'
 import { isTerminalMoving } from './quick-command.js'
 import { prepareZmodem, startZmodem } from './mcp-zmodem.js'
 import connections from './mcp-connections.js'
@@ -50,7 +50,7 @@ export default {
       // The task registry follows the terminal on claim. Tell the widget
       // to defer a poll while either renderer is handing over the shell.
       if (args.taskId && args.tabId) {
-        const term = refs.get('term-' + args.tabId)
+        const term = getTerminalRef(args.tabId)
         // A successful claim can also overtake a request to the old owner.
         if (!term || isTerminalMoving(args.tabId, term) || term.state?.loading) {
           return window.api.sendMcpResponse({ requestId, result: { tabMoving: true } })

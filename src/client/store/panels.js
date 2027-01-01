@@ -9,7 +9,7 @@ import {
   addPanelWidthLsKey
 } from '../common/constants/storage.js'
 import * as ls from '../common/safe-local-storage'
-import { refs, refsStatic } from '../components/common/ref'
+import { refsStatic, getTerminalRef } from '../components/common/ref'
 
 export default {
   // The footer info icon is a toggle: the same click opens and closes the
@@ -36,11 +36,11 @@ export default {
   openInfoPanelAction () {
     const { store } = window
     // Only a tab that's still starting or switching panes needs a retry.
-    const term = refs.get('term-' + store.activeTabId)
+    const term = getTerminalRef(store.activeTabId)
     if (term?.isActiveTerminal()) return term.handleShowInfo()
     setTimeout(() => {
       if (store.rightPanelVisible && store.rightPanelTab === 'info') {
-        refs.get('term-' + store.activeTabId)?.handleShowInfo()
+        getTerminalRef(store.activeTabId)?.handleShowInfo()
       }
     }, 300)
   },

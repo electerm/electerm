@@ -22,7 +22,7 @@ import classnames from 'classnames'
 import { parseSerialInput } from '../../common/serial-input'
 import { serialControlWikiLink } from '../../common/constants'
 import HelpIcon from '../common/help-icon'
-import { refs } from '../common/ref'
+import { getTerminalRef } from '../common/ref'
 import { serialEncoding, serialEncodingOptions } from '../bookmark-form/common/encodes'
 
 const formats = ['ascii', 'hex', 'dec', 'bin'].map(v => ({
@@ -161,7 +161,7 @@ export default function SerialControl ({ tabId, encode, compact }) {
   const bound = useRef(null)
   const brkTimer = useRef(null)
 
-  const getTerminal = () => refs.get('term-' + tabId)
+  const getTerminal = () => getTerminalRef(tabId)
 
   function send (msg) {
     const term = getTerminal()

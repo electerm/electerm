@@ -11,7 +11,7 @@ import {
   CheckOutlined
 } from '@ant-design/icons'
 import IconHolder from '../sys-menu/icon-holder'
-import { filesRef } from '../common/ref'
+import { filesRef, getFileRef } from '../common/ref'
 import findParent from '../../common/find-parent'
 import { removeClass } from '../../common/class'
 
@@ -78,7 +78,7 @@ export default class FileListTable extends Component {
       return
     }
     const id = target.getAttribute('data-id')
-    const ref = filesRef.get('file-' + id)
+    const ref = getFileRef(id)
     if (ref) {
       ref.onDrop(e)
     }
@@ -343,8 +343,7 @@ export default class FileListTable extends Component {
     const target = e.target.closest('[data-id]')
     if (target) {
       const id = target.getAttribute('data-id')
-      const refKey = 'file-' + id
-      const ref = filesRef.get(refKey)
+      const ref = getFileRef(id)
       if (ref) {
         ref.onClick(e)
       }
@@ -355,7 +354,7 @@ export default class FileListTable extends Component {
     const target = e.target.closest('[data-id]')
     if (target) {
       const id = target.getAttribute('data-id')
-      const ref = filesRef.get('file-' + id)
+      const ref = getFileRef(id)
       if (ref) {
         ref.transferOrEnterDirectory(e)
       }

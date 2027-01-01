@@ -6,7 +6,7 @@ import { inputToCursor } from '../typed-line.js'
 import message from '../../common/message'
 import { isWin, isMac, isMacJs, connectionMap } from '../../../common/constants.js'
 import iconsMap from '../../sys-menu/icons-map.jsx'
-import { refs, refsStatic } from '../../common/ref.js'
+import { refsStatic, getSftpRef } from '../../common/ref.js'
 import AIIcon from '../../icons/ai-icon.jsx'
 import { isAIDisabled } from '../../../common/ai-feature.js'
 import {
@@ -347,7 +347,7 @@ export const contextMenuMixin = {
       if (!png || !connected()) return
       // A shell and its file pane can already occupy every SSH session slot.
       // Only borrow a client belonging to this exact connection.
-      const pane = refs.get('sftp-' + pid)
+      const pane = getSftpRef(pid)
       let client
       if (pane && pane.sessionEndpoint === sessionEndpoint) {
         client = pane.sftp || await pane.connection
