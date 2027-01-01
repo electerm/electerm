@@ -6,8 +6,12 @@ test('bookmark defaults fill missing values only and preserve the legacy form AP
   const legacy = await import('../../client/components/bookmark-form/fix-bookmark-default.js')
   assert.equal(legacy.default.fixBookmarkData, fixBookmarkData)
   const input = {
-    host: 'target', port: null, envLang: '', enableSsh: false,
-    privateKeyPath: '/key', connectionHoppings: [{ host: 'jump' }]
+    host: 'target',
+    port: null,
+    envLang: '',
+    enableSsh: false,
+    privateKeyPath: '/key',
+    connectionHoppings: [{ host: 'jump' }]
   }
   const ssh = fixBookmarkData(input)
   assert.equal(input.type, undefined)
@@ -29,13 +33,24 @@ test('bookmark defaults fill missing values only and preserve the legacy form AP
 test('live tabs preserve bookmark IDs and options without normalizing stored input', async () => {
   const { tabFromBookmark, reopenTab } = await import('../../client/models/tab.js')
   const bookmark = {
-    id: 7, host: 'target', title: 'saved', status: 'error', pane: 'sftp',
-    sshSftpSplitView: true, quickCommands: [{ cmd: 'ls' }]
+    id: 7,
+    host: 'target',
+    title: 'saved',
+    status: 'error',
+    pane: 'sftp',
+    sshSftpSplitView: true,
+    quickCommands: [{ cmd: 'ls' }]
   }
   const tab = tabFromBookmark(bookmark, 'live', { batch: 0, sshSftpSplitView: false })
   assert.deepEqual(tab, {
-    ...bookmark, id: 'live', srcId: 7, from: 'bookmarks', status: 'processing',
-    pane: 'terminal', batch: 0, sshSftpSplitView: false
+    ...bookmark,
+    id: 'live',
+    srcId: 7,
+    from: 'bookmarks',
+    status: 'processing',
+    pane: 'terminal',
+    batch: 0,
+    sshSftpSplitView: false
   })
   tab.quickCommands[0].cmd = 'pwd'
   assert.equal(bookmark.quickCommands[0].cmd, 'ls')
@@ -44,8 +59,12 @@ test('live tabs preserve bookmark IDs and options without normalizing stored inp
   assert.equal(draft.from, undefined)
 
   const running = {
-    ...tab, _reloadState: { cwd: 'old' }, keepaliveEnabled: true,
-    oscTitle: 'running', sshTunnelResults: [], isPinned: true
+    ...tab,
+    _reloadState: { cwd: 'old' },
+    keepaliveEnabled: true,
+    oscTitle: 'running',
+    sshTunnelResults: [],
+    isPinned: true
   }
   const replacement = reopenTab(running, { id: 'next', tabCount: 9 }, { cwd: '/new' })
   assert.deepEqual(replacement, { ...tab, id: 'next', tabCount: 9, isPinned: true, _reloadState: { cwd: '/new' } })
@@ -61,8 +80,15 @@ test('MCP validates and filters its input before a new tab receives defaults and
   t.after(() => { delete global.window })
   assert.throws(() => mcp.mcpOpenTab({ type: 'web' }), /Missing required field: url/)
   mcp.mcpOpenTab({
-    host: 'example', id: 'fake', batch: 5, from: 'bookmarks', srcId: 'saved',
-    status: 'success', pane: 'sftp', runScripts: ['bad'], keepaliveEnabled: true
+    host: 'example',
+    id: 'fake',
+    batch: 5,
+    from: 'bookmarks',
+    srcId: 'saved',
+    status: 'success',
+    pane: 'sftp',
+    runScripts: ['bad'],
+    keepaliveEnabled: true
   })
   assert.equal(tabs.length, 1)
   const [tab] = tabs
@@ -77,7 +103,12 @@ test('MCP validates and filters its input before a new tab receives defaults and
 test('a connection resolves the current SSH profile on every attempt and isolates jump hosts', async () => {
   const { resolveConnection } = await import('../../client/models/connection.js')
   const tab = {
-    id: 'live', type: 'ssh', host: 'target', profile: 'login', authType: 'profiles', privateKey: 'old',
+    id: 'live',
+    type: 'ssh',
+    host: 'target',
+    profile: 'login',
+    authType: 'profiles',
+    privateKey: 'old',
     connectionHoppings: [{ host: 'jump', profile: 'jump-login', password: 'stale' }]
   }
   const profiles = [{ id: 'login', password: 'one' }, { id: 'jump-login', username: 'user', password: 'two' }]
@@ -96,7 +127,9 @@ test('a connection resolves the current SSH profile on every attempt and isolate
 test('protocol profiles keep zero and false, inherit blanks and leave native RDP to the bookmark', async () => {
   const { applyProfile } = await import('../../client/models/profile.js')
   const profiles = [{
-    id: 'p', name: 'shared', password: 'ssh',
+    id: 'p',
+    name: 'shared',
+    password: 'ssh',
     rdp: { username: '', password: 'rdp', nativeRdp: false },
     vnc: { viewOnly: false, qualityLevel: 0 }
   }]
@@ -110,8 +143,13 @@ test('protocol profiles keep zero and false, inherit blanks and leave native RDP
 test('terminal and graphics sessions retain their own transport, timeout and shell precedence', async () => {
   const { terminalSessionOptions, graphicsSessionOptions } = await import('../../client/models/session.js')
   const config = {
-    execWindows: 'cmd', execWindowsArgs: ['/k'], terminalType: 'xterm', sshReadyTimeout: 500,
-    enableGlobalProxy: true, proxy: 'global', keepaliveInterval: 40
+    execWindows: 'cmd',
+    execWindowsArgs: ['/k'],
+    terminalType: 'xterm',
+    sshReadyTimeout: 500,
+    enableGlobalProxy: true,
+    proxy: 'global',
+    keepaliveInterval: 40
   }
   const params = { execKey: 'execWindows', cols: 120, rows: 32, extra: { shareFrom: 'ignored', tabId: 'ignored' } }
   const local = terminalSessionOptions({ id: '1', execWindows: 'pwsh' }, config, params)
@@ -120,8 +158,14 @@ test('terminal and graphics sessions retain their own transport, timeout and she
   assert.equal(local.options.type, 'local')
   assert.deepEqual(terminalSessionOptions({}, config, params).options.execWindowsArgs, ['/k'])
   const tab = {
-    id: '2', type: 'ssh', host: 'target', readyTimeout: 0, proxy: 'own',
-    runScripts: [{}], _reloadState: { screen: 'restore' }, keepaliveInterval: 60
+    id: '2',
+    type: 'ssh',
+    host: 'target',
+    readyTimeout: 0,
+    proxy: 'own',
+    runScripts: [{}],
+    _reloadState: { screen: 'restore' },
+    keepaliveInterval: 60
   }
   const { options, localShell } = terminalSessionOptions(tab, config, params)
   assert.equal(localShell, '')
@@ -135,16 +179,28 @@ test('terminal and graphics sessions retain their own transport, timeout and she
   assert.equal(tab._reloadState.screen, 'restore')
   const graphics = graphicsSessionOptions({ id: '3', type: 'vnc', readyTimeout: 0 }, config, 'view')
   assert.deepEqual(graphics, {
-    id: '3', type: 'vnc', termType: 'vnc', term: 'xterm', tabId: 'view', uid: '3', srcTabId: '3',
-    readyTimeout: 0, proxy: 'global'
+    id: '3',
+    type: 'vnc',
+    termType: 'vnc',
+    term: 'xterm',
+    tabId: 'view',
+    uid: '3',
+    srcTabId: '3',
+    readyTimeout: 0,
+    proxy: 'global'
   })
 })
 
 test('transfer dependencies, conflict references and history use the same queue item', async () => {
   const { transferTabs, transferRefId, transferHistoryEntry } = await import('../../client/models/transfer.js')
   const item = {
-    id: 'job', transferBatch: 'batch', tabId: 'source', localTabId: 'local', targetTabId: 'target',
-    fromFile: { size: 7 }, next: { id: 'next' }
+    id: 'job',
+    transferBatch: 'batch',
+    tabId: 'source',
+    localTabId: 'local',
+    targetTabId: 'target',
+    fromFile: { size: 7 },
+    next: { id: 'next' }
   }
   assert.deepEqual(transferTabs(item), ['source', 'local', 'target'])
   assert.equal(transferRefId(item), 'tr-batch-job')
