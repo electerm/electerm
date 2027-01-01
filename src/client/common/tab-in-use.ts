@@ -1,5 +1,5 @@
 import { statusMap, terminalFtpType, terminalRdpType } from './constants/connection.ts'
-import { canUseNativeRdp } from './platform.js'
+import { canUseNativeRdp } from './platform.ts'
 
 interface SessionTab {
   isTransporting?: boolean

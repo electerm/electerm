@@ -17,7 +17,7 @@ test('web keeps Themes in the default sidebar and hides Remote in custom layouts
     delete global.window
   })
   const { normalizeLeftSideBarIcons, leftSidebarIconIds } = await import('../../client/common/left-sidebar-icon-defs.js')
-  const { default: defaults } = await import('../../client/common/default-setting.js')
+  const { default: defaults } = await import('../../client/common/default-setting.ts')
   const web = ['bookmarks', 'quickConnect', 'terminalThemes', 'setting', 'settingSync', 'widgets']
   assert.equal(leftSidebarIconIds.has('remoteHost'), false)
   assert.deepEqual(normalizeLeftSideBarIcons(), web)
@@ -35,7 +35,7 @@ test('desktop adds Remote once to default and customized sidebars on upgrade', a
     return load.call(this, name, ...args)
   })
   const { getConfig, getDbConfig } = require('../../app/lib/get-config')
-  const { default: defaults } = await import('../../client/common/default-setting.js')
+  const { default: defaults } = await import('../../client/common/default-setting.ts')
   const { config } = await getConfig()
   assert.deepEqual(config.leftSideBarIcons, ['bookmarks', 'quickConnect', 'remoteHost', 'setting', 'settingSync', 'widgets'])
   assert.deepEqual(config.leftSideBarIcons, defaults.leftSideBarIcons)

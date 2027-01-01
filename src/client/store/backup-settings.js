@@ -1,5 +1,5 @@
 import { isPlainObject } from 'lodash-es'
-import defaultSettings from '../common/default-setting.js'
+import defaultSettings from '../common/default-setting.ts'
 import { getRightClickBehavior } from '../common/right-click-behavior.ts'
 import { aiConfigDefaults } from '../components/ai/ai-config-props.js'
 import { pageSettings, validateValue, bool, string } from '../components/setting-panel/page-settings.js'

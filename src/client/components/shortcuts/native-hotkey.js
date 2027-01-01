@@ -1,4 +1,4 @@
-import { isMacJs } from '../../common/platform.js'
+import { isMacJs } from '../../common/platform.ts'
 import { getKeyCharacter, normalizeShortcut } from './get-key-char.js'
 
 const nativeKeys = {

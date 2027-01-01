@@ -2,7 +2,7 @@
  * find bookmark group id for bookmark id
  */
 
-import { defaultBookmarkGroupId } from './constants/bookmark.js'
+import { defaultBookmarkGroupId } from './constants/bookmark.ts'
 import type { DataId, Identified } from './bookmark-types'
 
 export default <T extends Identified & { bookmarkIds: readonly DataId[] }> (bookmarkGroups: readonly T[], id: DataId) => {

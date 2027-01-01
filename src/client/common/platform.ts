@@ -1,11 +1,11 @@
 /**
  * Platform flags.
  *
- * Split out of constants.js: that module imports PNG assets at the top level,
+ * Split out of constants.ts: that module imports PNG assets at the top level,
  * which makes anything importing it unloadable in a plain Node (unit test)
  * context. Modules that only need isWin/isMac should import from here.
  */
-const read = (name) => {
+const read = (name: 'isWin' | 'isMac') => {
   if (typeof window === 'undefined') {
     return false
   }

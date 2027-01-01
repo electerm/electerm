@@ -1,12 +1,12 @@
 import { formItemLayout } from '../../../common/form-layout.js'
-import { terminalLocalType } from '../../../common/constants.js'
+import { terminalLocalType } from '../../../common/constants.ts'
 import {
   createBaseInitValues,
   getTerminalDefaults,
   getSshDefaults,
   getTerminalBackgroundDefaults
 } from '../common/init-values.js'
-import defaultSettings from '../../../common/default-setting.js'
+import defaultSettings from '../../../common/default-setting.ts'
 import { commonFields, triggersTab } from './common-fields.js'
 
 const e = window.translate

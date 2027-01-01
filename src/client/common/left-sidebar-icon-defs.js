@@ -1,5 +1,5 @@
 import { terminalRemoteLabel } from './constants'
-import defaultSettings from './default-setting.js'
+import defaultSettings from './default-setting.ts'
 
 /**
  * customizable icons for the far-left sidebar.

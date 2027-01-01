@@ -28,7 +28,7 @@ test('shortcut helpers match the physical key, event type and platform modifier'
   const { default: keyPressed } = await import('../../client/common/key-pressed.ts')
   const { default: shiftPressed } = await import('../../client/common/key-shift-pressed.ts')
   const { default: controlPressed } = await import('../../client/common/key-control-pressed.ts')
-  const { isMacJs } = await import('../../client/common/platform.js')
+  const { isMacJs } = await import('../../client/common/platform.ts')
   const event = key({ key: 'V', shiftKey: true })
   assert.equal(keyPressed(event, 'keyv', 'keydown'), true)
   assert.equal(keyPressed(event, 'V'), false)

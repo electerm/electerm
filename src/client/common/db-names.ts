@@ -12,7 +12,9 @@ export const settingNames = [
   'aiConfigs',
   'workspaces',
   'triggers'
-]
+] as const
+
+export type SettingName = typeof settingNames[number]
 
 export const dbNamesForSync = settingNames.filter(name => name !== 'setting' && name !== 'widgets')
 export const dbNames = [
@@ -21,5 +23,7 @@ export const dbNames = [
   'terminalCommandHistory',
   'aiChatHistory',
   'autoRunWidgets'
-]
-export const desktopDbNames = [...dbNames, 'addressBookmarksLocal']
+] as const
+export const desktopDbNames = [...dbNames, 'addressBookmarksLocal'] as const
+
+export type DbName = typeof desktopDbNames[number]

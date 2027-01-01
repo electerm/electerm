@@ -1,5 +1,5 @@
 import { numberedTabCombos } from './terminal-key-combo.js'
-import { isMacJs } from '../../common/platform.js'
+import { isMacJs } from '../../common/platform.ts'
 
 const keyLabels = { alt: isMacJs ? '⌥' : 'Alt', ctrl: 'Ctrl', meta: isMacJs ? '⌘' : 'Meta', shift: 'Shift', '1-9': '1–9' }
 

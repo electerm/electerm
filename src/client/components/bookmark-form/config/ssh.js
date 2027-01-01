@@ -1,7 +1,7 @@
 // SSH config using common fields
 import { formItemLayout } from '../../../common/form-layout.js'
-import { connectionMap, authTypeMap, defaultEnvLang } from '../../../common/constants.js'
-import defaultSetting from '../../../common/default-setting.js'
+import { connectionMap, authTypeMap, defaultEnvLang } from '../../../common/constants.ts'
+import defaultSetting from '../../../common/default-setting.ts'
 import { createBaseInitValues, getTerminalDefaults, getSshDefaults, getTerminalBackgroundDefaults, getAuthTypeDefault } from '../common/init-values.js'
 import { sshAuthFields, sshSettings, quickCommandsTab, triggersTab, watchersTab, sshTunnelTab, connectionHoppingTab } from './common-fields.js'
 

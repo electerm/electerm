@@ -1,11 +1,11 @@
 import { buildConst } from '../build-const.ts'
-import { settingNames } from '../db-names.js'
+import { settingNames, type SettingName } from '../db-names.ts'
 import { defaultThemeId, defaultThemeLightId } from '../theme-defaults.ts'
-import { defaultBookmarkGroupId } from './bookmark.js'
+import { defaultBookmarkGroupId } from './bookmark.ts'
 
 export const settingMap = buildConst(settingNames)
 
-export const staticNewItemTabs = new Set([
+export const staticNewItemTabs: ReadonlySet<string> = new Set<SettingName>([
   'terminalThemes',
   'aiConfigs',
   'quickCommands',
@@ -35,7 +35,7 @@ export const settingPasswordsId = 'setting-passwords'
 // Keep this an explicit id list. A prefix test like `id.startsWith('default')`
 // would also cover user facing seeds (default quick commands, default local
 // terminal bookmarks) that the user must be able to remove.
-export const undeletableIds = new Set([
+export const undeletableIds: ReadonlySet<string | number> = new Set([
   settingSyncId,
   settingCommonId,
   defaultBookmarkGroupId,
@@ -57,4 +57,4 @@ export const webAppHiddenSettings = [
 export const modals = {
   hide: 0,
   setting: 1
-}
+} as const

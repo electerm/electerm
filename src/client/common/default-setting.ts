@@ -1,6 +1,4 @@
-/**
- * default setting
- */
+import type { DataId } from './bookmark-types'
 
 export default {
   hotkey: 'Control+2',
@@ -8,15 +6,16 @@ export default {
   scrollback: 3000,
   scrollOnEraseInDisplay: false,
   restoreSessionOnStart: false,
-  onStartSessions: [],
+  // A workspace ID or a list of bookmark IDs, including legacy numeric IDs.
+  onStartSessions: [] as string | DataId[],
   fontSize: 16,
   fontFamily: 'Maple Mono, mono, courier-new, courier, monospace',
   execWindows: 'System32/WindowsPowerShell/v1.0/powershell.exe',
   execMac: 'zsh',
   execLinux: 'bash',
-  execWindowsArgs: [],
-  execMacArgs: [],
-  execLinuxArgs: [],
+  execWindowsArgs: [] as string[],
+  execMacArgs: [] as string[],
+  execLinuxArgs: [] as string[],
   enableGlobalProxy: false,
   disableConnectionHistory: false,
   disableTransferHistory: false,

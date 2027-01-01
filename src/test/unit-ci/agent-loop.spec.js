@@ -1,6 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { registerHooks } = require('node:module')
+const resolveClientImport = require('../common/resolve-client-import')
 
 async function setup (t, runGlobalAsync) {
   // Load the renderer loop without importing the Electron tools and approval UI.
@@ -12,7 +13,7 @@ async function setup (t, runGlobalAsync) {
           url: 'data:text/javascript,export const agentTools = [], executeToolCall = () => window.runTool()'
         }
       }
-      return next(name.startsWith('.') && !name.endsWith('.js') ? name + '.js' : name, context)
+      return resolveClientImport(name, context, next)
     }
   })
   const { runAgentLoop, stopAgentRun } = await import('../../client/components/ai/agent.js').finally(() => hook.deregister())

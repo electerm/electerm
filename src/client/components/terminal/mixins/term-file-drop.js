@@ -2,7 +2,7 @@ import { terminalDropUploads, terminalDropFiles } from '../../../common/terminal
 import message from '../../common/message'
 import { getFilePath, isUnsafeFilename } from '../../../common/file-drop-utils.js'
 import { quoteCmdPath, quotePosixShellArg, sanitizeTerminalCwd, shellName } from '../ssh-reload-state.js'
-import { isWin } from '../../../common/platform.js'
+import { isWin } from '../../../common/platform.ts'
 
 function ready (term, socket = term.socket) {
   const { attachAddon, state } = term

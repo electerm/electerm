@@ -34,7 +34,7 @@ import { prepareStartupScripts, appendStartupScripts } from './startup-scripts.j
 import { waitForFirstPrompt, waitForSettle } from './startup-prompt.js'
 import { writeShellIntegration } from './startup-integration.js'
 import { getPowerShellSpawnArgs } from '../../common/powershell-integration.ts'
-import { isMac, isWin } from '../../common/platform.js'
+import { isMac, isWin } from '../../common/platform.ts'
 
 const expectTimeoutMs = 10000
 const isExpectText = value => typeof value === 'string' && /^[^\p{Cc}]+$/u.test(value)

@@ -5,7 +5,7 @@ import {
 } from './terminal-key-combo.js'
 import { backspaceSequence, shiftEnterSequence } from '../../common/terminal-key-sequences.ts'
 import { getShortcutValue, shortcutDefinitions } from './shortcut-utils.js'
-import { isMacJs } from '../../common/platform.js'
+import { isMacJs } from '../../common/platform.ts'
 import keyControlPressed from '../../common/key-control-pressed.ts'
 
 // keys this handler sends itself never reach the terminal's onData, so pass

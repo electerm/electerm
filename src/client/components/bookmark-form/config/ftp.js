@@ -1,6 +1,6 @@
 import { createElement } from 'react'
 import { formItemLayout } from '../../../common/form-layout.js'
-import { terminalFtpType } from '../../../common/constants.js'
+import { terminalFtpType } from '../../../common/constants.ts'
 import HelpIcon from '../../common/help-icon.jsx'
 import { createBaseInitValues, getAuthTypeDefault } from '../common/init-values.js'
 import { commonFields } from './common-fields.js'

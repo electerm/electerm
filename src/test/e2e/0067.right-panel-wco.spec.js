@@ -6,7 +6,7 @@
  * the pin/close controls could not be clicked at all, because the OS takes
  * every click in that strip. The panel has to reserve it instead.
  *
- * The platform flag behind .wco is a module constant (common/platform.js), so
+ * The platform flag behind .wco is a module constant (common/platform.ts), so
  * this spec puts the class on the root itself — the same class main.jsx adds on
  * Windows — and asserts what the layout does with it.
  */

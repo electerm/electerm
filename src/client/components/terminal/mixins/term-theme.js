@@ -1,7 +1,7 @@
 import message from '../../common/message'
 import { logTerminalRender } from '../terminal-render-diagnostics.mjs'
 import { loadWebglAddon } from '../xterm-loader.js'
-import { rendererTypes } from '../../../common/constants.js'
+import { rendererTypes } from '../../../common/constants.ts'
 import {
   createRendererThemeConfig,
   handleTerminalColorQuery,

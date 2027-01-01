@@ -4,7 +4,7 @@ import {
   isMac,
   terminalSerialType,
   paneMap
-} from '../../../common/constants.js'
+} from '../../../common/constants.ts'
 import { terminalSessionOptions } from '../../../models/session.ts'
 import { credentialsFromProvider, connectedToProvider } from '../../../common/credential-provider.jsx'
 import { credentialOptions } from '../../../common/credential-provider-utils.ts'

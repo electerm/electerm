@@ -4,6 +4,12 @@ import type { ClientEnvironment, ClientStore, HostApi, Preload } from './platfor
 type PathHelpers = Pick<SyncHelpers, 'resolve' | 'join' | 'basename'>
 
 declare global {
+  export interface Navigator {
+    readonly windowControlsOverlay?: {
+      getTitlebarAreaRect(): globalThis.DOMRect
+    }
+  }
+
   export interface Window {
     api?: HostApi
     pre: Preload

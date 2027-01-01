@@ -1,5 +1,5 @@
 import { getTerminalRef } from '../components/common/ref.js'
-import { isWin, isMac } from '../common/platform.js'
+import { isWin, isMac } from '../common/platform.ts'
 import { getTerminalContext } from '../components/terminal/terminal-context.js'
 import {
   currentTerminal,

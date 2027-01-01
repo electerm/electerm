@@ -1,5 +1,5 @@
 import { formItemLayout } from '../../../common/form-layout.js'
-import { terminalSpiceType } from '../../../common/constants.js'
+import { terminalSpiceType } from '../../../common/constants.ts'
 import { createBaseInitValues, getAuthTypeDefault } from '../common/init-values.js'
 import { isEmpty } from 'lodash-es'
 import { commonFields } from './common-fields.js'

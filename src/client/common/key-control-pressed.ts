@@ -2,7 +2,7 @@
  * check event if control/meta key pressed
  */
 
-import { isMacJs } from './platform.js'
+import { isMacJs } from './platform.ts'
 
 export default (e: Pick<globalThis.KeyboardEvent, 'ctrlKey' | 'metaKey'>) => {
   if (e.metaKey && e.ctrlKey) {

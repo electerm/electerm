@@ -23,7 +23,7 @@ test('only window-specific storage keys get a slot suffix and participate in res
   for (const slot of [0, 2]) {
     global.window = { pre: { windowSlot: slot } }
     // Each renderer evaluates the storage module once with its own preload.
-    const storage = await import(`../../client/common/constants/storage.js?slot=${slot}`)
+    const storage = await import(`../../client/common/constants/storage.ts?slot=${slot}`)
     const suffix = slot ? ':' + slot : ''
     assert.deepEqual(storage.windowStorageKeys, new Set(keys.map(key => key + suffix)))
     assert.equal(storage.layoutLsKey, 'layout' + suffix)
@@ -43,4 +43,16 @@ test('serial, renderer and transfer defaults load without a platform bridge', as
   assert.equal(new Set(instSftpKeys).size, instSftpKeys.length)
   assert.equal(transferTypeMap.compressAndDownload, 'compressAndDownload')
   assert.equal(fileActions.mergeOrOverwriteAll, 'mergeOrOverwriteAll')
+})
+
+test('sync hosts may restrict built-in providers without introducing unknown keys', async t => {
+  const { allowedSyncTypes, syncTypes } = await import('../../client/common/constants/sync.ts')
+  t.after(() => { delete global.window })
+  global.window = { et: {} }
+  const all = Object.keys(syncTypes)
+  assert.deepEqual(allowedSyncTypes(), all)
+  window.et.syncTypes = ['webdav', 'other', 'github', 'constructor']
+  assert.deepEqual(allowedSyncTypes(), ['webdav', 'github'])
+  window.et.syncTypes = ['unavailable']
+  assert.deepEqual(allowedSyncTypes(), all)
 })

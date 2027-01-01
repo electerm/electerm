@@ -61,6 +61,7 @@ export interface ClientEnvironment {
   extIconPath?: string
   basePath?: string
   url?(path: string): string
+  syncTypes?: readonly string[]
   disableUpgradeCheck?: boolean
   disableAIFeature?: boolean
   startupTheme?: StartupTheme
