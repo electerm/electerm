@@ -10,5 +10,7 @@ declare module '@electerm/electerm-resource/res/imgs/*.svg?raw' {
 }
 
 declare module '*.styl' {}
+declare module 'antd/dist/reset.css' {}
+declare module '@fontsource/maple-mono/index.css' {}
 
 declare module '@xterm/xterm/css/xterm.css' {}

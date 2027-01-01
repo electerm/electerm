@@ -44,7 +44,7 @@ export type TerminalSocket = SessionSocket & {
 export type GraphicsRoute = 'vnc' | 'rdp' | 'spice'
 export type GraphicsTarget<Route extends GraphicsRoute> = string | (Route extends 'vnc' ? SessionSocket : never)
 
-export interface GraphicsSize {
+export type GraphicsSize = {
   width: number
   height: number
 }

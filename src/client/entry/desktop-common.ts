@@ -1,21 +1,27 @@
-import { DesktopRpcSocket } from './desktop-rpc-socket.js'
+import { DesktopRpcSocket, type RpcMessage } from './desktop-rpc-socket.ts'
 
-export function installDesktopCommon (win) {
+type CommonFrame =
+  | { action: 'open' }
+  | { action: 'close', error?: string }
+  | { action: 'message', data: RpcMessage }
+
+export function installDesktopCommon (win: typeof window) {
   if (typeof win.api?.requestCommonChannel !== 'function') return
+  const requestCommonChannel = win.api.requestCommonChannel.bind(win.api)
   const origin = win.location.origin
-  let port
-  let pendingPort
-  let closeChannel
-  let opening
-  const prompts = new Map()
+  let port: MessagePort | null = null
+  let pendingPort: { id: string, accept(port: MessagePort): void } | null = null
+  let closeChannel: ((reason?: string) => void) | null = null
+  let opening: Promise<DesktopRpcSocket> | null = null
+  const prompts = new Map<string, RpcMessage>()
   // TerminalInteractive can mount after the first SSH host-key prompt. Keep
   // the peer stable across reopen and buffer unsolicited events until it mounts.
   const peer = new DesktopRpcSocket(msg => {
-    if (msg.results) prompts.delete(msg.id)
-    port.postMessage(msg)
+    if (msg.results && msg.id !== undefined) prompts.delete(msg.id)
+    port!.postMessage(msg)
   }, () => closeChannel?.(), true)
 
-  win.addEventListener('message', event => {
+  win.addEventListener('message', (event: MessageEvent<{ type: string, requestId: string }>) => {
     if (event.source !== win || event.origin !== origin ||
         event.data?.type !== 'electerm-common-channel' || event.ports.length !== 1) return
     const [received] = event.ports
@@ -27,11 +33,11 @@ export function installDesktopCommon (win) {
     }
   })
 
-  function open (token) {
-    return new Promise((resolve, reject) => {
+  function open (token: string) {
+    return new Promise<DesktopRpcSocket>((resolve, reject) => {
       const id = win.crypto.randomUUID()
       const timer = setTimeout(() => end('Common channel open timed out'), 10000)
-      function end (reason) {
+      function end (reason?: string) {
         if (closeChannel !== end) return
         closeChannel = null
         clearTimeout(timer)
@@ -53,7 +59,7 @@ export function installDesktopCommon (win) {
           port = received
           port.addEventListener('close', () => end(), { once: true })
           port.onmessageerror = () => end('Invalid common channel message')
-          port.onmessage = ({ data: frame }) => {
+          port.onmessage = ({ data: frame }: MessageEvent<CommonFrame>) => {
             if (frame.action === 'open') {
               clearTimeout(timer)
               peer.connected = true
@@ -62,17 +68,20 @@ export function installDesktopCommon (win) {
               end(frame.error)
             } else if (frame.action === 'message') {
               const msg = frame.data
-              if (msg.action === 'session-interactive') prompts.set(msg.id, msg)
-              if (msg.action === 'session-interactive-close') prompts.delete(msg.id)
+              if (msg.id !== undefined) {
+                if (msg.action === 'session-interactive') prompts.set(msg.id, msg)
+                if (msg.action === 'session-interactive-close') prompts.delete(msg.id)
+              }
               peer.receive(msg)
             }
           }
         }
       }
       try {
-        win.api.requestCommonChannel(id, token)
+        requestCommonChannel(id, token)
       } catch (err) {
-        end(err.message)
+        const message = err && typeof err === 'object' && 'message' in err ? err.message : undefined
+        end(typeof message === 'string' ? message : undefined)
       }
     })
   }

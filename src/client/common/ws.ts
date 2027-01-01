@@ -5,13 +5,13 @@
 import generate from './uid.ts'
 import wait from './wait.ts'
 import { pick } from 'lodash-es'
-import type { CommonSocket, FileSession, FileSocket, Reply, SocketConfig, SocketError, SocketListener, SocketMessage } from '../types/socket'
+import type { CommonSocket, DesktopSession, FileSession, FileSocket, Reply, SocketConfig, SocketError, SocketListener, SocketMessage } from '../types/socket'
 
 type Channel = 'common' | 'sftp' | 'transfer'
 type ChannelSocket<T extends Channel> = CommonSocket<SocketError | (T extends 'common' ? string : never)>
 // Web hosts supply their own worker and may use a different subset of the
 // connection settings. Keep forwarding only the fields the host provided.
-type WorkerRequest =
+export type WorkerRequest =
   | { action: 'create', type: Channel, id: string, persist?: boolean, args: [Channel, string, string, Partial<SocketConfig>] }
   | { action: 's', wsId: string, args: [object] }
   | { action: 'once', wsId: string, id: string }
@@ -227,11 +227,15 @@ function onEvent (e: globalThis.MessageEvent<WorkerResponse>) {
 
 window.worker?.addEventListener('message', onEvent)
 
+function hasAttachToken (session?: FileSession): session is DesktopSession {
+  return !!session?.attachToken
+}
+
 export default <T extends Channel> (
   type: T, id: string, sftpId = '', persist?: boolean, port?: number, session?: FileSession
 ): Promise<ChannelSocket<T> | undefined> => {
   if ((type === 'sftp' || type === 'transfer') && window.et?.openFileSocket) {
-    if (!session?.attachToken) return Promise.reject(new Error('Desktop file session unavailable'))
+    if (!hasAttachToken(session)) return Promise.reject(new Error('Desktop file session unavailable'))
     const query = type === 'transfer' ? { sftpId } : {}
     return window.et.openFileSocket(session, { route: type, id, query, protocols: [] })
   }

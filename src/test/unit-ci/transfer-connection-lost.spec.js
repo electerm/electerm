@@ -139,7 +139,7 @@ describe('transfer socket teardown', () => {
   })
 
   test('desktop completion delivers the copied size to transfer history', async t => {
-    const { DesktopRpcSocket } = await import('../../client/entry/desktop-rpc-socket.js')
+    const { DesktopRpcSocket } = await import('../../client/entry/desktop-rpc-socket.ts')
     t.after(() => { delete window.et })
     for (const data of [{ transferred: 1048576, size: 1048576 }, { transferred: 0, size: 0 }, null]) {
       const peer = new DesktopRpcSocket(() => {}, () => {})
@@ -153,7 +153,7 @@ describe('transfer socket teardown', () => {
   })
 
   test('a desktop port drop allows the error handler to destroy the transfer exactly once', async t => {
-    const { DesktopRpcSocket } = await import('../../client/entry/desktop-rpc-socket.js')
+    const { DesktopRpcSocket } = await import('../../client/entry/desktop-rpc-socket.ts')
     const send = t.mock.fn()
     const close = t.mock.fn()
     const peer = new DesktopRpcSocket(send, close)
@@ -178,7 +178,7 @@ describe('transfer socket teardown', () => {
   })
 
   test('cancellation still finishes when sending destroy fails before the close event', async t => {
-    const { DesktopRpcSocket } = await import('../../client/entry/desktop-rpc-socket.js')
+    const { DesktopRpcSocket } = await import('../../client/entry/desktop-rpc-socket.ts')
     const close = t.mock.fn()
     const peer = new DesktopRpcSocket(msg => {
       if (msg.func === 'destroy') throw new Error('Port closed')

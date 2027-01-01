@@ -10,6 +10,8 @@ import {
   packInfo
 } from '../../common/constants'
 import { checkSkipSrc } from '../../common/check-skip-src'
+import { errorText } from '../../common/error-text'
+import type { ClientStore, StoreConfig } from '../../types/platform'
 import { debounce } from 'lodash-es'
 import newTerm from '../../common/new-terminal'
 import Markdown from '../common/markdown'
@@ -25,8 +27,16 @@ const {
 
 const downloadMirrorList = Object.keys(updateMirrors)
 
-export default class Upgrade extends PureComponent {
-  state = {
+type Props = Pick<ClientStore, 'installSrc' | 'upgradeInfo'> & Pick<StoreConfig, 'skipVersion'>
+interface State {
+  mirror: 'auto' | keyof typeof updateMirrors
+}
+
+export default class Upgrade extends PureComponent<Props, State> {
+  readonly id = 'upgrade'
+  declare cleanupTimer?: ReturnType<typeof setInterval>
+
+  state: State = {
     mirror: window.et.downloadUpgradeFromBrowser ? 'gh-proxy' : 'auto'
   }
 
@@ -34,7 +44,6 @@ export default class Upgrade extends PureComponent {
     if (window.et.disableUpgradeCheck) {
       return
     }
-    this.id = 'upgrade'
     refsStatic.add(this.id, this)
     this.cleanupTimer = setInterval(() => {
       const { noUpdateMessageExpires } = window.store.upgradeInfo
@@ -51,11 +60,11 @@ export default class Upgrade extends PureComponent {
     }
   }
 
-  appUpdateCheck = (isManual) => {
+  appUpdateCheck = (isManual?: boolean) => {
     this.getLatestRelease(isManual)
   }
 
-  changeProps = (update) => {
+  changeProps = (update: Props['upgradeInfo']) => {
     Object.assign(
       window.store.upgradeInfo, update
     )
@@ -72,7 +81,7 @@ export default class Upgrade extends PureComponent {
     window.store.upgradeInfo = {}
   }
 
-  handleMirrorChange = (mirror) => {
+  handleMirrorChange = (mirror: State['mirror']) => {
     this.setState({
       mirror
     })
@@ -85,7 +94,7 @@ export default class Upgrade extends PureComponent {
     if (!isMac && !isWin && installSrc === 'npm') {
       return window.store.addTab(
         {
-          ...newTerm(undefined, true),
+          ...newTerm(),
           runScripts: [
             {
               script: 'npm install -g electerm',
@@ -115,7 +124,7 @@ export default class Upgrade extends PureComponent {
       })
       if (installed) this.handleClose()
     } catch (err) {
-      this.changeProps({ error: err.message })
+      this.changeProps({ error: errorText(err) })
     } finally {
       this.changeProps({ upgrading: false })
     }
@@ -176,7 +185,7 @@ export default class Upgrade extends PureComponent {
     })
   }
 
-  renderError = (err) => {
+  renderError = (err: string) => {
     return (
       <div className='upgrade-panel'>
         <div className='upgrade-panel-title fix'>

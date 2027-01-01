@@ -5,8 +5,6 @@
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
     "types": ["react"],
-    "allowJs": true,
-    "checkJs": false,
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
