@@ -1,4 +1,4 @@
-import createSftp from '../../client/common/sftp.js'
+import createSftp from '../../client/common/sftp.ts'
 
 const client = await createSftp('term')
 const { readFile, listPage, upload } = client

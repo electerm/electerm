@@ -1,3 +1,4 @@
+import type { CommonSocket, FileSession, FileSocket, SocketConfig } from './socket'
 import type { IpcBridge, PackageInfo, PlatformConstants, StartupTheme, SyncHelpers } from './ipc'
 import type { StoreTab, BookmarkGroup, BookmarkId, StoreRecord } from '../store/init-state.js'
 
@@ -92,7 +93,11 @@ export interface ClientEnvironment {
   fonts?: string[]
   profileRevision?: number
   restoreWindow?: boolean
-  openCommonChannel?(token: string): Promise<unknown>
+  versionFile?: string
+  commonWs?: CommonSocket
+  wsOpened?: boolean
+  openFileSocket?(session: FileSession, channel: SessionChannel): Promise<FileSocket>
+  openCommonChannel?(token: string): Promise<CommonSocket>
   openSessionSocket?(session: { pid: string, attachToken: string }, channel: SessionChannel, url?: string): unknown
 }
 
@@ -111,7 +116,14 @@ export interface ClientStore {
   wsInited: boolean
   readonly currentTab: StoreTab | null
   _config: { language?: string }
-  readonly config: { language?: string, agentCompletionNotification?: boolean }
+  loadTime: number
+  installSrc: string
+  getProxySetting(): string
+  readonly config: SocketConfig & {
+    language?: string
+    agentCompletionNotification?: boolean
+    syncSetting?: { githubGistId?: string, giteeGistId?: string }
+  }
   onError(error: unknown): void
   triggerResize(): void
   zoom(level?: number, plus?: boolean, zoomOnly?: boolean): void

@@ -3,18 +3,37 @@
  */
 
 import generate from './uid.ts'
-import initWs from './ws.js'
+import initWs from './ws.ts'
+
+import type { FileSession, SocketMessage } from '../types/socket'
+import type { TransferDirection, TransferHandle, TransferOptions } from '../types/sftp'
+
+type Result = Parameters<TransferOptions['onEnd']>[0]
+interface TransferRequest extends TransferOptions {
+  sftpId: string
+  isFtp: boolean
+  terminalId?: string
+  type: TransferDirection
+  session?: FileSession
+  port?: number
+}
 
 const keys = window.pre.transferKeys
 
-class Transfer {
+class Transfer implements TransferHandle {
+  declare id: string
+  declare finished?: boolean
+  declare destroy: TransferHandle['destroy']
+  declare pause: TransferHandle['pause']
+  declare resume: TransferHandle['resume']
+
   async init ({
     onData,
     onEnd,
     onError,
     session,
     ...rest
-  }) {
+  }: TransferRequest) {
     const id = generate()
     this.id = id
     const {
@@ -32,7 +51,7 @@ class Transfer {
       throw error
     }
     const did = 'transfer:data:' + id
-    const reportProgress = (evt) => {
+    const reportProgress = (evt: SocketMessage) => {
       const arg = JSON.parse(evt.data)
       if (did === arg.id) {
         onData(arg.data)
@@ -42,7 +61,7 @@ class Transfer {
 
     // Both the file panel and its subtransfers call destroy() inside their
     // end/error callbacks. Claim completion before handing control to them.
-    const finish = (notify) => {
+    const finish = (notify: () => void) => {
       if (this.finished) return
       this.finished = true
       try {
@@ -53,7 +72,7 @@ class Transfer {
       }
     }
     keys.forEach(func => {
-      const send = args => ws.s({ action: 'transfer-func', id, isFtp, func, sftpId, args })
+      const send = (args: unknown[]) => ws.s({ action: 'transfer-func', id, isFtp, func, sftpId, args })
       if (func === 'destroy') {
         this.destroy = (...args) => finish(() => {
           if (ws.connected === false) return
@@ -72,19 +91,20 @@ class Transfer {
     })
     const onClose = () => finish(() => onError(new Error('Connection lost')))
     const endId = 'transfer:end:' + id
-    ws.once(arg => finish(() => {
-      const result = arg?.id === endId ? arg.data : arg
+    ws.once<Result | null>(arg => finish(() => {
+      // Older adapters can pass the bare completion result.
+      const result = arg?.id === endId ? arg.data : arg as Result
       onEnd(result ?? {})
     }), endId, onClose)
     ws.once(arg => finish(() => {
       console.debug('sftp transfer error')
-      console.debug(arg.error.stack)
-      onError(new Error(arg.error.message))
+      console.debug(arg.error!.stack)
+      onError(new Error(arg.error!.message))
     }), 'transfer:err:' + id, onClose)
   }
 }
 
-export default async (props) => {
+export default async (props: TransferRequest) => {
   const transfer = new Transfer()
   await transfer.init(props)
   return transfer

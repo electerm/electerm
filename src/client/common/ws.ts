@@ -5,24 +5,52 @@
 import generate from './uid.ts'
 import wait from './wait.ts'
 import { pick } from 'lodash-es'
+import type { CommonSocket, FileSession, FileSocket, Reply, SocketConfig, SocketError, SocketListener, SocketMessage } from '../types/socket'
 
-const onces = {}
-const wss = {}
-const persists = {}
+type Channel = 'common' | 'sftp' | 'transfer'
+type ChannelSocket<T extends Channel> = CommonSocket<SocketError | (T extends 'common' ? string : never)>
+type WorkerRequest =
+  | { action: 'create', type: Channel, id: string, persist?: boolean, args: [Channel, string, string, SocketConfig] }
+  | { action: 's', wsId: string, args: [object] }
+  | { action: 'once', wsId: string, id: string }
+  | { action: 'addEventListener' | 'removeEventListener', wsId: string, id: string, type: 'message' }
+  | { action: 'close', wsId: string }
 
-function send (data) {
-  window.worker.postMessage(data)
+interface WorkerResponse {
+  id: string
+  action?: 'create' | 'close'
+  persist?: boolean
+  data?: unknown
 }
 
-class Ws {
-  constructor (id, persist) {
+// Each id selects either a socket creation promise or a typed RPC callback.
+interface Pending {
+  resolve(value: unknown): void
+  reject?(error: Error): void
+}
+
+function send (data: WorkerRequest) {
+  window.worker!.postMessage(data)
+}
+
+class Ws implements FileSocket {
+  declare id: string
+  declare persist: boolean
+  declare closed?: boolean
+  declare cb?: SocketListener
+  declare eids?: Set<string>
+  declare cbToId?: Map<SocketListener, string>
+
+  constructor (id: string, persist?: boolean) {
     this.id = id
     this.persist = !!persist
   }
 
-  onceIds = []
+  // A large directory can have thousands of concurrent stat requests.
+  // Removing one reply must not scan all the others.
+  onceIds = new Set<string>()
 
-  s (data) {
+  s (data: object) {
     send({
       action: 's',
       args: [data],
@@ -33,7 +61,7 @@ class Ws {
   // `onClose` is optional: called if the socket goes away before the answer
   // arrives. Without it the caller's promise is dropped by clearOnces() and
   // never settles -- the UI shows a spinner forever.
-  async once (func, id, onClose) {
+  async once<T> (func: (reply: Reply<T>) => void, id: string, onClose?: (error: Error) => void) {
     const maxWait = 300
     let waited = 0
     while (this.closed) {
@@ -43,17 +71,17 @@ class Ws {
       }
       await wait(100)
     }
-    this.onceIds.push(id)
+    this.onceIds.add(id)
     onces[id] = {
-      resolve: (...args) => {
+      resolve: (...args: [Reply<T>]) => {
         func(...args)
         delete onces[id]
-        this.onceIds = this.onceIds.filter(d => d !== id)
+        this.onceIds.delete(id)
       },
       reject: (err) => {
         onClose && onClose(err)
         delete onces[id]
-        this.onceIds = this.onceIds.filter(d => d !== id)
+        this.onceIds.delete(id)
       }
     }
     send({
@@ -63,7 +91,8 @@ class Ws {
     })
   }
 
-  addEventListener (type = 'message', cb = this.cb) {
+  addEventListener (type: 'message' = 'message', cb = this.cb) {
+    if (!cb) return
     this.cb = cb
     const id = generate()
     if (!this.eids) {
@@ -85,13 +114,14 @@ class Ws {
     })
   }
 
-  removeEventListener (type, cb) {
+  removeEventListener (type: 'message', cb: SocketListener) {
+    if (this.cb === cb) this.cb = undefined
     if (!this.cbToId || !this.cbToId.has(cb)) {
       return
     }
-    const id = this.cbToId.get(cb)
+    const id = this.cbToId.get(cb)!
     this.cbToId.delete(cb)
-    this.eids.delete(id)
+    this.eids!.delete(id)
     delete persists[id]
     send({
       id,
@@ -116,6 +146,7 @@ class Ws {
       this.cbToId.clear()
     }
     const ids = [...this.onceIds]
+    this.onceIds.clear()
     ids.forEach(k => {
       const pending = onces[k]
       // A pending request can no longer be answered on a dead socket. Settle it
@@ -126,7 +157,6 @@ class Ws {
       }
       delete onces[k]
     })
-    this.onceIds = []
   }
 
   close () {
@@ -144,7 +174,11 @@ class Ws {
   }
 }
 
-function onEvent (e) {
+const onces: Partial<Record<string, Pending>> = {}
+const wss: Partial<Record<string, Ws>> = {}
+const persists: Partial<Record<string, { resolve: SocketListener }>> = {}
+
+function onEvent (e: globalThis.MessageEvent<WorkerResponse>) {
   if (!e || !e.data) {
     return false
   }
@@ -157,16 +191,22 @@ function onEvent (e) {
   if (wss[id] && action === 'close') {
     const ws = wss[id]
     ws.onclose()
+    ws.clearOnces()
     if (ws.persist) {
       ws.closed = true
+      // A retained socket can close again before its replacement opens.
+      // Settle the create promise so later requests can retry.
+      if (onces[id]) {
+        onces[id].resolve(undefined)
+        delete onces[id]
+      }
     } else {
-      ws.clearOnces()
       delete wss[id]
     }
     return
   }
   if (persists[id]) {
-    persists[id].resolve(data)
+    persists[id].resolve(data as SocketMessage)
   } else if (onces[id]) {
     if (action === 'create') {
       if (!wss[id]) {
@@ -185,7 +225,9 @@ function onEvent (e) {
 
 window.worker?.addEventListener('message', onEvent)
 
-export default (type, id, sftpId = '', persist, port, session) => {
+export default <T extends Channel> (
+  type: T, id: string, sftpId = '', persist?: boolean, port?: number, session?: FileSession
+): Promise<ChannelSocket<T> | undefined> => {
   if ((type === 'sftp' || type === 'transfer') && window.et?.openFileSocket) {
     if (!session?.attachToken) return Promise.reject(new Error('Desktop file session unavailable'))
     const query = type === 'transfer' ? { sftpId } : {}
@@ -202,7 +244,7 @@ export default (type, id, sftpId = '', persist, port, session) => {
   if (port) {
     opts.port = port
   }
-  return new Promise((resolve) => {
+  return new Promise<ChannelSocket<T> | undefined>((resolve) => {
     send({
       id,
       action: 'create',

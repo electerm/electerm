@@ -1,29 +1,11 @@
 import generate from '../../common/uid.ts'
-import Transfer from '../../common/transfer.js'
-import initWs from '../../common/ws.js'
+import Transfer from '../../common/transfer.ts'
+import initWs from '../../common/ws.ts'
 import { createOperations } from './operations.ts'
-import type { SftpAccount, SftpCall, SftpCommands, TransferDirection, TransferHandle, TransferOptions } from '../../types/sftp'
+import type { SftpAccount, SftpCall, SftpCommands, TransferDirection, TransferOptions } from '../../types/sftp'
+import type { FileSession, FileSocket } from '../../types/socket'
 
 type FileProtocol = 'sftp' | 'ftp'
-
-// transfer.js installs the control methods dynamically from pre.transferKeys.
-type TransferWithControls = Awaited<ReturnType<typeof Transfer>> & TransferHandle
-
-interface FileSession {
-  pid: string
-  port?: number
-  attachToken?: string
-}
-
-type Reply<T> = { data: T, error?: never } | { data?: never, error: { message: string } }
-
-interface FileSocket {
-  connected?: boolean
-  pending?: ReadonlyMap<string, unknown>
-  s(message: object): void
-  once<T>(receive: (reply: Reply<T>) => void, id: string, reject: (error: Error) => void): void
-  close(): void
-}
 
 class Sftp {
   declare type: FileProtocol
@@ -38,7 +20,8 @@ class Sftp {
 
   async init (terminalId?: string, port?: number, session?: FileSession, resumeFtpId?: string) {
     const id = resumeFtpId || generate()
-    const ws: FileSocket = await initWs('sftp', id, terminalId, undefined, port, session)
+    const ws = await initWs('sftp', id, terminalId, undefined, port, session)
+    if (!ws) throw new Error('Unable to open SFTP channel')
     this.ws = ws
     this.id = id
     this.terminalId = terminalId
@@ -83,7 +66,7 @@ class Sftp {
         type,
         port,
         session
-      }) as Promise<TransferWithControls>
+      })
     }
     return Object.assign(this, createOperations(call, transfer))
   }

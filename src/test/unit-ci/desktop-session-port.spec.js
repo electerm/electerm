@@ -375,7 +375,7 @@ test('SFTP, FTP and file transfers bypass the desktop WebSocket worker and route
   const prevWindow = global.window
   global.window = win
   t.after(() => { global.window = prevWindow })
-  const { default: initWs } = await import('../../client/common/ws.js')
+  const { default: initWs } = await import('../../client/common/ws.ts')
   await assert.rejects(initWs('unknown', 'unexpected'), /Unsupported session channel/)
   await assert.rejects(initWs('sftp', 'missing', 'pid'), /unavailable/)
   for (const [i, type] of ['sftp', 'sftp', 'transfer'].entries()) {
