@@ -51,6 +51,7 @@ import { pick } from 'lodash-es'
 import deepCopy from 'json-deep-copy'
 import { installTouchDrag } from '../../common/touch-drag.js'
 import { installPinchZoom } from '../../common/pinch-zoom.js'
+import * as appWindow from '../../services/window.js'
 import './touch-drag.styl'
 import './wrapper.styl'
 import TerminalInfo from '../terminal-info/terminal-info-entry'
@@ -106,12 +107,12 @@ export default auto(function Index (props) {
     ipcOnEvent('open-tab', (e, parsed) => store.ipcOpenTab(parsed))
     ipcOnEvent('openSettings', store.openSetting)
     ipcOnEvent('selectall', store.selectall)
-    ipcOnEvent('focused', store.focus)
-    ipcOnEvent('blur', store.onBlur)
-    ipcOnEvent('zoom-reset', store.onZoomReset)
-    ipcOnEvent('zoomin', store.onZoomIn)
-    ipcOnEvent('zoomout', store.onZoomout)
-    ipcOnEvent('confirm-exit', store.beforeExitApp)
+    appWindow.onFocus(store.focus)
+    appWindow.onBlur(store.onBlur)
+    appWindow.onZoomReset(store.onZoomReset)
+    appWindow.onZoomIn(store.onZoomIn)
+    appWindow.onZoomOut(store.onZoomout)
+    appWindow.onConfirmExit(store.beforeExitApp)
 
     if (!window.et.isWebApp) {
       ipcOnEvent('tab-drop', onTabDropRequest)
@@ -133,7 +134,7 @@ export default auto(function Index (props) {
     if (window.et.isWebApp) {
       window.onbeforeunload = store.beforeExit
     }
-    store.isSecondInstance = window.pre.runSync('isSecondInstance')
+    store.isSecondInstance = appWindow.isSecondInstance()
     store.initData()
     store.checkForDbUpgrade()
     if (window.et.isWebApp) {

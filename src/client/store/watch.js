@@ -21,6 +21,7 @@ import deepCopy from 'json-deep-copy'
 import { refsStatic } from '../components/common/ref'
 import dataCompare from '../common/data-compare'
 import { widgetThemeHost } from '../common/widget-theme.js'
+import * as appWindow from '../services/window.js'
 import equal from 'fast-deep-equal'
 
 export default (store, profile) => {
@@ -216,7 +217,7 @@ export default (store, profile) => {
     const tab = tabs.find(t => t.id === activeTabId)
     if (tab) {
       const title = createTitle(tab)
-      window.pre.runGlobalAsync('setTitle', title)
+      appWindow.setTitle(title)
       window.store.currentLayoutBatch = tab.batch
     }
     // refreshing the info panel on tab switch only concerns the info tab: the

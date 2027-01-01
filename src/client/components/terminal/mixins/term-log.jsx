@@ -2,6 +2,7 @@ import { pick } from 'lodash-es'
 import { notification } from '../../common/notification'
 import ShowItem from '../../common/show-item.jsx'
 import { refs } from '../../common/ref.js'
+import { saveDialog } from '../../../services/dialogs.js'
 import { startTerminalLogFile, toggleTerminalLog } from '../terminal-apis.js'
 import { getFolderFromFilePath } from '../../sftp/file-read.js'
 
@@ -22,7 +23,7 @@ export const logMixin = {
 
   async openLogSaveDialog (titleKey) {
     const { logName } = this.props
-    const result = await window.api.saveDialog({
+    const result = await saveDialog({
       title: e(titleKey),
       defaultPath: logName + '.log',
       filters: [

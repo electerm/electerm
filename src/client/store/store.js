@@ -27,6 +27,7 @@ import {
   theme
 } from 'antd'
 import { refsTabs } from '../components/common/ref'
+import * as appWindow from '../services/window.js'
 
 class Store {
   constructor () {
@@ -135,7 +136,7 @@ class Store {
       return !!store.config.useSystemTitleBar
     }
     if (store._isSystemTitleBar === undefined) {
-      store._isSystemTitleBar = !!window.pre.runSync('isSystemTitleBar')
+      store._isSystemTitleBar = !!appWindow.isSystemTitleBar()
     }
     return store._isSystemTitleBar
   }

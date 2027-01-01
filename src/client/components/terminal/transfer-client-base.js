@@ -4,6 +4,7 @@
  */
 
 import { chooseSaveDirectory } from '../../common/choose-save-folder.js'
+import { openDialog } from '../../services/dialogs.js'
 import { checkWritableDirectory } from '../../common/check-writable-directory.js'
 import { getLocalFileInfo } from '../sftp/file-read.js'
 import { isAbsoluteLocalPath } from './local-path-links.js'
@@ -224,7 +225,7 @@ export class TransferClientBase {
         'treatPackageAsDirectory',
         'dontAddToRecent'
       ]
-      files = await window.api.openDialog({
+      files = await openDialog({
         title,
         message,
         properties,

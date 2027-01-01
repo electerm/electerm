@@ -3,6 +3,7 @@ import { remotePeer } from './peer.js'
 import { remotePort } from './lan.js'
 import { parseRemoteServer } from '../../common/parse-quick-connect.js'
 import { maskIPv4 } from '../../common/is-ip.js'
+import * as remoteDesktop from '../../services/remote-desktop.js'
 import message from '../common/message'
 
 // The listener belongs to the desktop window. Navigating away from its
@@ -32,7 +33,7 @@ export function savePreferences (preferences) {
       // An edit in another window may still be on its way here. Only write
       // the fields the user changed, including any previously failed save.
       const patch = Object.fromEntries(Object.entries(saved).filter(([key, value]) => value !== lastSaved[key]))
-      if (Object.keys(patch).length) await window.pre.runGlobalAsync('remoteDesktop', 'savePreferences', null, patch)
+      if (Object.keys(patch).length) await remoteDesktop.savePreferences(patch)
       lastSaved = saved
     } catch (err) {
       // A newer queued write may carry the same switch value.
@@ -117,7 +118,7 @@ export function trustHostServer (fingerprint) {
 export function stopHost () {
   if (retry) {
     clearTimeout(retry.timer)
-    window.pre.runGlobalAsync('remoteDesktop', 'stop', retry.id).catch(() => {})
+    remoteDesktop.cancelRetry(retry.id).catch(() => {})
     retry = null
   }
   peer?.close()
@@ -130,7 +131,7 @@ export async function setPassword (password, allowTemporary) {
   if (peer || state.savingPassword || state.otherWindow) return
   state.savingPassword = true
   try {
-    state.passwordMode = await window.pre.runGlobalAsync('remoteDesktop', 'setPassword', null, { password, allowTemporary })
+    state.passwordMode = await remoteDesktop.setPassword({ password, allowTemporary })
     return true
   } catch (err) {
     message.error(err.message)
@@ -149,8 +150,7 @@ export function initHost () {
     const pending = saving
     try {
       await pending
-      const { preferences: saved, passwordMode, secondary, otherHostStep } =
-        await window.pre.runGlobalAsync('remoteDesktop', 'hostState')
+      const { preferences: saved, passwordMode, secondary, otherHostStep } = await remoteDesktop.hostState()
       if (disposed || request !== revision) return
       if (pending !== saving) return refresh()
       const startup = initial && secondary === false
@@ -179,7 +179,7 @@ export function initHost () {
       state.step = 'error'
     }
   }
-  const unsubscribe = window.api.onRemoteDesktop(({ type }) => {
+  const unsubscribe = remoteDesktop.onRemoteDesktop(({ type }) => {
     if (type === 'serverKeysChanged') state.trustRevision++
     if (type === 'hostChanged') refresh()
     if (type === 'showHost') window.store.openRemoteHost(false)

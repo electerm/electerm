@@ -4,6 +4,7 @@
 
 import { CloseOutlined, MinusOutlined } from '@ant-design/icons'
 import { auto } from 'manate/react'
+import * as appWindow from '../../services/window.js'
 import {
   isMacJs
 } from '../../common/constants'
@@ -18,14 +19,14 @@ export default auto(function WindowControl (props) {
     return null
   }
   const minimize = () => {
-    window.pre.runGlobalAsync('minimize')
+    appWindow.minimize()
   }
   const maximize = () => {
-    window.pre.runGlobalAsync('maximize')
+    appWindow.maximize()
     window.store.isMaximized = true
   }
   const unmaximize = () => {
-    window.pre.runGlobalAsync('unmaximize')
+    appWindow.unmaximize()
     window.store.isMaximized = false
   }
   const closeApp = () => {

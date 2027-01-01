@@ -28,6 +28,7 @@ import {
 import logoSvg from '@electerm/electerm-resource/res/imgs/electerm.svg?raw'
 import { shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
 import { terminalRemoteLabel } from '../../common/constants'
+import * as appWindow from '../../services/window.js'
 import MenuRender from './sys-menu.jsx'
 
 const e = window.translate
@@ -78,7 +79,7 @@ class MenuBtn extends PureComponent {
     if (!window.et.isWebApp) {
       items.push({
         key: 'newWindow',
-        action: () => window.pre.runGlobalAsync('newWindow'),
+        action: appWindow.newWindow,
         icon: SwitcherOutlined,
         text: e('newWindow')
       })
@@ -122,7 +123,7 @@ class MenuBtn extends PureComponent {
       },
       {
         key: 'openDevTools',
-        action: () => window.pre.runGlobalAsync('openDevTools'),
+        action: appWindow.openDevTools,
         icon: ToolOutlined,
         text: e('toggledevtools')
       },
@@ -132,13 +133,13 @@ class MenuBtn extends PureComponent {
       },
       {
         key: 'minimize',
-        action: () => window.pre.runGlobalAsync('minimize'),
+        action: appWindow.minimize,
         icon: MinusOutlined,
         text: e('minimize')
       },
       {
         key: 'maximize',
-        action: () => window.pre.runGlobalAsync('maximize'),
+        action: appWindow.maximize,
         icon: BorderOutlined,
         text: e('maximize')
       },

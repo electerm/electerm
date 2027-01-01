@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Popconfirm, Space } from 'antd'
 import { SafetyCertificateOutlined } from '@ant-design/icons'
 import { maskIPv4 } from '../../common/is-ip.js'
+import * as remoteDesktop from '../../services/remote-desktop.js'
 import { SettingsSection } from '../setting-panel/settings-layout'
 import message from '../common/message'
 
@@ -54,7 +55,7 @@ export function TrustedServers ({ revision, hideIP }) {
   const [servers, setServers] = useState([])
   useEffect(() => {
     let stale = false
-    window.pre.runGlobalAsync('remoteDesktop', 'trustedServers').then(items => {
+    remoteDesktop.trustedServers().then(items => {
       if (!stale) setServers(items)
     }).catch(err => message.error(err.message))
     return () => { stale = true }
@@ -68,7 +69,7 @@ export function TrustedServers ({ revision, hideIP }) {
           <Identity {...item} hideIP={hideIP} />
           <Popconfirm
             title={text.confirm} okText={text.forget}
-            onConfirm={() => window.pre.runGlobalAsync('remoteDesktop', 'forgetServer', null, item).catch(err => message.error(err.message))}
+            onConfirm={() => remoteDesktop.forgetServer(item).catch(err => message.error(err.message))}
           >
             <Button danger>{text.forget}</Button>
           </Popconfirm>

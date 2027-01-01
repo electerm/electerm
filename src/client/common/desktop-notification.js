@@ -1,4 +1,5 @@
 import { isMac, isWin } from './platform.js'
+import * as appWindow from '../services/window.js'
 
 let permissionRequested = false
 
@@ -30,7 +31,7 @@ export function showDesktopNotification (options, onClick) {
     const notice = new window.Notification('electerm', { ...options, body: plainTextBody(options.body) })
     notice.onclick = () => {
       // The web app has no such IPC function: ignore the failure there.
-      Promise.resolve(window.pre?.runGlobalAsync?.('focusWindow')).catch(() => {})
+      Promise.resolve(appWindow.focusWindow()).catch(() => {})
       window.focus()
       onClick()
     }

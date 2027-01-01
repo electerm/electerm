@@ -27,6 +27,7 @@ import message from '../common/message'
 import {
   settingPanelMobileBreakpoint
 } from '../../common/constants'
+import { openDialog } from '../../services/dialogs.js'
 import {
   auto
 } from 'manate/react'
@@ -139,7 +140,7 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
   const handleChooseFolder = async () => {
     setImportOpen(false)
     try {
-      const dirs = await window.api.openDialog({
+      const dirs = await openDialog({
         title: e('import'),
         properties: ['openDirectory']
       })

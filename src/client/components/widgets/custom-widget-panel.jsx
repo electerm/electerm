@@ -14,6 +14,7 @@ import { Button, Tooltip } from 'antd'
 import { PlayCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
 import { auto } from 'manate/react'
 import { copy } from '../../common/clipboard'
+import { openDialog, saveDialog } from '../../services/dialogs.js'
 import { safeGetItemJSON, safeSetItemJSON } from '../../common/safe-local-storage'
 import { widgetConfigKey } from '../../common/widget-form-memory-utils'
 import isColorDark from '../../common/is-color-dark'
@@ -117,9 +118,9 @@ async function handleCall (widgetId, method, args, onOffer, defaultAutoRun) {
       return next
     }
     case 'openDialog':
-      return window.api.openDialog(args[0] || {})
+      return openDialog(args[0] || {})
     case 'saveDialog':
-      return window.api.saveDialog(args[0] || {})
+      return saveDialog(args[0] || {})
     case 'copy':
       return copy(String(args[0] == null ? '' : args[0]))
     case 'openExternal':
