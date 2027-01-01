@@ -46,6 +46,7 @@ import type { bookmarkCommandLabel, stepDelay } from '../common/quick-command-st
 import type { resolveTheme } from '../common/resolve-theme'
 import type { ItermTheme, StoredTheme } from '../common/terminal-theme'
 import type { Endpoint, Profile } from '../models/profile'
+import type { StoredWorkspace } from './workspace'
 import type { StoreConfig } from '../types/platform'
 
 const e = window.translate
@@ -98,6 +99,10 @@ export interface StoreTab extends Bookmark {
   tabCount: number
   from?: string
   srcId?: BookmarkId
+  autoTitle?: boolean
+  oscTitle?: string
+  sftpCreated?: boolean
+  _reloadState?: { cwd?: string, screen?: string }
   isTransporting?: boolean
   isPinned?: boolean
   keepaliveEnabled?: boolean
@@ -106,6 +111,13 @@ export interface StoreTab extends Bookmark {
   pane: string
   enableSftp?: boolean
   sshSftpSplitView?: boolean
+}
+
+export interface HistoryEntry {
+  id: DataId
+  tab: Partial<StoreTab>
+  time: number
+  count?: number
 }
 
 interface TabActivity {
@@ -217,7 +229,7 @@ export default function initState () {
     unseenTabIds: new Set<string>(),
     ringingTabIds: new Set<string>(),
     activeTabId: '',
-    history: [] as StoreRecord[],
+    history: [] as HistoryEntry[],
     sshConfigs: [] as StoreRecord[],
     bookmarks: [] as Bookmark[],
     bookmarksMap: new Map<BookmarkId, Bookmark>(),
@@ -239,7 +251,7 @@ export default function initState () {
     terminalCommandHistory: [] as { id: string, cmd: string, count: number, lastUseTime: string }[],
 
     // workspaces
-    workspaces: [] as StoreRecord[],
+    workspaces: [] as StoredWorkspace[],
     workspaceSaveModalVisible: false,
 
     // init session control

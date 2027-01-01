@@ -2,30 +2,51 @@
  * workspace related functions
  */
 
-import {
-  settingMap,
-  splitConfig
-} from '../common/constants'
-import getInitItem from '../common/init-setting-item'
-import generate from '../common/uid'
+import { isSplitLayout } from '../common/constants/layout.ts'
+import { settingMap } from '../common/constants/settings.ts'
+import getInitItem from '../common/init-setting-item.ts'
+import generate from '../common/uid.ts'
+import type { BookmarkId } from './init-state'
+
+interface WorkspaceTab {
+  srcId: BookmarkId
+  sshSftpSplitView?: boolean
+}
+
+interface WorkspaceState {
+  layout: string
+  tabsByBatch: Partial<Record<number, WorkspaceTab[]>>
+}
+
+// Older profile rows may have only a name, without a saved layout or dates.
+export type StoredWorkspace = Partial<WorkspaceState> & {
+  id: string
+  name: string
+  createdAt?: number
+  updatedAt?: number
+}
+
+function isWorkspaceTab (value: unknown): value is WorkspaceTab {
+  return !!value && typeof value === 'object' && 'srcId' in value &&
+    (typeof value.srcId === 'string' || typeof value.srcId === 'number') &&
+    (!('sshSftpSplitView' in value) || value.sshSftpSplitView === undefined || typeof value.sshSftpSplitView === 'boolean')
+}
 
 export default {
   /**
    * Get current workspace state (layout + tabs for each batch)
    */
-  getCurrentWorkspaceState () {
+  getCurrentWorkspaceState (): WorkspaceState {
     const { store } = window
     const { layout, tabs } = store
     // Group tabs by batch and get bookmark srcIds
-    const tabsByBatch = {}
+    const tabsByBatch: WorkspaceState['tabsByBatch'] = {}
     for (const tab of tabs) {
       const batch = tab.batch || 0
-      if (!tabsByBatch[batch]) {
-        tabsByBatch[batch] = []
-      }
-      // Store srcId (bookmark id) if available, otherwise store basic connection info
+      const entries = tabsByBatch[batch] ??= []
+      // Keep empty panes, but only save tabs that can be reopened by bookmark.
       if (tab.srcId) {
-        tabsByBatch[batch].push({
+        entries.push({
           srcId: tab.srcId,
           sshSftpSplitView: tab.sshSftpSplitView
         })
@@ -37,15 +58,10 @@ export default {
     }
   },
 
-  /**
-   * Save current workspace
-   * @param {string} name
-   * @param {string | null} [id]
-   */
-  saveWorkspace (name, id = null) {
+  saveWorkspace (name: string, id: string | null = null) {
     const { store } = window
     const state = store.getCurrentWorkspaceState()
-    const previous = id && store.workspaces.find(w => w.id === id)
+    const previous = id ? store.workspaces.find(w => w.id === id) : undefined
     const now = Date.now()
     const workspace = {
       id: id || generate(),
@@ -68,7 +84,7 @@ export default {
   /**
    * Load a workspace - set layout and open tabs
    */
-  loadWorkspace (workspaceId) {
+  loadWorkspace (workspaceId: string) {
     const { store } = window
     const workspace = store.workspaces.find(w => w.id === workspaceId)
     store.loadWorkspaceState(workspace)
@@ -76,17 +92,20 @@ export default {
 
   // Loading a workspace closes every open tab, so the menu asks first.
   // Startup calls loadWorkspace or loadWorkspaceState, which never ask.
-  switchWorkspace (workspaceId) {
+  switchWorkspace (workspaceId: string) {
     const { store } = window
     store.confirmClosing(() => store.tabs, () => store.loadWorkspace(workspaceId))
   },
 
-  loadWorkspaceState (workspace) {
+  // Startup also calls this with unchecked JSON from local storage.
+  loadWorkspaceState (workspace: unknown) {
     const { store } = window
-    if (!workspace || !Object.hasOwn(splitConfig, workspace.layout) || !workspace.tabsByBatch) {
+    if (!workspace || typeof workspace !== 'object' ||
+      !('layout' in workspace) || !('tabsByBatch' in workspace)) {
       return
     }
     const { layout, tabsByBatch } = workspace
+    if (!isSplitLayout(layout) || !tabsByBatch || typeof tabsByBatch !== 'object') return
 
     // Close all existing tabs first
     store.removeTabs(() => true)
@@ -98,7 +117,7 @@ export default {
       const batch = parseInt(batchStr, 10)
       if (!Array.isArray(tabInfos)) continue
       for (const tabInfo of tabInfos) {
-        if (tabInfo?.srcId) {
+        if (isWorkspaceTab(tabInfo) && tabInfo.srcId) {
           store.onSelectBookmark(tabInfo.srcId, batch, tabInfo.sshSftpSplitView)
         }
       }
@@ -108,7 +127,7 @@ export default {
   /**
    * Delete a workspace
    */
-  deleteWorkspace (id) {
+  deleteWorkspace (id: string) {
     window.store.delItem({ id }, settingMap.workspaces)
   },
 
