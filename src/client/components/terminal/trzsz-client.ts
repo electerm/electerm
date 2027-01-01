@@ -5,14 +5,19 @@
 
 import { throttle } from 'lodash-es'
 import { filesize } from 'filesize'
-import { TransferClientBase } from './transfer-client-base.js'
+import { TransferClientBase } from './transfer-client-base.ts'
 import { transferTypeMap } from '../../common/constants/transfer.ts'
+import type { TransferHost, TransferProgress, TrzszCompletion, TrzszEvent } from '../../types/terminal-transfer'
 
 /**
  * TrzszClient class handles trzsz UI and client-side logic
  */
-export class TrzszClient extends TransferClientBase {
-  constructor (terminal) {
+export class TrzszClient extends TransferClientBase<TrzszEvent> {
+  declare transferStartTime: number
+  declare totalTransferred: number
+  declare totalSpeed: number
+
+  constructor (terminal: TransferHost) {
     super(terminal)
     this.transferStartTime = 0
     this.totalTransferred = 0
@@ -39,7 +44,7 @@ export class TrzszClient extends TransferClientBase {
    * Handle server trzsz events
    * @param {Object} msg - Message from server
    */
-  handleServerEvent (msg) {
+  handleServerEvent (msg: TrzszEvent) {
     const { event } = msg
 
     // Ignore events that arrive after the session has already ended
@@ -115,7 +120,7 @@ export class TrzszClient extends TransferClientBase {
    * Handle file count event
    * @param {number} count - Number of files
    */
-  onFileCount (count) {
+  onFileCount (count: number) {
     this.writeToTerminal(`\r\n\x1b[36mReceiving ${count} file${count > 1 ? 's' : ''}...\x1b[0m\r\n`)
   }
 
@@ -124,7 +129,7 @@ export class TrzszClient extends TransferClientBase {
    * @param {string} name - File name
    * @param {number} size - File size
    */
-  onFileStart (name, size) {
+  onFileStart (name: string, size: number) {
     this.currentTransfer = {
       name,
       size,
@@ -141,7 +146,7 @@ export class TrzszClient extends TransferClientBase {
    * @param {string} name - File name
    * @param {number} size - File size
    */
-  onFileSize (name, size) {
+  onFileSize (name: string, size: number) {
     if (this.currentTransfer) {
       this.currentTransfer.size = size
     }
@@ -151,7 +156,7 @@ export class TrzszClient extends TransferClientBase {
    * Handle progress update
    * @param {Object} msg - Progress message
    */
-  onProgress (msg) {
+  onProgress (msg: TransferProgress) {
     if (!this.currentTransfer) {
       this.currentTransfer = {
         name: msg.name,
@@ -174,7 +179,7 @@ export class TrzszClient extends TransferClientBase {
    * @param {string} name - File name
    * @param {string} path - File path
    */
-  onFileComplete (name, path) {
+  onFileComplete (name: string, path: string | null) {
     if (this.currentTransfer) {
       this.currentTransfer.transferred = this.currentTransfer.size
       this.currentTransfer.path = path
@@ -205,7 +210,7 @@ export class TrzszClient extends TransferClientBase {
     const { name, size, transferred, path, serverSpeed } = this.currentTransfer
     const speed = serverSpeed || 0
     const displayName = path || name
-    const formatSize = (bytes) => filesize(bytes)
+    const formatSize = (bytes: number) => filesize(bytes)
 
     this.writeProgressBar({
       name: displayName,
@@ -221,7 +226,7 @@ export class TrzszClient extends TransferClientBase {
    * Handle session complete
    * @param {Object} msg - Completion message with files and savePath
    */
-  onSessionComplete (msg) {
+  onSessionComplete (msg: TrzszCompletion) {
     // Add newline to preserve progress display
     this.writeToTerminal('\r\n')
 
@@ -236,7 +241,7 @@ export class TrzszClient extends TransferClientBase {
       const savePath = msg.savePath || ''
 
       // Format file size
-      const formatSize = (bytes) => filesize(bytes)
+      const formatSize = (bytes: number) => filesize(bytes)
 
       // Display total transfer info
       if (msg.totalBytes && msg.totalBytes > 0) {
@@ -261,7 +266,7 @@ export class TrzszClient extends TransferClientBase {
       } else {
         // Fallback to just file names
         for (const file of msg.files) {
-          const fileName = file.split('/').pop().split('\\').pop()
+          const fileName = file.split(/[/\\]/).pop()
           this.writeToTerminal(`  - ${fileName}\r\n`)
         }
       }
@@ -274,7 +279,7 @@ export class TrzszClient extends TransferClientBase {
    * Handle error
    * @param {string} message - Error message
    */
-  onError (message) {
+  onError (message: string) {
     this.writeToTerminal(`\r\n\x1b[31m\x1b[1mTRZSZ Error: ${message}\x1b[0m\r\n`)
     this.onSessionEnd()
   }

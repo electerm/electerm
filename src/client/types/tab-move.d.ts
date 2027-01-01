@@ -56,7 +56,7 @@ type Charsets = (Partial<Record<string, string>> | undefined)[]
 
 // The serializer supplements the screen string with state that cannot be
 // replayed from escape sequences alone.
-interface BufferSnapshot {
+export interface BufferSnapshot {
   x: number
   y: number
   tabs: Partial<Record<number, boolean>>
@@ -71,7 +71,7 @@ interface BufferSnapshot {
   savedOriginMode: boolean
   savedWraparoundMode: boolean
   wrappedRows: number[]
-  attributeRuns: number[][]
+  attributeRuns: [row: number, start: number, end: number, fg: number, bg: number][]
   links: {
     data: { id?: string, uri: string }
     runs: [row: number, start: number, end: number][]
@@ -79,7 +79,7 @@ interface BufferSnapshot {
   }[]
 }
 
-export interface TerminalSnapshot {
+export interface TerminalScreen {
   screen: string
   cols: number
   rows: number
@@ -89,6 +89,9 @@ export interface TerminalSnapshot {
   glevel?: number
   normal?: BufferSnapshot
   alternate?: BufferSnapshot
+}
+
+export interface TerminalSnapshot extends TerminalScreen {
   preferences: {
     sftpPathFollowSsh: boolean
     wrapDisabled: boolean

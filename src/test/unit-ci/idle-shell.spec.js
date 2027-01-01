@@ -184,7 +184,7 @@ test('a move preserves a tracked idle prompt without marking a submitted command
   const { SerializeAddon } = require('@xterm/addon-serialize')
   const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.ts')
   const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.ts')
-  const { serializeForMove, restoreMovedScreen } = await import('../../client/components/terminal/terminal-move.js')
+  const { serializeForMove, restoreMovedScreen } = await import('../../client/components/terminal/terminal-move.ts')
   const create = () => {
     const session = attach('/bin/bash', '')
     const term = session.term = new Terminal({ allowProposedApi: true })

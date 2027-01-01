@@ -14,18 +14,18 @@
  * starts clean even before `remoteInit` clears it explicitly.
  */
 
-const tabs = new Set()
+const tabs = new Set<string>()
 
-export const markNeedsInteractiveInput = tabId => {
+export const markNeedsInteractiveInput = (tabId?: string) => {
   if (tabId) {
     tabs.add(tabId)
   }
 }
 
-export const clearNeedsInteractiveInput = tabId => {
+export const clearNeedsInteractiveInput = (tabId?: string) => {
   if (tabId) {
     tabs.delete(tabId)
   }
 }
 
-export const needsInteractiveInput = tabId => !!tabId && tabs.has(tabId)
+export const needsInteractiveInput = (tabId?: string) => !!tabId && tabs.has(tabId)

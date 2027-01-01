@@ -10,13 +10,13 @@ import { credentialsFromProvider, connectedToProvider } from '../../../common/cr
 import { credentialOptions } from '../../../common/credential-provider-utils.ts'
 import { refs, sharedSshRequests, pendingTabMoves, getSftpRef } from '../../common/ref.ts'
 import { createTerm, resizeTerm } from '../terminal-apis.ts'
-import { ZmodemClient } from '../zmodem-client.js'
-import { TrzszClient } from '../trzsz-client.js'
-import { XmodemClient } from '../xmodem-client.js'
+import { ZmodemClient } from '../zmodem-client.ts'
+import { TrzszClient } from '../trzsz-client.ts'
+import { XmodemClient } from '../xmodem-client.ts'
 import { loadAttachAddon, loadWebLinksAddon } from '../xterm-loader.ts'
 import { openTerminalSocket, ownSession, releaseSession, releaseUnusedSession } from '../terminal-transport.ts'
-import { bindTerminalSocket, installSocketSender, listenForSessionStatus } from '../terminal-socket-events.js'
-import { scheduleReconnect, cancelReconnect } from '../terminal-reconnect.js'
+import { bindTerminalSocket, installSocketSender, listenForSessionStatus } from '../terminal-socket-events.ts'
+import { scheduleReconnect, cancelReconnect } from '../terminal-reconnect.ts'
 import { KeywordHighlighterAddon } from '../highlight-addon.ts'
 import {
   createTerminalReloadState,
@@ -28,8 +28,8 @@ import { captureBroadcastTargets, broadcastToTargets } from '../startup-broadcas
 import {
   needsInteractiveInput,
   clearNeedsInteractiveInput
-} from '../interactive-prompt-state.js'
-import { decideSessionEnd } from '../session-end.js'
+} from '../interactive-prompt-state.ts'
+import { decideSessionEnd } from '../session-end.ts'
 import { openBookmarkSession } from '../../../common/bookmark-password.ts'
 import getSourceBookmark from '../../../common/get-source-bookmark.ts'
 import { serialEncoding } from '../../bookmark-form/common/encodes.ts'
@@ -99,7 +99,7 @@ export const socketMixin = {
   async resumeTabMove (term, { ticket, snapshot }) {
     const { tab } = this.props
     const [{ restoreMovedScreen }] = await Promise.all([
-      import('../terminal-move.js'),
+      import('../terminal-move'),
       tab.enableSsh !== false && loadAttachAddon()
     ])
     if (this.onClose) return
@@ -333,7 +333,7 @@ export const socketMixin = {
    * Exit status is the authority for local ptys, where it describes the
    * process. An SSH server returns 0 for its own idle timeout too, so there
    * the submitted line has to explain the close as well - see
-   * `session-end.js`.
+   * `session-end.ts`.
    * @returns {{ close: boolean, reason: string }}
    */
   sessionEndDecision () {

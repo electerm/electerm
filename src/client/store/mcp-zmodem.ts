@@ -10,7 +10,7 @@ import type {
 } from '../types/mcp-transfer'
 import type { TransferDirection } from '../types/sftp'
 
-type Selection = { files: string[] } | { saveFolder: string }
+export type Selection = { files: string[] } | { saveFolder: string }
 type TransferSocket = { moving?: boolean, attached?: boolean }
 
 interface TransferClient {

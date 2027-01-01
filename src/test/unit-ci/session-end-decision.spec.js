@@ -2,7 +2,7 @@ const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
 // The decision is pure; no window/xterm involved.
-const loadDecide = () => import('../../client/components/terminal/session-end.js')
+const loadDecide = () => import('../../client/components/terminal/session-end.ts')
 
 const exit = (code, signal = null) => ({ known: true, code, signal })
 

@@ -1,3 +1,16 @@
+export interface ExitStatus {
+  known: boolean
+  code: number | null
+  signal: string | number | null
+}
+
+interface SessionEnd {
+  exitStatus?: ExitStatus | null
+  isSsh?: boolean
+  userTypeExit?: boolean
+  closeOnCleanExit?: boolean
+}
+
 /**
  * Decide what a terminal pane does when its connection ends.
  *
@@ -9,7 +22,7 @@
  * not prove the user asked to leave. An SSH tab therefore also needs the
  * submitted line to explain the close.
  *
- * That evidence comes from the keystrokes (`typed-line.js`), not from the
+ * That evidence comes from the keystrokes (`typed-line.ts`), not from the
  * device's output: matching vendor wording would be a growing table of
  * per-model strings, and the rendered row can not even be parsed on a
  * `<HOST>exit` prompt. Reading nothing at all is what SecureCRT does - its
@@ -17,7 +30,7 @@
  * what a `never` close policy does in PuTTY / Windows Terminal.
  *
  * @param {object} options
- * @param {{known: boolean, code: number|null, signal: string|null}|null} options.exitStatus
+ * @param {{known: boolean, code: number|null, signal: string|number|null}|null} options.exitStatus
  * @param {boolean} [options.isSsh]
  * @param {boolean} [options.userTypeExit] - the user just submitted exit/logout/quit, or an empty-line EOF
  * @param {boolean} [options.closeOnCleanExit]
@@ -28,7 +41,7 @@ export function decideSessionEnd ({
   isSsh = false,
   userTypeExit = false,
   closeOnCleanExit = true
-}) {
+}: SessionEnd) {
   if (exitStatus?.signal) {
     return { close: false, reason: 'signalled' }
   }

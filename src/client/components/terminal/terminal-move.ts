@@ -1,15 +1,90 @@
+import type { SerializeAddon } from '@xterm/addon-serialize'
+import type { IBufferCell, Terminal } from '@xterm/xterm'
+import type { BufferSnapshot, TerminalScreen } from '../../types/tab-move'
+
 // SerializeAddon restores the visible buffers, but replaying scroll margins
 // or origin mode homes the cursor. It also omits DECSC (the cursor a shell
 // or full-screen application can restore later). Keep the xterm internals
 // needed for those fields here, away from persisted reload state.
+type LinkSnapshot = BufferSnapshot['links'][number]
+type Charsets = BufferSnapshot['savedCharsets']
+
+interface ExtendedAttrs {
+  _ext: number
+  ext: number
+  urlId: number
+  clone(): ExtendedAttrs
+}
+
+interface Attributes extends Pick<IBufferCell, 'isBold' | 'isDim'> {
+  fg: number
+  bg: number
+  extended: ExtendedAttrs
+  isProtected(): number
+  updateExtended(): void
+}
+
+type Cell = IBufferCell & Attributes
+
+interface BufferLine {
+  length: number
+  isWrapped: boolean
+  _extendedAttrs: Partial<Record<number, ExtendedAttrs>>
+  getFg(x: number): number
+  getBg(x: number): number
+  getWidth(x: number): number
+  hasContent(x: number): number
+  loadCell(x: number, cell: Cell): Cell
+  setCell(x: number, cell: Cell): void
+  setCellFromCodepoint(x: number, code: number, width: number, attrs: Attributes): void
+  clone(): BufferLine
+}
+
+interface LiveBuffer extends Pick<BufferSnapshot,
+  'x' | 'y' | 'tabs' | 'scrollTop' | 'scrollBottom' | 'savedX' | 'savedY' |
+  'savedCharsets' | 'savedGlevel' | 'savedOriginMode' | 'savedWraparoundMode'> {
+  ybase: number
+  savedCurAttrData: Attributes
+  lines: {
+    length: number
+    get(y: number): BufferLine
+    set(y: number, line: BufferLine): void
+  }
+}
+
+interface MoveTerminal extends Terminal {
+  // The public API returns a mutable CellData, typed as a read-only view.
+  readonly buffer: { active: { getNullCell(): Cell } } & Terminal['buffer']
+  _core: {
+    buffers: { normal: LiveBuffer, alt: LiveBuffer, active: LiveBuffer }
+    _oscLinkService: {
+      _dataByLinkId: { size: number }
+      getLinkData(id: number): LinkSnapshot['data'] | undefined
+      registerLink(data: LinkSnapshot['data']): number
+      addLineToLink(id: number, y: number): void
+    }
+    _inputHandler: { _curAttrData: Attributes, _parser: { precedingJoinState: number } }
+    _charsetService: {
+      charsets: Charsets
+      glevel: number
+      setgCharset(index: number, value: Charsets[number]): void
+      setgLevel(level: number): void
+    }
+    mouseStateService: { activeEncoding: string }
+    coreService: {
+      decPrivateModes: Pick<Terminal['options'], 'cursorStyle' | 'cursorBlink'> & { colorSchemeUpdates: boolean }
+    }
+  }
+}
+
 // SerializeAddon retains the underline of an OSC 8 link, but not its
 // destination. Keep runs of linked cells, never interpolate a URI into VT.
-function linkState (term, buffer) {
+function linkState (term: MoveTerminal, buffer: LiveBuffer) {
   const service = term._core._oscLinkService
   if (!service?._dataByLinkId?.size) return []
-  const links = new Map()
+  const links = new Map<number, LinkSnapshot>()
   const cell = term.buffer.active.getNullCell()
-  const link = id => {
+  const link = (id: number) => {
     if (!links.has(id)) {
       const data = service.getLinkData(id)
       if (data) links.set(id, { data, runs: [] })
@@ -43,14 +118,14 @@ function linkState (term, buffer) {
 // SerializeAddon omits DECSCA and trailing blank rows with a background.
 // SGR 22 can also drop bold or dim when it clears both. Read the attribute
 // words directly to avoid allocating cells across scrollback.
-function lineState (term, buffer) {
-  const wrappedRows = []
-  const runs = []
+function lineState (term: MoveTerminal, buffer: LiveBuffer) {
+  const wrappedRows: number[] = []
+  const runs: BufferSnapshot['attributeRuns'] = []
   const cell = term.buffer.active.getNullCell()
   for (let y = 0; y < buffer.lines.length; y++) {
     const line = buffer.lines.get(y)
     if (line.isWrapped) wrappedRows.push(y - buffer.ybase)
-    let run
+    let run: typeof runs[number] | undefined
     for (let x = 0; x < line.length; x++) {
       cell.fg = line.getFg(x)
       cell.bg = line.getBg(x)
@@ -68,8 +143,11 @@ function lineState (term, buffer) {
   return { wrappedRows, attributeRuns: runs }
 }
 
-function restoreRuns (buffer, cell, runs, apply, onLine) {
-  for (const [row, start, end, fg, bg] of runs) {
+function restoreRuns (
+  buffer: LiveBuffer, cell: Cell, runs: BufferSnapshot['attributeRuns'] | LinkSnapshot['runs'],
+  apply: (cell: Cell, fg: number, bg: number) => void, onLine?: (y: number) => void
+) {
+  for (const [row, start, end, fg = 0, bg = 0] of runs) {
     const y = row + buffer.ybase
     if (y < 0) continue
     const line = buffer.lines.get(y)
@@ -81,14 +159,14 @@ function restoreRuns (buffer, cell, runs, apply, onLine) {
   }
 }
 
-function restoreLinks (term, links) {
+function restoreLinks (term: MoveTerminal, links?: LinkSnapshot[]) {
   if (!links?.length) return
   const { _oscLinkService: service, buffers, _inputHandler: handler } = term._core
   const buffer = buffers.active
   const cell = term.buffer.active.getNullCell()
   for (const { data, runs, style } of links) {
     const id = service.registerLink(data)
-    const apply = attrs => {
+    const apply = (attrs: Attributes) => {
       attrs.extended = attrs.extended.clone()
       attrs.extended.urlId = id
       attrs.updateExtended()
@@ -104,7 +182,7 @@ function restoreLinks (term, links) {
   }
 }
 
-function bufferState (term, buffer) {
+function bufferState (term: MoveTerminal, buffer?: LiveBuffer): BufferSnapshot | undefined {
   if (!buffer?.savedCurAttrData) return
   return {
     links: linkState(term, buffer),
@@ -125,7 +203,7 @@ function bufferState (term, buffer) {
   }
 }
 
-function restoreBuffer (term, buffer, state) {
+function restoreBuffer (term: MoveTerminal, buffer?: LiveBuffer, state?: BufferSnapshot) {
   if (!buffer || !state) return
   for (const row of state.wrappedRows) {
     const y = row + buffer.ybase
@@ -155,8 +233,8 @@ function restoreBuffer (term, buffer, state) {
 // Replay each physical row separately. SerializeAddon relies on printing
 // the first character of a continuation to force wrapping, but that cell
 // may have been erased. Restore the original wrap flags after replay.
-function serializeScreen (term, addon) {
-  const originals = []
+function serializeScreen (term: MoveTerminal, addon: SerializeAddon) {
+  const originals: [LiveBuffer['lines'], number, BufferLine][] = []
   const { normal, alt } = term._core.buffers
   try {
     for (const { lines } of [normal, alt]) {
@@ -183,7 +261,8 @@ function serializeScreen (term, addon) {
   }
 }
 
-export function serializeForMove (term, addon) {
+export function serializeForMove (terminal: Terminal, addon: SerializeAddon): TerminalScreen {
+  const term = terminal as MoveTerminal
   let screen = serializeScreen(term, addon)
   // SerializeAddon ends the normal buffer with the current rendition, but
   // emits the first alternate cells relative to default attributes.
@@ -204,7 +283,7 @@ export function serializeForMove (term, addon) {
   const modes = term._core?.coreService?.decPrivateModes
   if (modes?.colorSchemeUpdates) screen += '\x1b[?2031h'
   // DECSCUSR uses odd numbers for blinking, even for steady cursors.
-  const cursor = { block: 2, underline: 4, bar: 6 }[modes?.cursorStyle]
+  const cursor = modes?.cursorStyle && { block: 2, underline: 4, bar: 6 }[modes.cursorStyle]
   if (cursor) screen += '\x1b[' + (cursor - Number(modes.cursorBlink)) + ' q'
   const buffers = term._core?.buffers
   const charset = term._core?._charsetService
@@ -221,10 +300,11 @@ export function serializeForMove (term, addon) {
   }
 }
 
-export async function restoreMovedScreen (term, snapshot) {
+export async function restoreMovedScreen (terminal: Terminal, snapshot: TerminalScreen) {
+  const term = terminal as MoveTerminal
   term.resize(snapshot.cols, snapshot.rows)
   // xterm registers each link's line markers in the active buffer.
-  const write = data => new Promise(resolve => term.write(data, resolve))
+  const write = (data: string) => new Promise<void>(resolve => term.write(data, resolve))
   let { screen } = snapshot
   if (snapshot.alternate && snapshot.normal?.links?.length) {
     const start = screen.indexOf('\x1b[?1049h')
@@ -245,7 +325,7 @@ export async function restoreMovedScreen (term, snapshot) {
   const charset = term._core?._charsetService
   if (charset && snapshot.charsets) {
     snapshot.charsets.forEach((value, index) => charset.setgCharset(index, value))
-    charset.setgLevel(snapshot.glevel)
+    charset.setgLevel(snapshot.glevel!)
   }
   // Stream continuity for REP and combining characters depends on the
   // last input character, not the final byte emitted by SerializeAddon.

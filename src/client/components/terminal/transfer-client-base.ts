@@ -9,12 +9,57 @@ import { checkWritableDirectory } from '../../common/check-writable-directory.ts
 import { getLocalFileInfo } from '../sftp/file-read.ts'
 import { isAbsoluteLocalPath } from './local-path-links.ts'
 import { isWin } from '../../common/platform.ts'
+import type { Selection as McpSelection } from '../../store/mcp-zmodem'
+import type { OpenDialogOptions, OpenDialogResult } from '../../types/platform'
+import type { TerminalSocket } from '../../types/socket'
+import type { CurrentTransfer, TransferEvent, TransferHost } from '../../types/terminal-transfer'
+
+declare global {
+  export interface Window {
+    _apiControlSelectFile?: string | string[]
+    _apiControlSelectFolder?: string
+  }
+}
+
+interface FileSelectOptions {
+  directory?: boolean
+  multiple?: boolean
+  title?: string
+  message?: string
+}
+
+interface ProgressOptions {
+  name: string
+  size: number | null
+  transferred: number
+  speed: number
+  isComplete?: boolean
+  formatSize?(bytes: number): string
+}
+
+type ReceiveRequest = { directory?: string }
+type SelectedFile = Awaited<ReturnType<typeof getLocalFileInfo>> & { filePath: string }
+type TransferCommand =
+  | { event: 'cancel' | 'start-send' | 'start-receive' }
+  | { event: 'set-save-path', path: string, name?: string }
+  | { event: 'send-files', files: SelectedFile[] }
 
 /**
  * TransferClientBase class - abstract base for file transfer protocols
  */
-export class TransferClientBase {
-  constructor (terminal) {
+export class TransferClientBase<ServerEvent extends { event: string } = TransferEvent, Size extends number | null = number> {
+  declare terminal: TransferHost | null
+  declare socket: TerminalSocket | null
+  declare isActive: boolean
+  declare currentTransfer: CurrentTransfer<Size> | null
+  declare savePath: string | null
+  declare messageHandler: ((event: MessageEvent<unknown>) => void) | null
+  declare _prevProgressRows: number
+  declare pendingReceive?: ReceiveRequest | null
+  declare pendingMcpSelection?: McpSelection | null
+  declare mcpSelectionTimer?: ReturnType<typeof setTimeout>
+
+  constructor (terminal: TransferHost) {
     this.terminal = terminal
     this.socket = null
     this.isActive = false
@@ -28,7 +73,7 @@ export class TransferClientBase {
    * Initialize client with socket
    * @param {WebSocket} socket - WebSocket connection
    */
-  init (socket) {
+  init (socket: TerminalSocket) {
     this.socket = socket
     this.setupMessageHandler()
   }
@@ -43,7 +88,7 @@ export class TransferClientBase {
     this.messageHandler = (event) => {
       if (typeof event.data === 'string') {
         try {
-          const msg = JSON.parse(event.data)
+          const msg: ServerEvent & { action: string } = JSON.parse(event.data)
           if (msg.action === this.getActionName()) {
             this.handleServerEvent(msg)
           }
@@ -60,7 +105,7 @@ export class TransferClientBase {
    * Should be overridden by subclass
    * @returns {string}
    */
-  getActionName () {
+  getActionName (): string {
     throw new Error('getActionName must be implemented by subclass')
   }
 
@@ -69,7 +114,7 @@ export class TransferClientBase {
    * Should be overridden by subclass
    * @param {Object} msg - Message from server
    */
-  handleServerEvent (msg) {
+  handleServerEvent (msg: ServerEvent) {
     throw new Error('handleServerEvent must be implemented by subclass')
   }
 
@@ -77,7 +122,7 @@ export class TransferClientBase {
    * Send message to server
    * @param {Object} msg - Message to send
    */
-  sendToServer (msg) {
+  sendToServer (msg: TransferCommand) {
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify({
         action: this.getActionName(),
@@ -90,7 +135,7 @@ export class TransferClientBase {
    * Write text to terminal
    * @param {string} text - Text to write
    */
-  writeToTerminal (text) {
+  writeToTerminal (text: string) {
     if (this.terminal && this.terminal.term) {
       this.terminal.term.write(text)
     }
@@ -101,7 +146,7 @@ export class TransferClientBase {
    * @param {string} type - 'RECEIVE' or 'SEND'
    * @param {string} protocolName - Protocol name for display
    */
-  writeBanner (type, protocolName) {
+  writeBanner (type: 'RECEIVE' | 'SEND', protocolName?: string | null) {
     const border = '='.repeat(50)
     this.writeToTerminal(`\r\n${border}\r\n`)
     if (protocolName) {
@@ -122,8 +167,8 @@ export class TransferClientBase {
    * @param {Function} options.formatSize - Function to format size
    * @returns {string} The progress string written to terminal
    */
-  writeProgressBar ({ name, size, transferred, speed, isComplete = false, formatSize = (b) => b }) {
-    const percent = size > 0 ? Math.floor(transferred * 100 / size) : 100
+  writeProgressBar ({ name, size, transferred, speed, isComplete = false, formatSize = String }: ProgressOptions) {
+    const percent = size !== null && size > 0 ? Math.floor(transferred * 100 / size) : 100
     const barWidth = 30
     const filledWidth = Math.floor(percent / 100 * barWidth)
     const emptyWidth = barWidth - filledWidth
@@ -184,7 +229,7 @@ export class TransferClientBase {
 
   // Keep automatic selections on the specific terminal and protocol that
   // requested them. A missing remote binary may never start a handshake.
-  setMcpSelection (selection) {
+  setMcpSelection (selection: McpSelection) {
     this.pendingMcpSelection = selection
     this.mcpSelectionTimer = setTimeout(() => this.clearMcpSelection(), 30000)
   }
@@ -201,7 +246,7 @@ export class TransferClientBase {
    * @param {Object} options - Options for file selection
    * @returns {Promise<Array>} - Selected files
    */
-  openFileSelect = async (options = {}) => {
+  openFileSelect = async (options: FileSelectOptions = {}) => {
     const {
       directory = false,
       multiple = true,
@@ -209,7 +254,8 @@ export class TransferClientBase {
       message = 'Choose some files to send'
     } = options
 
-    let files = this.pendingMcpSelection?.files
+    const selection = this.pendingMcpSelection
+    let files: OpenDialogResult = selection && 'files' in selection ? selection.files : undefined
     this.clearMcpSelection()
     if (!files && window._apiControlSelectFile) {
       files = Array.isArray(window._apiControlSelectFile)
@@ -217,9 +263,9 @@ export class TransferClientBase {
         : [window._apiControlSelectFile]
       delete window._apiControlSelectFile
     } else if (!files) {
-      const properties = [
+      const properties: OpenDialogOptions['properties'] = [
         directory ? 'openDirectory' : 'openFile',
-        ...(multiple ? ['multiSelections'] : []),
+        ...(multiple ? ['multiSelections' as const] : []),
         'showHiddenFiles',
         'noResolveAliases',
         'treatPackageAsDirectory',
@@ -230,14 +276,14 @@ export class TransferClientBase {
         message,
         properties,
         noBrowserTransfer: true
-      }).catch(() => false)
+      }).catch(() => undefined)
     }
 
-    if (!files || !files.length) {
+    if (!Array.isArray(files) || !files.length) {
       return null
     }
 
-    const r = []
+    const r: SelectedFile[] = []
     try {
       for (const filePath of files) {
         const stat = await getLocalFileInfo(filePath)
@@ -252,8 +298,13 @@ export class TransferClientBase {
     }
   }
 
+  // XMODEM overrides this with a synchronous acknowledgement.
+  onReceiveStart (banner?: string): void | Promise<void> {
+    return this.startDownload(banner)
+  }
+
   // Read the current global folder for each sz or tsz download, even on existing tabs.
-  async onReceiveStart (banner) {
+  private async startDownload (banner?: string) {
     this.isActive = true
     this.writeBanner('RECEIVE', banner)
 
@@ -279,8 +330,9 @@ export class TransferClientBase {
    * @param {{directory: string}} [request] - Current sz/tsz receive request
    * @returns {Promise<string>} - Selected folder path
    */
-  openSaveFolderSelect = async (request) => {
-    const saveFolder = this.pendingMcpSelection?.saveFolder
+  openSaveFolderSelect = async (request?: ReceiveRequest) => {
+    const selection = this.pendingMcpSelection
+    const saveFolder = selection && 'saveFolder' in selection ? selection.saveFolder : undefined
     this.clearMcpSelection()
     if (saveFolder) return saveFolder
     if (window._apiControlSelectFolder) {
@@ -292,7 +344,7 @@ export class TransferClientBase {
     let directory = request?.directory
     // A typed UNC path may use forward slashes, unlike a native picker result.
     if (isWin && typeof directory === 'string') directory = directory.replace(/\//g, '\\')
-    if (isAbsoluteLocalPath(directory, { isWin })) {
+    if (directory && isAbsoluteLocalPath(directory, { isWin })) {
       try {
         await checkWritableDirectory(directory)
         return directory
@@ -305,7 +357,7 @@ export class TransferClientBase {
     // Last saved path is remembered by chooseSaveDirectory in localStorage
     const savePath = await chooseSaveDirectory({
       noBrowserTransfer: true
-    }).catch(() => false)
+    }).catch(() => undefined)
 
     return savePath || null
   }
