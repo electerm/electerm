@@ -1,7 +1,19 @@
+import dayjs from 'dayjs'
+
 // The update mirrors can return arbitrary HTTP payloads, including a
 // successful HTML error page or a partially populated asset list.
 function record (value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+// Day.js treats undefined as now and normalizes invalid calendar days.
+function releaseDate (timestamp: unknown) {
+  if (typeof timestamp !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(timestamp)) return
+  const date = dayjs(timestamp)
+  if (!date.isValid()) return
+  const day = timestamp.slice(0, 10)
+  if (dayjs(day).format('YYYY-MM-DD') !== day) return
+  return date.format('YYYY-MM-DD')
 }
 
 export function readRelease (payload: unknown) {
@@ -12,5 +24,5 @@ export function readRelease (payload: unknown) {
     ? assets.filter((item: unknown): item is { name: string, browser_download_url: string } =>
       record(item) && typeof item.name === 'string' && typeof item.browser_download_url === 'string')
     : []
-  return { body: body ?? '', publishedAt: typeof publishedAt === 'string' ? publishedAt : undefined, downloads }
+  return { body: body ?? '', date: releaseDate(publishedAt), downloads }
 }

@@ -119,13 +119,16 @@ test('release metadata skips malformed mirror payloads and filters unusable asse
   }
   const asset = { name: 'app.dmg', browser_download_url: 'https://example.org/app.dmg' }
   const release = { body: 'notes', published_at: '2026-01-01', assets: [null, {}, { name: 4 }, asset] }
+  for (const timestamp of [null, undefined, {}, 42, 'unknown', '2026-02-31']) {
+    assert.equal(readRelease({ release: { ...release, published_at: timestamp } }).date, undefined)
+  }
   for (const body of [null, undefined]) {
     assert.deepEqual(readRelease({ release: { body, assets: [asset] } }), {
-      body: '', publishedAt: undefined, downloads: [asset]
+      body: '', date: undefined, downloads: [asset]
     })
   }
   assert.deepEqual(readRelease({ release }), {
-    body: 'notes', publishedAt: '2026-01-01', downloads: [asset]
+    body: 'notes', date: '2026-01-01', downloads: [asset]
   })
   assert.deepEqual(readRelease({ release: { body: 'notes', assets: {} } }).downloads, [])
 })

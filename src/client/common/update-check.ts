@@ -6,7 +6,6 @@ import fetch from './fetch-from-server'
 import {
   baseUpdateCheckUrls, packInfo
 } from './constants'
-import dayjs from 'dayjs'
 import updateMirrors from './update-mirrors.json'
 import normalizeReleaseTag from './normalize-release-tag'
 import { readRelease } from './release-info.ts'
@@ -87,7 +86,7 @@ export async function getLatestReleaseInfo () {
   const asset = res.downloads.find(r => installSrc && r.name.endsWith('-' + installSrc))
   return {
     body: res.body,
-    date: dayjs(res.publishedAt).format('YYYY-MM-DD'),
+    date: res.date,
     browserDownloadUrl: asset ? asset.browser_download_url : ''
   }
 }
