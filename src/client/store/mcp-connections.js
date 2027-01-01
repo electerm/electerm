@@ -1,5 +1,5 @@
 import deepCopy from 'json-deep-copy'
-import { sanitizeBookmark } from '../common/mcp-bookmark.js'
+import { sanitizeBookmark } from '../common/mcp-bookmark.ts'
 import { savedSshAuthFields } from '../common/ssh-auth-fields.js'
 import uid from '../common/uid.js'
 import { settingMap } from '../common/constants/settings.js'

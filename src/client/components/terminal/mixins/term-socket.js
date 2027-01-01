@@ -7,7 +7,7 @@ import {
 } from '../../../common/constants.js'
 import { terminalSessionOptions } from '../../../models/session.js'
 import { credentialsFromProvider, connectedToProvider } from '../../../common/credential-provider.jsx'
-import { credentialOptions } from '../../../common/credential-provider-utils.js'
+import { credentialOptions } from '../../../common/credential-provider-utils.ts'
 import { refs, sharedSshRequests, pendingTabMoves, getSftpRef } from '../../common/ref.js'
 import { createTerm, resizeTerm } from '../terminal-apis.js'
 import { ZmodemClient } from '../zmodem-client.js'

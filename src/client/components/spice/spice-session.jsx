@@ -12,7 +12,7 @@ import {
 } from '@ant-design/icons'
 import * as ls from '../../common/safe-local-storage'
 import { credentialsFromProvider } from '../../common/credential-provider.jsx'
-import { credentialOptions } from '../../common/credential-provider-utils.js'
+import { credentialOptions } from '../../common/credential-provider-utils.ts'
 import RemoteFloatControl from '../common/remote-float-control'
 import RemoteSessionShell from '../common/remote-session-shell'
 import { eventToRemotePos } from '../common/remote-pointer'

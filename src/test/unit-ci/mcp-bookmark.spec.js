@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 test('MCP bookmark reads redact nested credentials and return independent data', async () => {
-  const { sanitizeBookmark } = await import('../../client/common/mcp-bookmark.js')
+  const { sanitizeBookmark } = await import('../../client/common/mcp-bookmark.ts')
   const bookmark = {
     password: 'login',
     quickCommands: [{ command: 'ls', shortcut: 'ctrl+l' }],
@@ -19,7 +19,7 @@ test('MCP bookmark reads redact nested credentials and return independent data',
 })
 
 test('MCP bookmark reads omit every shared session field at the root and in nested data', async () => {
-  const { sanitizeBookmark } = await import('../../client/common/mcp-bookmark.js')
+  const { sanitizeBookmark } = await import('../../client/common/mcp-bookmark.ts')
   const { default: dangerousSessionFields } = await import('../../client/common/dangerous-session-fields.js')
   const fields = Object.fromEntries(dangerousSessionFields.map(key => [key, 'configured']))
   const safe = sanitizeBookmark({
@@ -33,7 +33,7 @@ test('MCP bookmark reads omit every shared session field at the root and in nest
 })
 
 test('MCP bookmark feature flags reflect current values even when old flags were saved', async () => {
-  const { sanitizeBookmark } = await import('../../client/common/mcp-bookmark.js')
+  const { sanitizeBookmark } = await import('../../client/common/mcp-bookmark.ts')
   const bookmark = {
     watchers: [],
     hasWatchers: true,
@@ -48,7 +48,7 @@ test('MCP bookmark feature flags reflect current values even when old flags were
 })
 
 test('MCP bookmark reads hide prompt answers, trigger send-values and session env', async () => {
-  const { sanitizeBookmark } = await import('../../client/common/mcp-bookmark.js')
+  const { sanitizeBookmark } = await import('../../client/common/mcp-bookmark.ts')
   const bookmark = {
     id: 'bm1',
     host: 'prod.example.com',

@@ -22,7 +22,7 @@ const path = require('node:path')
 let guard
 
 before(async () => {
-  guard = await import('../../../src/client/common/mcp-transfer-guard.js')
+  guard = await import('../../../src/client/common/mcp-transfer-guard.ts')
 })
 
 const HOME = '/Users/tester'

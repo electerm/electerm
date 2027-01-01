@@ -52,29 +52,44 @@ const sensitiveReadPatterns = [
 export const conflictPolicies = [
   'mergeOrOverwriteAll',
   'renameAll'
-]
+] as const
+
+type ConflictPolicy = typeof conflictPolicies[number]
+
+interface TransferRequest {
+  direction?: 'upload' | 'download'
+  fromPath?: string
+  toPath?: string
+  strict?: boolean
+  homeDir?: string
+}
+
+interface ApprovalReason {
+  code: 'sensitive-read' | 'sensitive-write' | 'strict-mode'
+  path: string
+}
 
 // Legacy / documented aliases. `overwrite`/`rename` are what the tool schemas
 // used to advertise; neither is a real `fileActions` value, so the old code
 // silently fell through to the conflict dialog whenever a client asked for
 // them. Map them onto the real ones instead of ignoring them.
-const conflictPolicyAliases = {
+const conflictPolicyAliases: Partial<Record<string, ConflictPolicy>> = {
   overwrite: 'mergeOrOverwriteAll',
   rename: 'renameAll'
 }
 
-export const normalizeConflictPolicy = (policy) => {
+export const normalizeConflictPolicy = (policy: unknown): ConflictPolicy | null => {
   if (!policy || typeof policy !== 'string') {
     return null
   }
   const mapped = conflictPolicyAliases[policy] || policy
-  return conflictPolicies.includes(mapped) ? mapped : null
+  return (conflictPolicies as readonly string[]).includes(mapped) ? mapped as ConflictPolicy : null
 }
 
 // Fold a caller-supplied local path into something a pattern can be matched
 // against safely. Lexical only — no fs access, so it also works for a path that
 // does not exist yet (which is exactly the write case we care about).
-export const normalizeLocalPath = (localPath, homeDir) => {
+export const normalizeLocalPath = (localPath: unknown, homeDir?: unknown) => {
   if (!localPath || typeof localPath !== 'string') {
     return ''
   }
@@ -93,7 +108,7 @@ export const normalizeLocalPath = (localPath, homeDir) => {
     }
   }
   const absolute = p.startsWith('/')
-  const out = []
+  const out: string[] = []
   for (const seg of p.split('/')) {
     if (!seg || seg === '.') {
       continue
@@ -109,7 +124,7 @@ export const normalizeLocalPath = (localPath, homeDir) => {
   return (absolute ? '/' : '') + out.join('/')
 }
 
-const firstMatch = (patterns, localPath, homeDir) => {
+const firstMatch = (patterns: RegExp[], localPath: unknown, homeDir?: unknown) => {
   const normalized = normalizeLocalPath(localPath, homeDir)
   if (!normalized) {
     return ''
@@ -122,13 +137,13 @@ const firstMatch = (patterns, localPath, homeDir) => {
 
 // Returns the normalised path when a download to it would create or change
 // something the host executes, '' otherwise.
-export const sensitiveWritePath = (localPath, homeDir) => {
+export const sensitiveWritePath = (localPath: unknown, homeDir?: unknown) => {
   return firstMatch(sensitiveWritePatterns, localPath, homeDir)
 }
 
 // Returns the normalised path when an upload from it would carry credentials
 // off the machine, '' otherwise.
-export const sensitiveReadPath = (localPath, homeDir) => {
+export const sensitiveReadPath = (localPath: unknown, homeDir?: unknown) => {
   return firstMatch(sensitiveReadPatterns, localPath, homeDir)
 }
 
@@ -149,8 +164,8 @@ export const decideTransferApproval = ({
   toPath,
   strict,
   homeDir
-} = {}) => {
-  const reasons = []
+}: TransferRequest = {}) => {
+  const reasons: ApprovalReason[] = []
   if (direction === 'download') {
     const hit = sensitiveWritePath(toPath, homeDir)
     if (hit) {

@@ -1,4 +1,4 @@
-import { sensitiveReadPath } from '../../common/mcp-transfer-guard.js'
+import { sensitiveReadPath } from '../../common/mcp-transfer-guard.ts'
 
 // Classify a single foreground command at a shell prompt. Shell names and
 // options have different meanings across interpreters (e.g. cd, date, ls).

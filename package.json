@@ -60,6 +60,7 @@
     "@electerm/electerm-resource": "2.2.1",
     "@fontsource/maple-mono": "^5.2.5",
     "@novnc/novnc": "1.7.0",
+    "@types/lodash-es": "4.17.12",
     "@types/node": "24.19.2",
     "@types/react": "19.3.3",
     "@typescript-eslint/parser": "8.79.0",

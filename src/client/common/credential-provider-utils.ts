@@ -10,16 +10,56 @@ export const PASSWORD_TYPES = ['ssh', 'telnet', 'rdp', 'vnc', 'spice', 'ftp']
 // prompt can be kept afterwards; the others get a session without any prompt
 export const CREATE_ENTRY_TYPES = ['ssh', 'rdp']
 
-const typeOf = tab => (tab && tab.type) || 'ssh'
+interface ProviderTab {
+  type?: string
+  usePasswordManager?: boolean
+  host?: string
+  port?: string | number
+  username?: string
+  user?: string
+  password?: string
+  title?: string
+}
+
+interface ProviderMethods {
+  get: string
+  save?: string
+}
+
+interface ProviderWidget {
+  id: string
+  state: string
+  info?: {
+    name?: string
+    credentialProvider?: ProviderMethods
+  }
+}
+
+type AvailableWidget = ProviderWidget & {
+  info: { credentialProvider: ProviderMethods }
+}
+
+interface Credentials {
+  username?: string
+  password?: string
+}
+
+interface PromptOptions {
+  mode?: string
+  name?: string
+  prompts?: readonly { prompt?: string, echo?: boolean }[]
+}
+
+type ConnectionCredentials = Credentials & { user?: string }
+
+const typeOf = (tab?: ProviderTab | null) => (tab && tab.type) || 'ssh'
 
 /**
  * Only a bookmark that opts in (`usePasswordManager` in the bookmark form) is
  * ever handed to a password manager, and only while it has no password of its
  * own.
- * @param {object} tab
- * @return {boolean}
  */
-export function wantsProvider (tab) {
+export function wantsProvider<T extends object> (tab?: T & ProviderTab | null) {
   return !!tab &&
     !!tab.usePasswordManager &&
     !!tab.host &&
@@ -30,23 +70,19 @@ export function wantsProvider (tab) {
 /**
  * Whether a login typed for this bookmark could be stored once the session
  * proved it.
- * @param {object} tab
- * @return {boolean}
  */
-export function canCreateEntry (tab) {
+export function canCreateEntry<T extends object> (tab?: T & ProviderTab | null) {
   return CREATE_ENTRY_TYPES.includes(typeOf(tab))
 }
 
 /**
  * The first usable widget that serves passwords, by id: the pick must not
  * depend on the order in which the widget folders were read.
- * @param {object[]} widgets listWidgets result
- * @return {{id, name, get, save}|null}
  */
-export function providerOf (widgets) {
-  const w = (widgets || [])
-    .filter(w => w && w.state === 'ok' && w.info?.credentialProvider?.get)
-    .sort((a, b) => String(a.id).localeCompare(String(b.id)))[0]
+export function providerOf (widgets?: readonly (ProviderWidget | null | undefined)[] | null) {
+  const available = (widgets || [])
+    .filter(w => w && w.state === 'ok' && w.info?.credentialProvider?.get) as AvailableWidget[]
+  const w = available.sort((a, b) => String(a.id).localeCompare(String(b.id)))[0]
   if (!w) {
     return null
   }
@@ -55,7 +91,7 @@ export function providerOf (widgets) {
 }
 
 // what a provider gets to find the entry, never a password
-export function credentialTarget (tab) {
+export function credentialTarget<T extends object> (tab: T & ProviderTab) {
   return {
     type: typeOf(tab),
     host: tab.host,
@@ -69,15 +105,12 @@ export function credentialTarget (tab) {
 /**
  * Connection options from a provider answer; ftp bookmarks keep the user name
  * in `user`.
- * @param {object} creds
- * @param {string} type bookmark type
- * @return {object}
  */
-export function credentialOptions (creds, type) {
+export function credentialOptions (creds?: Credentials | null, type?: string): ConnectionCredentials {
   if (!creds || !creds.password) {
     return {}
   }
-  const opts = { password: creds.password }
+  const opts: ConnectionCredentials = { password: creds.password }
   if (creds.username) {
     opts.username = creds.username
     if (type === 'ftp') {
@@ -89,11 +122,8 @@ export function credentialOptions (creds, type) {
 
 /**
  * A user name or password typed at a one-question prompt.
- * @param {object} options the prompt (session-interactive options)
- * @param {string[]} results the answers
- * @return {{username}|{password}|null}
  */
-export function promptAnswer (options, results) {
+export function promptAnswer (options?: PromptOptions | null, results?: readonly string[] | null) {
   if (!options || options.mode === 'confirm' || !results?.length) {
     return null
   }

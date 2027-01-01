@@ -30,7 +30,7 @@ before(async () => {
   process.env.DATA_PATH = tmp
   registry = require('../../app/widgets/load-widget')
   userWidget = require('../../app/widgets/user-widget')
-  utils = await import('../../client/common/credential-provider-utils.js')
+  utils = await import('../../client/common/credential-provider-utils.ts')
 })
 
 after(() => {
@@ -126,4 +126,11 @@ describe('credential provider widgets', () => {
     assert.equal(utils.promptAnswer({ mode: 'confirm', prompts: [{ prompt: 'Password' }] }, ['x']), null)
     assert.equal(utils.promptAnswer(ask('', 'Password:', false), ['']), null)
   })
+})
+
+test('an unavailable provider is skipped without sorting or modifying the caller list', () => {
+  const ready = { id: 'available', state: 'ok', info: { credentialProvider: { get: 'lookup' } } }
+  const widgets = Object.freeze([null, { id: 'absent', state: 'ok' }, ready])
+  assert.deepEqual(utils.providerOf(widgets), { id: 'available', name: 'available', get: 'lookup', save: '' })
+  assert.equal(widgets[2], ready)
 })

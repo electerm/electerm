@@ -12,7 +12,7 @@ const bookmarkFeatureFields = [
   'watchers', 'triggers', 'interactiveValues', 'setEnv'
 ]
 
-function filled (value) {
+function filled (value: unknown) {
   if (Array.isArray(value)) {
     return value.length > 0
   }
@@ -22,8 +22,10 @@ function filled (value) {
   return value !== undefined && value !== null
 }
 
-export function sanitizeBookmark (b) {
-  const safe = JSON.parse(JSON.stringify(b, function (key, value) {
+// A JSON round trip strips fields at any depth, so the result cannot claim
+// to retain the input shape. Callers must narrow the fields they read.
+export function sanitizeBookmark (b: object) {
+  const safe: Record<string, unknown> = JSON.parse(JSON.stringify(b, function (this: { type?: unknown }, key, value: unknown) {
     if (bookmarkSensitiveFields.has(key)) return undefined
     if (key === 'response' && this.type === 'expect') return undefined
     return value
@@ -31,7 +33,7 @@ export function sanitizeBookmark (b) {
   // A previous read may have been saved back with now-stale flags.
   for (const key of bookmarkFeatureFields) {
     const flag = `has${key.charAt(0).toUpperCase() + key.slice(1)}`
-    if (filled(b[key])) {
+    if (filled((b as Record<string, unknown>)[key])) {
       safe[flag] = true
     } else {
       delete safe[flag]

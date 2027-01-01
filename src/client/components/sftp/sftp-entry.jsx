@@ -28,7 +28,7 @@ import {
 } from '../../common/constants'
 import { hasFileInClipboardText } from '../../common/clipboard'
 import { credentialsFromProvider } from '../../common/credential-provider.jsx'
-import { credentialOptions } from '../../common/credential-provider-utils.js'
+import { credentialOptions } from '../../common/credential-provider-utils.ts'
 import Client from '../../common/sftp'
 import ListTable, { minSftpHeight } from './list-table-ui'
 import deepCopy from 'json-deep-copy'

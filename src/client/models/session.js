@@ -1,7 +1,7 @@
 import { pick } from 'lodash-es'
 import { typeMap } from '../common/constants/transfer.js'
 import getProxy from '../common/get-proxy.ts'
-import clone from '../common/to-simple-obj.js'
+import clone from '../common/to-simple-obj.ts'
 
 // Graphics sessions retain the protocol type and allow a per-tab timeout.
 export function graphicsSessionOptions (tab, config, tabId) {
