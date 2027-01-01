@@ -2,6 +2,19 @@
 import { isString, isFunction } from 'lodash-es'
 import { notification } from '../components/common/notification'
 
+interface FetchOptions extends globalThis.RequestInit {
+  timeout?: number
+  handleResponse?(response: Response): unknown
+  handleErr?(error: unknown): unknown
+}
+
+interface ErrorResponse {
+  message?: string
+  statusText?: string
+  text?(): Promise<string>
+  json?(): Promise<unknown>
+}
+
 function jsonHeader () {
   return {
     Accept: 'application/json',
@@ -10,15 +23,15 @@ function jsonHeader () {
   }
 }
 
-function parseResponse (response) {
+function parseResponse (response: Response): Promise<unknown> {
   const contentType = response.headers.get('content-type') || ''
   const isJsonResult = contentType.toLowerCase().includes('application/json')
   return isJsonResult ? response.json() : response.text()
 }
 
-export async function handleErr (res) {
+export async function handleErr (res: ErrorResponse) {
   console.debug(res)
-  let text = res.message || res.statusText
+  let text: unknown = res.message || res.statusText
   if (!isString(text)) {
     try {
       text = isFunction(res.text)
@@ -33,7 +46,7 @@ export async function handleErr (res) {
     message: 'error',
     description: (
       <div className='common-err'>
-        {text}
+        {isString(text) ? text : ''}
       </div>
     ),
     duration: 55
@@ -41,15 +54,15 @@ export async function handleErr (res) {
 }
 
 export default class Fetch {
-  static get (url, data, options) {
+  static get (url: globalThis.RequestInfo | URL, data?: unknown, options?: FetchOptions) {
     return Fetch.connect(url, 'get', null, options)
   }
 
-  static post (url, data, options) {
+  static post (url: globalThis.RequestInfo | URL, data?: unknown, options?: FetchOptions) {
     return Fetch.connect(url, 'post', data, options)
   }
 
-  static connect (url, method, data, options = {}) {
+  static connect (url: globalThis.RequestInfo | URL, method: string, data?: unknown, options: FetchOptions = {}) {
     const body = {
       method,
       body: data

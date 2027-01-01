@@ -1,5 +1,5 @@
 import message from '../../common/message'
-import ExternalLink from '../../common/external-link.jsx'
+import ExternalLink from '../../common/external-link.tsx'
 import { isWin, rendererTypes } from '../../../common/constants.ts'
 import {
   getWebglCircuitSnapshot,

@@ -9,7 +9,7 @@ async function loadWidgetStore () {
     ['../components/common/message', 'export default {}'],
     ['../common/constants', 'export const settingMap = {}, settingPanelMobileBreakpoint = 0'],
     ['../common/init-setting-item', 'export default () => {}'],
-    ['../common/credential-provider.jsx', 'export const noteWidgets = () => {}']
+    ['../common/credential-provider.tsx', 'export const noteWidgets = () => {}']
   ])
   const hook = registerHooks({
     resolve (specifier, context, nextResolve) {

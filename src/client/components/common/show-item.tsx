@@ -3,17 +3,19 @@
  * // todo rerender check
  */
 
-import { memo } from 'react'
+import { memo, type ComponentPropsWithoutRef, type MouseEvent } from 'react'
 import { FolderOpenOutlined } from '@ant-design/icons'
 // import { isMac } from '../../common/constants'
 // import fs from '../../common/fs'
 
-function onClick (e, href) {
+type LinkProps = ComponentPropsWithoutRef<'a'> & { to: string }
+
+function onClick (e: MouseEvent<globalThis.HTMLAnchorElement>, href: string) {
   e.preventDefault()
   window.pre.showItemInFolder(href)
 }
 
-export default memo(props => {
+export default memo((props: LinkProps) => {
   const { to, children = '', ...rest } = props
   return (
     <a

@@ -4,7 +4,7 @@
 
 import { notification } from '../components/common/notification'
 
-export default (e) => {
+export default (e: { message?: string, stack?: string }) => {
   const { message = 'error', stack } = e
   console.error(e)
   const description = (

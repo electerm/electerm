@@ -1,3 +1,4 @@
+import type { ThemeStore } from '../common/online-themes'
 import type { BookmarkSessionActions } from '../common/bookmark-password'
 import type { CommonSocket, FileSession, FileSocket, SocketConfig } from './socket'
 import type { IpcBridge, PackageInfo, PlatformConstants, StartupTheme, SyncHelpers } from './ipc'
@@ -84,6 +85,11 @@ export interface ClientEnvironment extends IconPaths {
   siteName: string
   isDev: boolean
   isWebApp?: boolean
+  AITermOfUse?: string
+  SyncTermOfUse?: string
+  hideLocalTerminal?: boolean
+  saveTextNative?(filename: string, text: string): unknown
+  saveBlobNative?(filename: string, blob: Blob): unknown
   isMobileApp?: boolean
   isWin?: boolean
   isMac?: boolean
@@ -113,9 +119,13 @@ export interface ClientEnvironment extends IconPaths {
 
 // Reuse the store's record types. Loading the whole method registry
 // would make inference depend on window.store itself.
-export interface ClientStore extends BookmarkSessionActions {
+export interface ClientStore extends BookmarkSessionActions, ThemeStore {
   tabs: StoreTab[]
   activeTabId: string
+  credentialProviderName: string
+  listWidgets(): Promise<import('../common/credential-provider-utils').ProviderWidget[]>
+  getTerminalThemes(): readonly import('../common/terminal-theme').TerminalTheme[]
+  newAIConfig(): Omit<typeof import('../components/ai/ai-config-props.js').aiConfigDefaults, 'languageAI'> & { languageAI: string | undefined }
   widgetTheme: ReturnType<typeof import('../common/resolve-theme').resolveTheme> | null
   delTab(id: string): void
   bookmarks: (StoreRecord & { id: BookmarkId })[]
@@ -132,6 +142,8 @@ export interface ClientStore extends BookmarkSessionActions {
   installSrc: string
   getProxySetting(): string
   readonly config: SocketConfig & {
+    hideIP?: boolean
+    onlyShowTitleInTab?: boolean
     enableGlobalProxy?: boolean
     proxy?: unknown
     language?: string

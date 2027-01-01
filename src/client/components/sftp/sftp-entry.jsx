@@ -27,7 +27,7 @@ import {
   terminalFtpType
 } from '../../common/constants'
 import { hasFileInClipboardText } from '../../common/clipboard'
-import { credentialsFromProvider } from '../../common/credential-provider.jsx'
+import { credentialsFromProvider } from '../../common/credential-provider.tsx'
 import { credentialOptions } from '../../common/credential-provider-utils.ts'
 import Client from '../../common/sftp'
 import ListTable, { minSftpHeight } from './list-table-ui'

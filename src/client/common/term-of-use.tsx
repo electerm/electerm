@@ -25,9 +25,11 @@ const termOfUseTypes = {
     etKey: 'SyncTermOfUse',
     lsKey: syncTermOfUseConfirmedLsKey
   }
-}
+} as const
 
-export function pendingTermOfUse (type) {
+type Term = keyof typeof termOfUseTypes
+
+export function pendingTermOfUse (type: Term) {
   const { etKey, lsKey } = termOfUseTypes[type]
   const content = window.et?.[etKey]
   const text = typeof content === 'string' ? content.trim() : ''
@@ -40,7 +42,7 @@ export function pendingTermOfUse (type) {
  * runs synchronously; otherwise a confirmation modal is shown and
  * `onConfirmed` only runs when the user confirms it.
  */
-export function requireTermOfUse (type, onConfirmed) {
+export function requireTermOfUse<T> (type: Term, onConfirmed: () => T) {
   const { lsKey } = termOfUseTypes[type]
   const text = pendingTermOfUse(type)
   if (!text) {

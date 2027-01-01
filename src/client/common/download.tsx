@@ -15,7 +15,7 @@ const e = window.translate
  * user cancelled the picker or the write failed -- callers that hold a panel
  * open across the save (the bookmark export) need to tell those apart.
  */
-export default async function download (filename, text) {
+export default async function download (filename: string, text: string) {
   // Mobile WebViews save outside the app sandbox. Android's MediaStore
   // appends .txt if a JSON backup is sent through the plain-text bridge.
   const { et } = window
@@ -43,7 +43,7 @@ export default async function download (filename, text) {
   return saveToFolder(filename, text)
 }
 
-async function saveToFolder (filename, text) {
+async function saveToFolder (filename: string, text: string) {
   const opts = window.et.isWebApp
     ? { filename, content: text }
     : undefined
@@ -53,6 +53,7 @@ async function saveToFolder (filename, text) {
   }
   const path = window.require('path')
   const filePath = path.join(savePath, filename)
+  if (!window.fs.writeFile) return false
   const r = await window.fs.writeFile(filePath, text).catch(window.store.onError)
   if (!r) {
     return false
