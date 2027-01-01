@@ -11,6 +11,8 @@ async function setup (pre = {}) {
   const window = { store, pre, et: {} }
   const { default: actions, addTabFromCommandLine } = await load.loadStoreModule('load-data', window, {
     '../common/constants': { infoTabs: { cmd: 'cmd' }, statusMap: { processing: 'processing' } },
+    '../components/terminal/xterm-loader.js': { preloadDefaultTerminal () {} },
+    '../common/fetch-from-server': { initWsCommon: async () => {} },
     '../common/id-with-stamp': () => 'new',
     '../common/parse-int10': require('../../client/common/parse-int10.ts').default,
     '../common/parse-json-safe': require('../../client/common/parse-json-safe.ts').default,
@@ -98,4 +100,25 @@ test('an unavailable file bridge reports an error and does not open a Spice sess
   })
   assert.equal(await openVvFile({ ipcOpenTab: assert.fail }, '/console.vv'), null)
   assert.match(errors[0], /File access unavailable/)
+})
+
+test('desktop startup only receives an executable directory on Windows', async () => {
+  const globs = { config: {} }
+  const { store } = await setup({ runGlobalAsync: async () => globs })
+  store.zoom = () => {}
+  await store.initApp()
+  assert.equal(store.exePath, '')
+  globs.exePath = 'C:\\Electerm'
+  await store.initApp()
+  assert.equal(store.exePath, globs.exePath)
+})
+
+test('a bare --title flag never becomes a boolean title', async () => {
+  const { tabs, launch } = await setup()
+  for (const target of ['user@host.test', 'user@alias']) {
+    await launch({ argv: [target], options: { title: true } })
+    assert.notEqual(tabs.at(-1).title, true)
+    await launch({ argv: [target], options: { title: 'Work' } })
+    assert.equal(tabs.at(-1).title, 'Work')
+  }
 })

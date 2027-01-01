@@ -11,7 +11,7 @@ export interface StartupGlobals {
   passwordRecoveryFile?: string | null
   installSrc: string
   appPath: string
-  exePath: string
+  exePath?: string
   isPortable: boolean
   widgetLogPath?: string
   menuAccelerators?: string[]
@@ -51,7 +51,7 @@ export interface CommandLine {
     passphrase?: string
     privateKeyPath?: string
     setEnv?: string
-    title?: string
+    title?: string | true
     user?: string
     port?: string
     sftpOnly?: boolean

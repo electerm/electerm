@@ -12,10 +12,15 @@ const credentials = [...credentialInputs, 'identityFiles', 'identitiesOnly', 'di
 type Previous = Endpoint | null | undefined
 type KeyFields = Pick<Endpoint, typeof keyInputs[number]>
 type ImportedFields = Record<string, unknown>
+
+// A dictionary can match Endpoint's optional properties without checking
+// any of them. Project every known field before preserving a typed hop.
+type HopFields<T> = T extends Endpoint ? {
+  [K in keyof Endpoint as string extends K ? never : K]: K extends keyof T ? T[K] : never
+} : UncheckedEndpoint
+
 type UpgradedHops<T> = T extends readonly unknown[]
-  ? T extends readonly Endpoint[]
-    ? unknown extends T[number]['host'] ? readonly UncheckedEndpoint[] : readonly Endpoint[]
-    : readonly UncheckedEndpoint[]
+  ? HopFields<T[number]> extends Endpoint ? readonly Endpoint[] : readonly UncheckedEndpoint[]
   : T
 
 interface IdentityOptions {

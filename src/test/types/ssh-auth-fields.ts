@@ -75,3 +75,10 @@ resolveSshAuth(upgradeSshBookmark(checked), [])
 declare const looseHops: Record<string, unknown>[]
 // @ts-expect-error The upgrade does not validate a hop imported from untyped JSON.
 resolveSshAuth(upgradeSshBookmark({ connectionHoppings: looseHops }), [])
+
+const hostOnly: Record<string, unknown> & { host: string } = { host: 'jump', password: 3 }
+const partial = upgradeSshBookmark({ connectionHoppings: [hostOnly] })
+// @ts-expect-error A known host does not verify any of the other fields of a JSON hop.
+partial.connectionHoppings?.[0].password?.trim()
+// @ts-expect-error An unchecked nested credential cannot be used as a checked SSH endpoint.
+resolveSshAuth(partial, [])

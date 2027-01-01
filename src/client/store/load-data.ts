@@ -104,6 +104,8 @@ export async function addTabFromCommandLine (store: LaunchStore, opts?: CommandL
   if (opts.vvFile) {
     return openVvFile(store, opts.vvFile)
   }
+  // Commander returns true when --title has no value.
+  const title = typeof options.title === 'string' ? options.title : undefined
   const parsedOpts = options.opts && safeParse(options.opts)
   const overrides = hasOptions(parsedOpts) ? parsedOpts : {}
   function mergeCliOptions (base: ParsedQuickConnect): Endpoint | ParsedQuickConnect {
@@ -149,8 +151,8 @@ export async function addTabFromCommandLine (store: LaunchStore, opts?: CommandL
   if (options.setEnv) {
     update.setEnv = options.setEnv
   }
-  if (options.title) {
-    update.title = options.title
+  if (title) {
+    update.title = title
   }
   if (options.user) {
     update.username = options.user
@@ -192,7 +194,7 @@ export async function addTabFromCommandLine (store: LaunchStore, opts?: CommandL
       if (options.passphrase) parsedFallback.passphrase = options.passphrase
       if (options.user) parsedFallback.username = options.user
       if (options.port && parseInt10(options.port)) parsedFallback.port = parseInt10(options.port)
-      if (options.title) parsedFallback.title = options.title
+      if (title) parsedFallback.title = title
       if (options.setEnv) parsedFallback.setEnv = options.setEnv
       if (options.sftpOnly) parsedFallback.enableSsh = false
       if (options.initFolder) parsedFallback.startDirectoryLocal = options.initFolder
@@ -283,7 +285,7 @@ export default {
     if (globs.langMap) window.langMap = globs.langMap
     store.installSrc = globs.installSrc
     store.appPath = globs.appPath
-    store.exePath = globs.exePath
+    store.exePath = globs.exePath ?? ''
     store.isPortable = globs.isPortable
     store.widgetLogPath = globs.widgetLogPath || ''
     window.et.restoreWindow = globs.restoreWindow
