@@ -13,7 +13,10 @@ store.mcpOpenTab({ type: 'local' })
 store.mcpGetActiveTab().tab?.id.trim()
 store.mcpSwitchTab({ tabId: store.mcpListTabs()[0].id })
 store.mcpReloadTab({})
+store.mcpListBookmarkGroups() satisfies typeof store.bookmarkGroups
 
+// @ts-expect-error The cloned group list retains the store's array type.
+store.mcpListBookmarkGroups().get('group')
 // @ts-expect-error Sanitized bookmarks do not retain typed credential values.
 store.mcpGetBookmark({ id: 7 }).password.trim()
 // @ts-expect-error Edits cannot replace a stored identity.

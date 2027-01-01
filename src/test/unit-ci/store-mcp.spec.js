@@ -17,6 +17,15 @@ async function setup (t) {
   return { store, active, subscribe, replies }
 }
 
+test('direct MCP calls default missing options to the active tab', async t => {
+  const { store, replies } = await setup(t)
+  store.mcpReloadTab = args => args.tabId || 'active'
+  store.mcpGetTerminalOutput = args => args.tabId || 'active'
+  await store.handleMcpToolCall('reload', 'reload_tab')
+  await store.handleMcpToolCall('output', 'get_terminal_output', null)
+  assert.deepEqual(replies.map(reply => reply.result), ['active', 'active'])
+})
+
 test('renderer subscribes once and sends one correlated reply per tool call', async t => {
   const { store, subscribe, replies } = await setup(t)
   store.initMcpHandler()

@@ -17,7 +17,7 @@ import {
 } from '../common/bookmark-export-filter.ts'
 import type { Identified } from '../common/bookmark-types'
 import type { bookmarkSchemas } from '../common/bookmark-schemas'
-import type { Bookmark, BookmarkId, StoreTab } from './init-state'
+import type { Bookmark, BookmarkId, StoreState, StoreTab } from './init-state'
 import type { TabInput } from './tab'
 
 type TabTarget = { tabId: StoreTab['id'] }
@@ -210,7 +210,7 @@ export default {
 
   // ==================== Bookmark Group APIs ====================
 
-  mcpListBookmarkGroups () {
+  mcpListBookmarkGroups (): StoreState['bookmarkGroups'] {
     return deepCopy(window.store.bookmarkGroups)
   },
 

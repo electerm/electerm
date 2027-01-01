@@ -61,6 +61,16 @@ type McpCall =
   | [toolName: 'zmodem_upload', args: McpZmodemUploadArgs, transferPolicy: McpZmodemPolicy]
   | [toolName: 'zmodem_download', args: McpZmodemDownloadArgs, transferPolicy: McpZmodemPolicy]
 
+// Calls with no required options can target the active tab implicitly.
+type WithoutOptions<Call> = Call extends [infer Name, infer Args]
+  ? Record<string, never> extends Args ? [toolName: Name, args?: undefined] : never
+  : never
+type ToolInput = McpCall | WithoutOptions<McpCall>
+
+function defaultOptions (call: ToolInput): asserts call is McpCall {
+  call[1] ||= {}
+}
+
 export default {
   // Initialize MCP handler - called when MCP widget is started
   initMcpHandler () {
@@ -76,7 +86,7 @@ export default {
         // The widget sends an untyped IPC envelope. Unknown names still go
         // through the default branch and each operation checks its own input.
         const { requestId, data } = request
-        const call = [data?.toolName, data?.args || {}, data?.transferPolicy] as McpCall
+        const call = [data?.toolName, data?.args, data?.transferPolicy] as ToolInput
         window.store.handleMcpToolCall(requestId, ...call)
       } catch (err) {
         // Never let a malformed IPC payload break the UI thread
@@ -86,9 +96,10 @@ export default {
   },
 
   // Handle individual tool calls
-  async handleMcpToolCall (requestId: string, ...call: McpCall): Promise<void> {
+  async handleMcpToolCall (requestId: string, ...call: ToolInput): Promise<void> {
     const { store, api } = window
     if (!api?.sendMcpResponse) return
+    defaultOptions(call)
     const [toolName, args, transferPolicy] = call
 
     try {
