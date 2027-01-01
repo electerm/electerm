@@ -1,13 +1,10 @@
-import type { ThemeStore } from '../common/online-themes'
 import type { SplitLayout } from '../common/constants/layout'
 import type { SyncType } from '../common/constants/sync'
 import type { WebdavSettings } from '../common/webdav-origin'
 import type { DataId } from '../common/bookmark-types'
-import type { Endpoint } from '../models/profile'
 import type { CommonSocket, FileSession, FileSocket, SocketConfig } from './socket'
 import type { IpcBridge, PackageInfo, PlatformConstants, StartupTheme, SyncHelpers } from './ipc'
-import type { StoreRecord, StoreState, StoreTab } from '../store/init-state'
-import type { DbName, SettingName } from '../common/db-names'
+import type { StoreTab } from '../store/init-state'
 
 interface DialogOptions {
   title?: string
@@ -160,28 +157,17 @@ export interface StoreConfig extends SocketConfig, Partial<Defaults>, Partial<Re
   syncSetting?: SyncSettings
 }
 
-type ItemCollection = DbName | Exclude<SettingName, 'setting'>
-type ItemRow<K extends ItemCollection> = Extract<StoreState[K][number], object>
-type EffectiveTheme = ReturnType<typeof import('../common/resolve-theme').resolveTheme>
-
 // Keep the contracts used by typed callers while the corresponding method
 // groups are still implemented in JavaScript.
-export interface PendingStoreMethods extends Omit<ThemeStore, 'terminalThemes'> {
-  applyProfile(hop: Endpoint): Endpoint
-  addItem<K extends ItemCollection>(item: ItemRow<K>, collection: K): void
-  editItem<K extends ItemCollection>(id: DataId, changes: Partial<ItemRow<K>>, collection: K): void
+export interface PendingStoreMethods {
+  onSelectBookmark(id: DataId, batch?: number, sshSftpSplitView?: boolean): string | undefined
   updateTab(id: DataId, changes: Partial<StoreTab>): void
   listWidgets(): Promise<import('../common/credential-provider-utils').ProviderWidget[]>
-  getTerminalThemes(): readonly import('../common/terminal-theme').TerminalTheme[]
   newAIConfig(): NewAIConfig
   delTab(id: string): void
-  getThemeConfig(): EffectiveTheme['themeConfig']
-  getUiThemeConfig(): EffectiveTheme['uiThemeConfig']
-  getBookmarkGroupsTotal(): StoreState['bookmarkGroups']
   openSettingModal(): void
   setConfig(updates: Partial<StoreConfig>, version?: number): void
   setLayout(layout: SplitLayout, redistribute?: boolean): void
-  getSidebarList(tab: SettingName): StoreRecord[]
 }
 
 export type ClientStore = import('../store/store').ClientStore

@@ -100,7 +100,16 @@ type InstallReply = { id: string, source: string, registryId: string } & (
   | { needOverwrite?: never, success: true }
 )
 
+export type ItermThemeSource = string | { text: string, name?: string, tags?: string[] }
+export interface SerialPortInfo {
+  path: string
+  manufacturer?: string
+  serialNumber?: string
+}
+
 interface AsyncCommands {
+  listSerialPorts(): SerialPortInfo[]
+  listItermThemes(id?: string): ItermThemeSource[]
   callWidgetFunc(id: string, method: string, ...args: unknown[]): unknown
   importWidgetFromRegistry(record: RegistryRecord, overwrite: boolean): InstallReply
   loadInitData(names: readonly DbName[]): StartupTables | undefined

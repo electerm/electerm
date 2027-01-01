@@ -20,13 +20,14 @@ async function setup (t, request) {
       return resolveClientImport(name, context, next)
     }
   })
-  global.window = { translate: key => key, pre: { runGlobalAsync: request } }
+  global.window = { translate: key => key, pre: { runGlobalAsync: request }, et: {} }
   t.after(() => {
     hook.deregister()
     delete global.window
   })
   const { manage, exclude } = await import('manate')
-  const { default: createTerminalThemeMethods } = await import('../../client/store/terminal-theme.js')
+  const { default: createTerminalThemeMethods } = await import('../../client/store/terminal-theme.ts')
+  const { default: uiTheme } = await import('../../client/store/ui-theme.ts')
   const { default: createSettingMethods } = await import('../../client/store/setting.js')
   class Store {
     itermThemes = exclude([])
@@ -34,7 +35,7 @@ async function setup (t, request) {
     getItems () { return [] }
     updateConfig (conf) { this.setConfig(conf) }
   }
-  window.store = manage(Object.assign(new Store(), createTerminalThemeMethods(), createSettingMethods()))
+  window.store = manage(Object.assign(new Store(), createTerminalThemeMethods(), uiTheme, createSettingMethods()))
   return window.store
 }
 
@@ -77,6 +78,30 @@ test('a legacy host returning the whole list cannot overwrite a newer selection'
   await first
   assert.equal(store.itermThemes.length, 1)
   assert.equal(store.getActiveTheme().name, 'Two')
+  assert.deepEqual(store.getActiveTheme().tags, [])
+})
+
+test('host metadata can name an iTerm palette without a themeName line', async t => {
+  const store = await setup(t, async () => [{ text: 'main=#345', name: 'One', tags: ['dark'] }])
+  store._config.theme = 'iterm#One'
+  await store.loadActiveItermTheme()
+  assert.equal(store.getActiveTheme().name, 'One')
+  assert.deepEqual(store.getActiveTheme().tags, ['dark'])
+  assert.equal(store.getThemeConfig().background, '#345')
+})
+
+test('preview, widget and startup colors leave the saved selection intact', async t => {
+  const store = await setup(t, () => assert.fail('preview requires no catalog'))
+  store.themePreview = { id: 'online#1', name: 'Test', themeConfig: {}, uiThemeConfig: { main: '#123' } }
+  assert.equal(store.getThemeConfig().background, '#123')
+  store.widgetTheme = { themeConfig: { background: '#234' }, uiThemeConfig: { main: '#345' } }
+  window.et.startupTheme = { main: '#456', text: '#fff', 'main-dark': '#333' }
+  assert.equal(store.getBaseTheme().uiThemeConfig.main, '#123')
+  assert.equal(store.getThemeConfig().background, '#234')
+  assert.equal(store.getUiThemeConfig().main, '#456')
+  store.configLoaded = true
+  assert.equal(store.getUiThemeConfig().main, '#345')
+  assert.equal(store.getActiveTheme().id, 'default')
 })
 
 test('a late single-theme reply cannot overwrite the catalog', async t => {

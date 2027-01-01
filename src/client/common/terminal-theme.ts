@@ -18,6 +18,13 @@ export interface TerminalTheme extends ParsedTheme, Identified {
   onlineId?: string
 }
 
+export interface ItermTheme extends TerminalTheme {
+  id: `iterm#${string}`
+  tags: string[]
+  readonly: true
+  type: 'iterm'
+}
+
 const e = window.translate
 const terminalPrefix = 'terminal:'
 export const maxThemeTextLength = 1000

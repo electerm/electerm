@@ -28,12 +28,12 @@ type InitialItem<T, Tab> = Tab extends keyof typeof drafts
   ? ReturnType<typeof drafts[Tab]>
   : Tab extends undefined ? T | Record<string, undefined> : undefined
 
-export default function initSettingItem<T extends object, Tab extends SettingName | undefined> (
-  arr: readonly T[], tab: Tab
-): InitialItem<T, Tab> {
+export default function initSettingItem<Rows extends readonly (object | string)[], Tab extends SettingName | undefined> (
+  arr: Rows, tab: Tab
+): InitialItem<Rows[number], Tab> {
   // The legacy history tab is absent from settingMap, so its key is undefined.
-  if (tab === undefined) return (arr[0] || {}) as InitialItem<T, Tab>
+  if (tab === undefined) return (arr[0] || {}) as InitialItem<Rows[number], Tab>
   const factories: Partial<Record<SettingName, () => object>> = drafts
   const item = Object.hasOwn(factories, tab) ? factories[tab]?.() : undefined
-  return item as InitialItem<T, Tab>
+  return item as InitialItem<Rows[number], Tab>
 }
