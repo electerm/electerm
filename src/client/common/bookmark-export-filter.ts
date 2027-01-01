@@ -79,6 +79,12 @@ function filled (value: unknown) {
   return value !== undefined && value !== null
 }
 
+function positivePort (value: unknown) {
+  if (typeof value !== 'number' && typeof value !== 'string') return null
+  const port = Number(value)
+  return Number.isFinite(port) && port > 0 ? port : null
+}
+
 function flagOrNull (value: unknown) {
   if (value === true || value === 'true') {
     return true
@@ -125,11 +131,10 @@ export function getBookmarkType<T extends object> (bookmark?: T & ExportBookmark
  * Returns null when the type has no port.
  */
 export function getBookmarkPort<T extends object> (bookmark?: T & ExportBookmark | null) {
-  const port = Number(bookmark && bookmark.port)
-  if (Number.isFinite(port) && port > 0) {
-    return port
-  }
-  return defaultPorts[getBookmarkType(bookmark)] || null
+  const port = positivePort(bookmark?.port)
+  if (port !== null) return port
+  const type = getBookmarkType(bookmark)
+  return Object.hasOwn(defaultPorts, type) ? defaultPorts[type] : null
 }
 
 /**
@@ -153,7 +158,6 @@ export function normalizeBookmarkExportFilter (filter?: unknown) {
   }
   addType(raw.type)
 
-  const port = Number(raw.port)
   const ids = Array.isArray(raw.ids)
     ? raw.ids.map(text).filter(Boolean)
     : []
@@ -166,7 +170,7 @@ export function normalizeBookmarkExportFilter (filter?: unknown) {
     username: text(raw.username),
     group: text(raw.group),
     authType: text(raw.authType).toLowerCase(),
-    port: Number.isFinite(port) && port > 0 ? port : null,
+    port: positivePort(raw.port),
     hasPrivateKey: flagOrNull(raw.hasPrivateKey),
     hasPassword: flagOrNull(raw.hasPassword),
     hasCertificate: flagOrNull(raw.hasCertificate),
@@ -207,7 +211,7 @@ function matches (bookmark: ExportBookmark, filter: Filter, groups: BookmarkGrou
       bookmark.url,
       bookmark.path,
       bookmark.description
-    ].filter(Boolean).join(' ')
+    ].filter(field => typeof field === 'string' && field).join(' ')
     if (!includesText(haystack, filter.keyword)) {
       return false
     }
