@@ -34,7 +34,7 @@ getLatestReleaseInfo().then(info => getDownloadUrl(info?.browserDownloadUrl, 'gi
 fetch({ action: 'ssh-algorithms', id: 'caller-id' })
 
 const update = await fetch({
-  action: 'sync', type: 'cloud', func: 'update', args: [undefined, { description: 'sync', files: {} }]
+  action: 'sync', type: 'cloud', token: 'fixture', func: 'update', args: [undefined, { description: 'sync', files: {} }]
 })
 // @ts-expect-error A cloud upload can return plain 'ok'.
 update.storageWarning?.kb.toFixed()
@@ -59,3 +59,7 @@ fetch({ action: 'manage-ssh-tunnel', pid: 'p', sshPageOwner: 'page', request: { 
 fetch({ action: 'sync', type: 'webdav', func: 'download', args: [] })
 // @ts-expect-error A GitHub read requires a Gist ID.
 fetch({ action: 'sync', type: 'github', func: 'getOne', args: [undefined] })
+// @ts-expect-error The cloud and custom adapters parse a provider token.
+fetch({ action: 'sync', type: 'cloud', func: 'getOne', args: [undefined] })
+// @ts-expect-error The custom provider also needs the token when testing.
+fetch({ action: 'sync', type: 'custom', func: 'test', args: [] })

@@ -44,7 +44,7 @@ type WebdavOperation =
 type SyncRequest =
   | ({ type: 'webdav', token: string } & WebdavOperation)
   | ({ type: 'github' | 'gitee' } & GistOperation<string>)
-  | ({ type: 'cloud' | 'custom' } & GistOperation<string | undefined>)
+  | ({ type: 'cloud' | 'custom', token: string } & GistOperation<string | undefined>)
 
 type SyncReply<R extends SyncRequest> =
   R extends { func: 'test' } ? unknown :

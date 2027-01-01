@@ -170,17 +170,18 @@ function checkCloudPayloadSize (type: SyncType, gistData: unknown) {
   return level === 'warn' ? nearLimitMessage(kb) : undefined
 }
 
-function webdavToken (token?: string) {
-  if (!token) throw new Error('Enter the WebDAV credentials for this server before syncing.')
+function providerToken (type: 'webdav' | 'cloud' | 'custom', token?: string) {
+  if (!token && type === 'webdav') throw new Error('Enter the WebDAV credentials for this server before syncing.')
+  if (typeof token !== 'string') throw new Error('Missing sync provider configuration')
   return token
 }
 
 function downloadData (type: SyncType, gistId?: string, token?: string, proxy?: string) {
   if (type === syncTypes.webdav) {
-    return fetch({ action: 'sync', type, func: 'download', args: [], token: webdavToken(token), proxy })
+    return fetch({ action: 'sync', type, func: 'download', args: [], token: providerToken(type, token), proxy })
   }
   if (type === syncTypes.cloud || type === syncTypes.custom) {
-    return fetch({ action: 'sync', type, func: 'getOne', args: [gistId], token, proxy })
+    return fetch({ action: 'sync', type, func: 'getOne', args: [gistId], token: providerToken(type, token), proxy })
   }
   if (!gistId) throw new Error('Missing gist ID')
   return fetch({ action: 'sync', type, func: 'getOne', args: [gistId], token, proxy })
@@ -379,9 +380,9 @@ export default function createSyncMethods () {
       try {
         const token = store.getSyncToken(type)
         const proxy = store.getSyncProxy(type)
-        return type === syncTypes.webdav
-          ? await fetch({ action: 'sync', type, func: 'test', args: [], token: webdavToken(token), proxy })
-          : await fetch({ action: 'sync', type, func: 'test', args: [], token, proxy })
+        return type === syncTypes.github || type === syncTypes.gitee
+          ? await fetch({ action: 'sync', type, func: 'test', args: [], token, proxy })
+          : await fetch({ action: 'sync', type, func: 'test', args: [], token: providerToken(type, token), proxy })
       } catch (error) {
         console.error(error)
         return error
@@ -611,7 +612,7 @@ export default function createSyncMethods () {
         }
         uploadData['electerm-status.json'] = JSON.stringify(status)
 
-        const res = await fetch({ action: 'sync', type, func: 'upload', args: [uploadData], token: webdavToken(token), proxy })
+        const res = await fetch({ action: 'sync', type, func: 'upload', args: [uploadData], token: providerToken(type, token), proxy })
         if (res && !res.error) {
           store.updateSyncSetting({
             [type + 'LastSyncTime']: now
@@ -633,7 +634,7 @@ export default function createSyncMethods () {
       }
       const uploadWarning = checkCloudPayloadSize(type, gistData)
       const res = type === syncTypes.custom || type === syncTypes.cloud
-        ? await fetch({ action: 'sync', type, func: 'update', args: [gistId, gistData], token, proxy })
+        ? await fetch({ action: 'sync', type, func: 'update', args: [gistId, gistData], token: providerToken(type, token), proxy })
         : await fetch({ action: 'sync', type, func: 'update', args: [gistId!, gistData], token, proxy })
       if (res) {
         store.updateSyncSetting({
