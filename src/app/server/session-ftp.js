@@ -13,6 +13,15 @@ const fileTypes = {
   [FileType.SymbolicLink]: 'l'
 }
 
+async function listedEntry (remotePath, client) {
+  const parent = path.dirname(remotePath)
+  const name = path.basename(remotePath)
+  const list = await client.list(parent)
+  const item = list.find(item => item.name === name)
+  if (!item) throw new Error(`stat failed: ${name} not found in ${parent}`)
+  return item
+}
+
 function getFileTimes (item, date = item.modifiedAt) {
   const ms = date?.getTime()
   return Number.isFinite(ms)
@@ -103,12 +112,16 @@ class Ftp extends TerminalBase {
   }
 
   async rmdir (remotePath) {
+    const target = remotePath.replace(/\/+$/, '')
+    if (!target || /(?:^|\/)\.{1,2}$/.test(target)) {
+      throw new Error(`Invalid directory path: ${remotePath}`)
+    }
     await this.withOperationClient(async client => {
-      // Like rm -rf, remove a link to a folder and keep the folder's files.
-      const stat = await this.tryStat(remotePath, client)
-      return stat?.isSymbolicLink
-        ? this.rm(remotePath, client)
-        : this.removeDirectoryRecursively(remotePath, client)
+      // Only the parent listing describes the entry without following a link.
+      const item = await listedEntry(target, client)
+      if (item.type === FileType.SymbolicLink) return this.rm(target, client)
+      if (item.type !== FileType.Directory) throw new Error(`Cannot confirm directory: ${target}`)
+      return this.removeDirectoryRecursively(target, client)
     })
     return 1
   }
@@ -120,10 +133,20 @@ class Ftp extends TerminalBase {
 
   async cp (from, to) {
     const sourceStat = await this.stat(from)
+    if (sourceStat.isDirectory && sourceStat.isSymbolicLink) {
+      throw new Error(`Cannot copy an FTP directory link: ${from}`)
+    }
     const targetStat = await this.tryStat(to)
     const targetPath = targetStat?.isDirectory
       ? path.join(to, path.basename(from))
       : to
+    if (sourceStat.isDirectory) {
+      const source = path.normalize(from).replace(/\/+$/, '')
+      const target = path.normalize(targetPath)
+      if (targetStat?.isSymbolicLink || target === source || target.startsWith(source + '/')) {
+        throw new Error(`Cannot copy ${from} into itself or through a link: ${targetPath}`)
+      }
+    }
     const sourceClient = await this.createOperationClient()
     const targetClient = await this.createOperationClient()
 
@@ -232,18 +255,7 @@ class Ftp extends TerminalBase {
 
   async stat (remotePath, client) {
     return this.withOperationClient(async currentClient => {
-      const pathParts = remotePath.split('/')
-      const fileName = pathParts.pop()
-      const parentPath = pathParts.join('/') || '/'
-      const list = await currentClient.list(parentPath)
-      if (!list || !list.length) {
-        throw new Error('stat failed: parent directory listing empty')
-      }
-
-      const item = list.find(item => item.name === fileName)
-      if (!item) {
-        throw new Error(`stat failed: ${fileName} not found in ${parentPath}`)
-      }
+      const item = await listedEntry(remotePath, currentClient)
       const isSymbolicLink = item.type === FileType.SymbolicLink
       return {
         size: item.size,
@@ -286,7 +298,8 @@ class Ftp extends TerminalBase {
   }
 
   async rmFolder (remotePath, client) {
-    await this.withOperationClient(currentClient => currentClient.removeDir(remotePath), client)
+    // basic-ftp's removeDir would traverse and delete any new contents again.
+    await this.withOperationClient(currentClient => currentClient.removeEmptyDir(remotePath), client)
     return 1
   }
 

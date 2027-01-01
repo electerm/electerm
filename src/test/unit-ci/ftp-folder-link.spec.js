@@ -44,7 +44,7 @@ function createFtp () {
     list: async path => folder(path) || [],
     lastMod: async () => undefined,
     remove: async path => { removed.push(path) },
-    removeDir: async path => { removed.push(path + '/') },
+    removeEmptyDir: async path => { removed.push(path + '/') },
     close: async () => {}
   }
   const ftp = new Ftp({}, null, true)
@@ -86,6 +86,62 @@ test('deleting a link to a folder keeps the files of that folder', async () => {
   assert.deepEqual(removed, ['/www'])
   await ftp.rmdir('/site')
   assert.deepEqual(removed.slice(1), ['/site/index.html', '/site/'])
+})
+
+test('a failed second listing during MCP deletion never traverses a link', async () => {
+  const { ftp, client, removed } = createFtp()
+  assert.equal((await ftp.stat('/www')).isDirectory, true)
+  const list = client.list
+  const error = new FTPError({ code: 450, message: 'Listing temporarily unavailable' })
+  client.list = async path => {
+    if (path === '/') throw error
+    return list(path)
+  }
+  await assert.rejects(ftp.rmdir('/www'), error)
+  assert.deepEqual(removed, [])
+})
+
+test('rmdir requires a confirmed directory or link in the parent listing', async () => {
+  const { ftp, client, removed } = createFtp()
+  const listed = []
+  client.list = async path => {
+    listed.push(path)
+    return [{ name: 'unknown', type: 0 }, { name: 'file', type: 1 }]
+  }
+  for (const path of ['/missing', '/unknown', '/file', '/', '/site/.', '/site/..']) {
+    await assert.rejects(ftp.rmdir(path))
+  }
+  assert.deepEqual(listed, ['/', '/', '/'])
+  assert.deepEqual(removed, [])
+})
+
+test('rmdir unlinks trailing-slash and relative links without probing their targets', async () => {
+  const { ftp, client, removed } = createFtp()
+  client.pwd = client.cd = client.lastMod = assert.fail
+  client.list = async path => {
+    assert.equal(path, '.')
+    return [{ name: 'www', type: 3 }]
+  }
+  await ftp.rmdir('www///')
+  assert.deepEqual(removed, ['www'])
+})
+
+test('copy refuses folder links before creating directories in the source', async () => {
+  const { ftp, client } = createFtp()
+  const created = []
+  client.ensureDir = async path => { created.push(path) }
+  for (const [from, to] of [['/www', '/site/www'], ['/site', '/www'], ['/site', '/site/copy']]) {
+    await assert.rejects(ftp.cp(from, to), /Cannot copy/)
+  }
+  assert.deepEqual(created, [])
+})
+
+test('copy still transfers file links as files', async () => {
+  const { ftp } = createFtp()
+  const copies = []
+  ftp.copyFile = async (from, to) => copies.push([from, to])
+  await ftp.cp('/link.txt', '/site')
+  assert.deepEqual(copies, [['/link.txt', '/site/link.txt']])
 })
 
 test('opening a link enters a folder and edits a file', async () => {
