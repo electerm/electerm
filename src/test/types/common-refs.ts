@@ -1,6 +1,6 @@
 import {
   getTerminalRef, getSftpRef, getTabRef, getTransferRef, getFileRef, getTabBarRef,
-  refsStatic, pendingTabMoves, sharedSshRequests
+  refs, refsStatic, pendingTabMoves, sharedSshRequests
 } from '../../client/components/common/ref'
 import { eventToRemotePos } from '../../client/components/common/remote-pointer'
 import type { ComponentProps } from 'react'
@@ -32,3 +32,23 @@ if (chat) refsStatic.add('import-progress', chat)
 pendingTabMoves.get(tab.id)
 // @ts-expect-error Shared SSH requests must include a token.
 sharedSshRequests.set(tab, { pid: 'source' })
+
+// Terminal instances register before lazy xterm imports resolve.
+refs.add('term-info-example', { setState () {} })
+refs.get('term-info-example')?.setState({ recording: true })
+refs.get('term-example')?.zoom(1)
+getTerminalRef(tab.id)?.term?.selectAll()
+// @ts-expect-error An info panel cannot register as a terminal.
+refs.add('term-example', { setState () {} })
+// @ts-expect-error xterm may still be loading.
+getTerminalRef(tab.id)?.term.selectAll()
+// @ts-expect-error The serializer is initialized with xterm.
+getTerminalRef(tab.id)?.serializeAddon.serialize()
+// @ts-expect-error The tracker may still be loading.
+getTerminalRef(tab.id)?.cmdAddon.cwd.trim()
+refsStatic.add('bookmarks-scroll-position', 30)
+refsStatic.get('bookmarks-scroll-position')?.toFixed()
+refsStatic.forEach(value => {
+  // @ts-expect-error This map also contains primitives and JavaScript-only refs.
+  if ('clearSearch' in value) value.clearSearch()
+})

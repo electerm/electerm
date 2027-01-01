@@ -45,6 +45,10 @@ interface TransferRef {
 }
 
 interface StaticRefs {
+  // Other JS panels still register their own values. An unrecognized key
+  // or an iteration over the entire map requires narrowing at the caller.
+  [key: string]: unknown
+  'bookmarks-scroll-position': number
   AIChat: ChatPanel
   CmdHistory: { openPopover(): void }
   upgrade: { appUpdateCheck(manual?: boolean): void }
@@ -83,6 +87,13 @@ interface Registries {
 
 type Keys<Name extends keyof Registries> = keyof Registries[Name] & string
 type Value<Name extends keyof Registries> = Registries[Name][Keys<Name>]
+// Match the longer prefix first so an info panel can never be supplied
+// where the caller expects a terminal.
+type Instance<Name extends keyof Registries, Key extends Keys<Name>> = Registries[Name][Key] & (
+  Name extends 'refs'
+    ? Key extends `term-info-${string}` ? InfoRef : Key extends `term-${string}` ? TerminalRef : unknown
+    : unknown
+)
 type RefMaps = { [Name in keyof Registries]: Map<string, Value<Name>> }
 
 declare global {
@@ -102,12 +113,12 @@ class Ref<Name extends keyof Registries> {
     this.key = key
   }
 
-  add<Key extends Keys<Name>> (key: Key, inst: Registries[Name][Key]) {
+  add<Key extends Keys<Name>> (key: Key, inst: Instance<Name, Key>) {
     (window as RefMaps)[this.key].set(key, inst)
   }
 
   get<Key extends Keys<Name>> (key: Key) {
-    return (window as RefMaps)[this.key].get(key) as Registries[Name][Key] | undefined
+    return (window as RefMaps)[this.key].get(key) as Instance<Name, Key> | undefined
   }
 
   forEach (callback: Parameters<Map<string, Value<Name>>['forEach']>[0]) {
@@ -171,11 +182,11 @@ export const filesRef = new Ref('filesRef')
 
 // Resolve at the point of use. A tab or row can remount under the same ID.
 export function getTerminalRef (tabId: string) {
-  return refs.get(`term-${tabId}`) as TerminalRef | undefined
+  return refs.get(`term-${tabId}`)
 }
 
 export function getTerminalInfoRef (tabId: string) {
-  return refs.get(`term-info-${tabId}`) as InfoRef | undefined
+  return refs.get(`term-info-${tabId}`)
 }
 
 export function getSftpRef (tabId: string) {
