@@ -171,7 +171,49 @@ test('merging a directory never follows a nested destination link', async () => 
   const created = []
   client.ensureDir = async path => { created.push(path) }
   await assert.rejects(ftp.cp('/site', '/dest'), /through an FTP link/)
-  assert.deepEqual(created, ['/dest/site'])
+  assert.deepEqual(created, [])
+})
+
+test('a differently cased or unlisted alias cannot feed a copy back into its source', async () => {
+  for (const alias of ['/WWW', '/hidden']) {
+    const { ftp, client } = createFtp()
+    const list = client.list
+    const dirs = new Set(['/site'])
+    const resolve = path => path.replace(alias, '/site')
+    client.list = async path => {
+      if (path === '/') return list(path)
+      const prefix = resolve(path) + '/'
+      return [...dirs].filter(dir => dir.startsWith(prefix) && !dir.slice(prefix.length).includes('/'))
+        .map(dir => ({ name: dir.slice(prefix.length), type: 2 }))
+    }
+    client.cd = async path => {
+      if (path !== '/' && !dirs.has(resolve(path))) throw new FTPError({ code: 550, message: 'Missing' })
+    }
+    client.ensureDir = async path => {
+      assert.ok(dirs.size < 4, 'copy recursed into its own output')
+      dirs.add(resolve(path))
+    }
+    await assert.rejects(ftp.cp('/site', alias + '/copy'), /Cannot copy/)
+    assert.deepEqual([...dirs], ['/site'])
+  }
+})
+
+test('check nested source links before writing and preserve file links', async () => {
+  const { ftp, client } = createFtp()
+  const list = client.list
+  const cd = client.cd
+  const writes = []
+  client.list = async path => path === '/site'
+    ? [{ name: 'index.html', type: 1 }, { name: 'link', type: 3 }]
+    : list(path)
+  client.cd = async path => cd(path === '/site/link' ? '/site' : path)
+  client.ensureDir = async path => writes.push(path)
+  ftp.copyFile = async (from, to) => writes.push(to)
+  await assert.rejects(ftp.cp('/site', '/backup'), /directory link/)
+  assert.deepEqual(writes, [])
+  client.cd = cd
+  await ftp.cp('/site', '/backup')
+  assert.deepEqual(writes, ['/backup', '/backup/index.html', '/backup/link'])
 })
 
 test('copy still transfers file links as files', async () => {

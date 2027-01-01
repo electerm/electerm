@@ -19,7 +19,23 @@ async function listedEntry (remotePath, client, optional = false) {
   const list = await client.list(parent)
   const item = list.find(item => item.name === name)
   if (!item && !optional) throw new Error(`stat failed: ${name} not found in ${parent}`)
+  if (!item && list.some(item => item.name.toLowerCase() === name.toLowerCase())) {
+    throw new Error(`Cannot copy to an ambiguous FTP name: ${remotePath}`)
+  }
   return item
+}
+
+// PWD must be restored before reusing the connection.
+async function canEnterDirectory (remotePath, client) {
+  const currentPath = await client.pwd()
+  try {
+    await client.cd(remotePath)
+  } catch (error) {
+    if (error instanceof FTPError && error.code === 550) return false
+    throw error
+  }
+  await client.cd(currentPath)
+  return true
 }
 
 // FTP PWD can report a logical path through a link. Check the components
@@ -30,7 +46,13 @@ async function copyEntry (base, remotePath, client, destination) {
   for (const name of path.relative(base, remotePath).split('/')) {
     current = path.join(current, name)
     const item = await listedEntry(current, client, destination)
-    if (!item) return
+    if (!item) {
+      // Some servers omit hidden links even when they accept CWD.
+      if (await canEnterDirectory(current, client)) {
+        throw new Error(`Cannot copy through an unlisted FTP directory: ${current}`)
+      }
+      return
+    }
     if (item.type === FileType.SymbolicLink && (destination || current !== remotePath)) {
       throw new Error(`Cannot copy through an FTP link: ${current}`)
     }
@@ -163,10 +185,6 @@ class Ftp extends TerminalBase {
       let base = path.dirname(source)
       while (base !== '/' && !dest.startsWith(base + '/')) base = path.dirname(base)
       const item = await copyEntry(base, source, sourceClient, false)
-      if (item.type === FileType.SymbolicLink && await this.isFolderLink(source, sourceClient)) {
-        throw new Error(`Cannot copy an FTP directory link: ${source}`)
-      }
-      const directory = item.type === FileType.Directory
       let target = dest
       let existing = await copyEntry(base, dest, sourceClient, true)
       if (existing?.type === FileType.Directory) {
@@ -174,11 +192,14 @@ class Ftp extends TerminalBase {
         if (target === source) throw new Error(`Cannot copy ${source} onto itself`)
         existing = await copyEntry(dest, target, sourceClient, true)
       }
+      // Finish discovering the source before creating any output. Even if
+      // the server aliases the destination, it cannot grow the traversal.
+      const plan = []
+      await this.planCopy(source, target, item, existing, sourceClient, plan)
       return this.withOperationClient(async targetClient => {
-        if (directory) {
-          await this.copyDirectory(source, target, sourceClient, targetClient, existing)
-        } else {
-          await this.copyFile(source, target, sourceClient, targetClient)
+        for (const { from, to } of plan) {
+          if (from) await this.copyFile(from, to, sourceClient, targetClient)
+          else await this.ensureDirSafe(to, targetClient)
         }
         return 1
       })
@@ -204,25 +225,40 @@ class Ftp extends TerminalBase {
     }
   }
 
-  async copyDirectory (sourcePath, targetPath, sourceClient, targetClient, existing) {
-    const children = new Map()
-    if (existing) {
-      for (const item of await targetClient.list(targetPath)) children.set(item.name, item)
+  async planCopy (from, to, item, existing, client, plan) {
+    if (existing?.type === FileType.SymbolicLink) {
+      throw new Error(`Cannot copy through an FTP link: ${to}`)
     }
-    await this.ensureDirSafe(targetPath, targetClient)
-    const list = await this.list(sourcePath, sourceClient)
-    for (const item of list) {
-      const nextSourcePath = path.join(sourcePath, item.name)
-      const nextTargetPath = path.join(targetPath, item.name)
-      const child = children.get(item.name)
-      if (child?.type === FileType.SymbolicLink) {
-        throw new Error(`Cannot copy through an FTP link: ${nextTargetPath}`)
+    if (item.type === FileType.SymbolicLink && await canEnterDirectory(from, client)) {
+      throw new Error(`Cannot copy an FTP directory link: ${from}`)
+    }
+    const directory = item.type === FileType.Directory
+    if (existing && directory !== (existing.type === FileType.Directory)) {
+      throw new Error(`Cannot copy over a different FTP entry type: ${to}`)
+    }
+    if (!directory) {
+      plan.push({ from, to })
+      return
+    }
+    const children = new Map()
+    const foldedNames = new Set()
+    if (existing) {
+      for (const child of await client.list(to)) {
+        children.set(child.name, child)
+        foldedNames.add(child.name.toLowerCase())
       }
-      if (item.type === 'd') {
-        await this.copyDirectory(nextSourcePath, nextTargetPath, sourceClient, targetClient, child)
-      } else {
-        await this.copyFile(nextSourcePath, nextTargetPath, sourceClient, targetClient)
+    } else {
+      plan.push({ to })
+    }
+    for (const child of await client.list(from)) {
+      const { name } = child
+      const target = path.join(to, name)
+      if (existing && !children.has(name)) {
+        if (foldedNames.has(name.toLowerCase()) || (child.type === FileType.Directory && await canEnterDirectory(target, client))) {
+          throw new Error(`Cannot copy to an ambiguous FTP name: ${target}`)
+        }
       }
+      await this.planCopy(path.join(from, name), target, child, children.get(name), client, plan)
     }
   }
 
@@ -270,19 +306,6 @@ class Ftp extends TerminalBase {
     return 1
   }
 
-  // A listing names a link, but not whether it leads to a folder.
-  async isFolderLink (remotePath, client) {
-    const currentPath = await client.pwd()
-    try {
-      await client.cd(remotePath)
-    } catch (error) {
-      if (error instanceof FTPError) return false
-      throw error
-    }
-    await client.cd(currentPath)
-    return true
-  }
-
   async stat (remotePath, client) {
     return this.withOperationClient(async currentClient => {
       const item = await listedEntry(remotePath, currentClient)
@@ -293,7 +316,7 @@ class Ftp extends TerminalBase {
         mode: 0o777, // Default permissions since FTP doesn't provide this
         isSymbolicLink,
         isDirectory: isSymbolicLink
-          ? await this.isFolderLink(remotePath, currentClient)
+          ? await canEnterDirectory(remotePath, currentClient)
           : item.type === FileType.Directory
       }
     }, client)
