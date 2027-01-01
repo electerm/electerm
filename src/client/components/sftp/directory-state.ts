@@ -1,4 +1,5 @@
 import { typeMap } from '../../common/constants/transfer.ts'
+import type { PageTask } from '../../types/sftp-pane'
 import type { Side } from '../../models/transfer'
 import type { DirectoryFile, DirectoryState, DirectoryUpdate } from '../../types/sftp-view'
 
@@ -19,13 +20,13 @@ interface View {
   buildTree(files: DirectoryFile[], type: Side, path: string): Map<string, DirectoryFile>
 }
 
-interface RemotePage {
+export interface RemotePage {
   remoteCursor: string
   added: DirectoryFile[]
   remotePath: string
   cursor: string | null
   serverOrder: boolean
-  task: { select?: Set<string>, item?: string | null }
+  task: PageTask
 }
 
 // First page, refresh or navigation. Compute selection and the missing names
