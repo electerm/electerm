@@ -30,28 +30,18 @@ import {
 import { getStartupDirectory } from './startup-directory.js'
 import { StartupInputGate } from './startup-input-gate.js'
 import { readStartupLocalCwd } from './startup-local-cwd.js'
-import { isNetworkCliOutput } from './remote-device-detect.js'
+import { prepareStartupScripts, appendStartupScripts } from './startup-scripts.js'
+import { waitForFirstPrompt, waitForSettle } from './startup-prompt.js'
+import { writeShellIntegration } from './startup-integration.js'
 import { getPowerShellSpawnArgs } from '../../common/powershell-integration.js'
 import { isMac, isWin } from '../../common/platform.js'
 
-// Pacing: `settleIdleMs` of silence counts as "the shell is done",
-// `settleTimeoutMs` caps the wait so a script that never returns can not
-// stall the queue.
-const settleIdleMs = 400
-const settleTimeoutMs = 3000
 const expectTimeoutMs = 10000
 const isExpectText = value => typeof value === 'string' && /^[^\p{Cc}]+$/u.test(value)
 // Ceiling for the best-effort remote shell probe. detectRemoteShell opens an
 // extra exec channel; Promise.race also bounds injected/mock probes that never
 // settle so the queue cannot hang on an unknown device.
 const remoteShellDetectTimeoutMs = 3000
-// Shell integration injection window. `injectionQuietMs` of silence from the
-// shell without an OSC 633 confirmation means the prompt will not report its
-// cwd, and `injectionMaxWaitMs` is the ceiling for a shell that never answers
-// at all; both are measured from the shell's own output, never from the clock
-// at send time (see injectShellIntegration).
-const injectionQuietMs = 1500
-const injectionMaxWaitMs = 10000
 // How long a shell is given to draw its first prompt before injection is
 // skipped. Typing earlier is what put the script on screen (#4737): the
 // console holds the keystrokes until the line editor starts, which can be
@@ -190,63 +180,7 @@ export class StartupQueue {
     return isRestorableTerminalTab(tab)
   }
 
-  /**
-   * Wait for output followed by `quietMs` of silence. An SSH prompt may have
-   * arrived before shell detection finished or SFTP follow was enabled.
-   * WinPTY can deliver its entire prompt in the same tick as addon creation.
-   *
-   * Both halves matter. Silence alone is not "ready" - a shell that is still
-   * booting (profile loading, conpty starting OpenConsole) is silent too, and
-   * typing into it does not echo immediately: the console buffers the
-   * keystrokes and the line editor draws them whenever it finally starts, which
-   * can be seconds later, long after the suppression window closed. That is how
-   * the injected script still ended up on screen (#4737). Output alone is not
-   * ready either - the first bytes a pty sends are conpty's own init sequences,
-   * printed before any prompt exists.
-   *
-   * Returns false when the terminal went away or the shell never settled, in
-   * which case the caller must not type anything at all.
-   */
-  waitForFirstPrompt = (addon, {
-    quietMs = this.promptReadyQuietMs,
-    timeoutMs = this.promptReadyTimeoutMs,
-    acceptInitialData = this.isSsh() || (this.isLocal() && !isWin)
-  } = {}) => {
-    if (this.isClosed() || !addon || addon.disposed) {
-      return Promise.resolve(false)
-    }
-    return new Promise((resolve) => {
-      const startedAt = Date.now()
-      let last = addon.getLastOutputTime ? addon.getLastOutputTime() : startedAt
-      let sawOutput = false
-      let done = false
-      const finish = (result) => {
-        if (done) {
-          return
-        }
-        done = true
-        clearInterval(pollTimer)
-        resolve(result)
-      }
-      const pollTimer = setInterval(() => {
-        if (this.isClosed() || this.addon !== addon || addon.disposed) {
-          return finish(false)
-        }
-        const now = Date.now()
-        const seen = addon.getLastOutputTime ? addon.getLastOutputTime() : now
-        if (seen > last || (acceptInitialData && addon.hasReceivedInitialData)) {
-          last = seen
-          sawOutput = true
-        }
-        if (sawOutput && now - last >= quietMs) {
-          return finish(true)
-        }
-        if (now - startedAt >= timeoutMs) {
-          finish(false)
-        }
-      }, 100)
-    })
-  }
+  waitForFirstPrompt = (addon, options) => waitForFirstPrompt(this, addon, options)
 
   /**
    * The executable and arguments this local tab was spawned with.
@@ -318,23 +252,7 @@ export class StartupQueue {
     window.store.triggerResize()
     const { runScripts } = term.props.tab
 
-    const scripts = []
-    for (const [index, step] of (runScripts || []).entries()) {
-      if (step?.type === 'expect') {
-        if (this.isSsh()) scripts.push({ ...step, row: index + 1 })
-      } else if (step) {
-        scripts.push(step)
-      }
-    }
-    // The default bookmark contains a blank delayed row. Only keep delays
-    // that have a command or an Expect step after them.
-    const actionable = step => step.type === 'expect' || step.script
-    scripts.length = scripts.findLastIndex(actionable) + 1
-    const first = scripts.findIndex(actionable)
-    if (scripts[first]?.type === 'expect') {
-      scripts.splice(0, first)
-      scripts[0].useCurrentPrompt = true
-    }
+    const scripts = prepareStartupScripts(runScripts, this.isSsh)
     // Spawn and startup recovery share the same directory precedence.
     const startFolder = getStartupDirectory({
       tab: term.props.tab,
@@ -400,26 +318,7 @@ export class StartupQueue {
       this.queue.push({ type: 'wait_for_prompt' })
     }
 
-    scripts.forEach((script, i) => {
-      if (script.type === 'expect') {
-        this.queue.push(script)
-        return
-      }
-      this.queue.push({
-        type: 'delayed_script',
-        script: script.script,
-        delay: script.delay || 0,
-        // Nothing follows the last one, so waiting for the shell to settle
-        // would only add latency.
-        isLast: i === scripts.length - 1,
-        execute: () => {
-          if (script.script && this.addon) {
-            this.addon._sendData(script.script + '\r', true)
-          }
-        }
-      })
-    })
-
+    appendStartupScripts(this.queue, scripts, () => this.addon)
     this.start(token)
   }
 
@@ -936,43 +835,7 @@ export class StartupQueue {
     await this.waitForSettle()
   }
 
-  /**
-   * Wait until the terminal stops producing output before typing the next
-   * queued item. Resolves on whichever comes first:
-   *  - a fresh prompt (OSC 633 ;A), when shell integration is active - the
-   *    exact "previous command finished" signal
-   *  - no output for `idleMs`
-   * Always resolves; `timeoutMs` caps it.
-   */
-  waitForSettle = ({ timeoutMs = settleTimeoutMs, idleMs = settleIdleMs, usePrompt = true } = {}) => {
-    const addon = this.addon
-    if (this.isClosed() || !addon || !addon.waitForOutputIdle || addon.disposed) {
-      return Promise.resolve(false)
-    }
-    const idle = addon.waitForOutputIdle({ idleMs, timeoutMs })
-    if (!usePrompt || !this.cmdAddon || !this.cmdAddon.onPrompt) {
-      return idle
-    }
-    return new Promise((resolve) => {
-      let done = false
-      let unsubscribe = null
-      const finish = (result) => {
-        if (done) {
-          return
-        }
-        done = true
-        clearTimeout(capTimer)
-        if (unsubscribe) {
-          unsubscribe()
-        }
-        resolve(result)
-      }
-      unsubscribe = this.cmdAddon.onPrompt(() => finish('prompt'))
-      const capTimer = setTimeout(() => finish(false), timeoutMs + 200)
-      this.timers.add(capTimer)
-      idle.then(quiet => finish(quiet ? 'idle' : false))
-    })
-  }
+  waitForSettle = (options) => waitForSettle(this, options)
 
   // ---- shell integration ----
 
@@ -1096,149 +959,7 @@ export class StartupQueue {
       return
     }
 
-    const integrationCmd = getShellIntegrationCommand(shellType)
-
-    return new Promise((resolve) => {
-      let done = false
-      let gaveUp = false
-      let pollTimer = null
-      const finish = (result) => {
-        if (done) {
-          return
-        }
-        done = true
-        clearInterval(pollTimer)
-        pollTimer = null
-        resolve(result)
-      }
-      // Stop hiding output *without* showing what was hidden: everything
-      // buffered in this window is the echo of the injection itself, which is
-      // exactly what the window exists to keep off the screen. Writing it out
-      // is what made the injected script appear in a PowerShell tab (#4737).
-      //
-      // Failure recovery writes NO keys. A stray Enter here used to land in
-      // whatever owned the terminal - a password / MFA prompt whose bytes the
-      // window had swallowed, or a full-screen program - and submit an empty
-      // password or drive the program. The screen stays as it was; the user's
-      // own next keystroke (or a password prompt, which the addon now keeps
-      // visible even during the window) takes it from there.
-      const giveUp = () => {
-        if (done) {
-          return
-        }
-        gaveUp = true
-        if (addon.outputSuppressed || addon.onSuppressionEndCallback) {
-          addon.stopOutputSuppression(true)
-        }
-        finish()
-      }
-
-      // Wait for initial data (prompt/banner) to arrive before injecting
-      addon.onInitialData(() => {
-        if (done || this.addon !== addon || addon.disposed) {
-          return finish()
-        }
-        // And then wait for the prompt those bytes were not: see
-        // waitForFirstPrompt. Nothing is typed until the shell is actually
-        // listening, so no keystroke can sit in the console buffer and be
-        // drawn after the suppression window is gone. A remote login banner
-        // trickles over the network, so its "quiet" has to be longer - typing
-        // into a half-drawn login prompt is how a password ends up in a log.
-        this.waitForFirstPrompt(addon, {
-          quietMs: this.isRemoteShell() ? 1500 : this.promptReadyQuietMs
-        }).then(async (ready) => {
-          if (done || this.addon !== addon || addon.disposed) {
-            return finish()
-          }
-          if (this.pausedForPassword === addon) return finish('waiting-for-password')
-          if (this.pendingUserInput) {
-            await this.verifyPromptAfterInput(addon)
-            if (done || this.addon !== addon || addon.disposed) return finish()
-            if (this.pausedForPassword === addon) return finish('waiting-for-password')
-          }
-          if (!ready || this.pendingUserInput || addon._pendingInputUnknown ||
-              addon._lineHasUnsubmittedInput?.() || addon._isAuthPrompt?.()) {
-            // Booting shell, or one that never settles. Skip the injection:
-            // a plain terminal is a far better outcome than a screen full of
-            // script.
-            return finish()
-          }
-          // Even a successful exec probe does not get to type into a device
-          // CLI. Only passively received startup output is inspected here;
-          // this check runs before output suppression starts, so the device
-          // and the user's typing remain fully visible.
-          if (this.isRemoteShell() && isNetworkCliOutput(addon.getStartupOutput?.())) {
-            return finish()
-          }
-          const startedAt = Date.now()
-          // A remote shell answers across the network, so its silence is worth
-          // more than a local one's: one slow round trip must not read as "the
-          // prompt will never confirm".
-          const quietMs = this.isRemoteShell() ? 2500 : injectionQuietMs
-          let sawOutput = false
-          let lastSeen = startedAt
-
-          // The deadline is measured from the last chunk the shell sent, not
-          // from the moment we typed: a shell that has not answered yet has not
-          // read the command, so hiding a little longer costs nothing, while an
-          // elapsed-time deadline expires *before* the shell even echoes -
-          // PowerShell can take seconds to draw its very first prompt (conpty +
-          // profile load), which is precisely how the injection ended up on
-          // screen. Once the shell does answer, `quietMs` of silence without an
-          // OSC 633 confirmation means the prompt will never report the cwd
-          // (wrapped too early, or the user's profile replaced `prompt`
-          // afterwards), so give up instead of hiding output indefinitely.
-          pollTimer = setInterval(() => {
-            if (done) {
-              return
-            }
-            if (this.addon !== addon || addon.disposed) {
-              return giveUp()
-            }
-            const now = Date.now()
-            const last = addon.getLastOutputTime()
-            if (last > lastSeen) {
-              lastSeen = last
-              sawOutput = true
-            }
-            if (!sawOutput) {
-              if (now - startedAt >= injectionMaxWaitMs) {
-                giveUp()
-              }
-              return
-            }
-            if (now - lastSeen >= quietMs) {
-              giveUp()
-            }
-          }, 200)
-
-          // Start suppressing output before sending the integration command.
-          // This hides the command and its output until a complete OSC 633
-          // frame carrying a cwd confirms the hook is live. The addon's own
-          // timer is only a backstop: the poll above decides. Neither the
-          // backstop firing nor a frame without a cwd is a success: without a
-          // confirmed cwd the script may never have run (wrong shell, silent
-          // eval failure), so `shellInjected` must stay false - otherwise a
-          // later SFTP-follow toggle reads it as "already injected" and never
-          // retries, leaving the file manager stuck for the whole session.
-          // The confirmation must also belong to the *current* connection: a
-          // late frame from an addon a reconnect replaced says nothing about
-          // the new pty, and must not mark it injected.
-          addon.startOutputSuppression(injectionMaxWaitMs + 2000, (confirmed) => {
-            // Authentication can take over after the write, before the shell
-            // executes it. Keep the item queued until we have a prompt again.
-            if (!confirmed && this.pausedForPassword === addon) return finish('waiting-for-password')
-            if (!gaveUp && !addon.disposed && confirmed && this.addon === addon) {
-              this.shellInjected = true
-              // The integration's confirmed prompt can repaint the same row.
-              if (!this.pendingUserInput) this.resetSubmissions()
-            }
-            finish()
-          }, true)
-          addon._sendData(integrationCmd, true)
-        })
-      })
-    })
+    return writeShellIntegration(this, addon, getShellIntegrationCommand(shellType))
   }
 }
 

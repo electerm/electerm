@@ -25,6 +25,20 @@ export function openTerminalSocket (session, host, getWsUrl) {
   return new WebSocket(getWsUrl(session.port))
 }
 
+// The pane closed while the server was creating the session. A desktop
+// session can be released directly. A web pty needs a brief connection so
+// the server receives the close event and cleans up its child process.
+export function releaseUnusedSession (session, host, getWsUrl) {
+  if (session?.attachToken) {
+    releaseSession(session, host)
+  } else if (session?.port) {
+    try {
+      const socket = openTerminalSocket(session, host, getWsUrl)
+      socket.onopen = () => socket.close()
+    } catch (_e) {}
+  }
+}
+
 export function graphicsTarget (session, route, query, webUrl) {
   return window.et.graphicsTarget ? window.et.graphicsTarget(session, route, query) : webUrl()
 }
