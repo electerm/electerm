@@ -10,7 +10,7 @@ const e = window.translate
 
 interface Props {
   ids?: readonly string[]
-  labels?: Record<string, string>
+  labels?: Partial<Record<string, string>>
   selected?: readonly string[] | ReadonlySet<string>
   onToggle: (id: string) => void
   onOpenChange?: PopoverProps['onOpenChange']

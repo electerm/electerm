@@ -14,6 +14,7 @@ import type { ConfirmAgentTool } from '../ai/agent-approval'
 import type BatchOpRunner from '../batch-op/batch-op-runner'
 import type { BatchOpLogsHandle } from '../batch-op/batch-op-logs'
 import type BookmarkFromHistoryModal from '../bookmark-form/bookmark-from-history-modal'
+import type TerminalInfoBase from '../terminal-info/base'
 import type { TerminalViewPane } from '../footer/terminal-view-button'
 import type { ConfirmTransfer } from '../setting-sync/transfer-confirmation'
 
@@ -21,6 +22,7 @@ import type { ConfirmTransfer } from '../setting-sync/transfer-confirmation'
 // dependencies type-only so looking up a ref never loads a lazy screen.
 type TerminalRef = TerminalPane & McpTerminalRef & TransferTerminal & InfoTerminal & TerminalViewPane & {
   cmdAddon?: { getCwd(): string, hasShellIntegration(): boolean }
+  setState(state: Partial<TerminalSnapshot['logging']>): void
   switchEncoding(encode: string): void
   sshShareToken?: string | null
   getReloadState?(): StoreTab['_reloadState']
@@ -89,9 +91,7 @@ interface StaticRefs {
   [key: `oldState-${string}`]: readonly Identified[]
 }
 
-interface InfoRef {
-  setState(state: Partial<TerminalSnapshot['logging']>): void
-}
+type InfoRef = Pick<TerminalInfoBase, 'setState'>
 
 interface ComponentRefs {
   [key: `term-${string}`]: TerminalRef | InfoRef

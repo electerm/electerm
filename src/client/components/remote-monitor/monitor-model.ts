@@ -13,7 +13,14 @@ const ITEM_IDS = [
   'uptime',
   'users',
   'disks'
-]
+] as const
+
+export type RemoteMonitorItemId = typeof ITEM_IDS[number]
+
+interface RemoteMonitorItem {
+  id: RemoteMonitorItemId
+  enabled: boolean
+}
 
 export const REMOTE_MONITOR_ITEM_IDS = Object.freeze([...ITEM_IDS])
 
@@ -21,26 +28,33 @@ export const DEFAULT_REMOTE_MONITOR_ITEMS = Object.freeze(
   ITEM_IDS.map(id => Object.freeze({ id, enabled: true }))
 )
 
-const KNOWN_ITEM_IDS = new Set(ITEM_IDS)
+const KNOWN_ITEM_IDS = new Set<unknown>(ITEM_IDS)
+
+function isRemoteMonitorItemId (value: unknown): value is RemoteMonitorItemId {
+  return KNOWN_ITEM_IDS.has(value)
+}
+
+function isRecord (value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
 
 function cloneDefaultItems () {
   return DEFAULT_REMOTE_MONITOR_ITEMS.map(item => ({ ...item }))
 }
 
-export function normalizeRemoteMonitorItems (value) {
+export function normalizeRemoteMonitorItems (value: unknown): RemoteMonitorItem[] {
   if (!Array.isArray(value)) {
     return cloneDefaultItems()
   }
-  const result = []
-  const seen = new Set()
+  const result: RemoteMonitorItem[] = []
+  const seen = new Set<RemoteMonitorItemId>()
   for (const entry of value) {
-    const id = typeof entry === 'string' ? entry : entry && entry.id
-    if (!KNOWN_ITEM_IDS.has(id) || seen.has(id)) {
+    const item = isRecord(entry) ? entry : null
+    const id = typeof entry === 'string' ? entry : item?.id
+    if (!isRemoteMonitorItemId(id) || seen.has(id)) {
       continue
     }
-    const enabled = entry && typeof entry === 'object' && typeof entry.enabled === 'boolean'
-      ? entry.enabled
-      : true
+    const enabled = typeof item?.enabled === 'boolean' ? item.enabled : true
     result.push({ id, enabled })
     seen.add(id)
   }
@@ -84,6 +98,14 @@ export const REMOTE_MONITOR_COMMANDS = Object.freeze({
   activities: 'ps -eo pid=,user=,pcpu=,rss=,args= --sort=-pcpu'
 })
 
+export type MonitorGroupName = keyof typeof REMOTE_MONITOR_COMMANDS
+
+export function isMonitorGroupName (name: unknown): name is MonitorGroupName {
+  return typeof name === 'string' && Object.hasOwn(REMOTE_MONITOR_COMMANDS, name)
+}
+
+export const MONITOR_GROUP_NAMES = Object.freeze(Object.keys(REMOTE_MONITOR_COMMANDS).filter(isMonitorGroupName))
+
 export const REMOTE_MONITOR_INTERVALS = Object.freeze({
   sysinfo: 0,
   cpu: 5000,
@@ -96,7 +118,7 @@ export const REMOTE_MONITOR_INTERVALS = Object.freeze({
 })
 
 export const REMOTE_MONITOR_COMMAND_DEFINITIONS = Object.freeze(
-  Object.fromEntries(Object.keys(REMOTE_MONITOR_COMMANDS).map(name => [
+  Object.fromEntries(MONITOR_GROUP_NAMES.map(name => [
     name,
     Object.freeze({
       command: REMOTE_MONITOR_COMMANDS[name],
@@ -105,11 +127,11 @@ export const REMOTE_MONITOR_COMMAND_DEFINITIONS = Object.freeze(
   ]))
 )
 
-function commandResult (input) {
+function commandResult (input: unknown) {
   if (typeof input === 'string') {
     return { text: input, ok: true }
   }
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+  if (!isRecord(input)) {
     return { text: '', ok: false }
   }
   const text = typeof input.stdout === 'string'
@@ -126,7 +148,7 @@ function commandResult (input) {
   return { text, ok: !hasFailure && hasText }
 }
 
-function numeric (value) {
+function numeric (value: unknown) {
   if (value === null || value === undefined || value === '' || typeof value === 'boolean') {
     return null
   }
@@ -134,17 +156,17 @@ function numeric (value) {
   return Number.isFinite(number) ? number : null
 }
 
-function nonNegativeNumber (value) {
+function nonNegativeNumber (value: unknown) {
   const number = numeric(value)
   return number !== null && number >= 0 ? number : null
 }
 
-function parseCounter (value) {
+function parseCounter (value: unknown) {
   const number = nonNegativeNumber(value)
   return number !== null && Number.isInteger(number) ? number : null
 }
 
-function parseCpuLine (line) {
+function parseCpuLine (line: string) {
   const fields = String(line).trim().split(/\s+/)
   if (fields.length < 3 || fields[0] !== 'cpu') {
     return null
@@ -153,7 +175,7 @@ function parseCpuLine (line) {
   return values.every(value => value !== null) ? values : null
 }
 
-function usageFromCpuSamples (first, second) {
+function usageFromCpuSamples (first: number[], second: number[]) {
   if (!first || !second || first.length < 4 || second.length !== first.length) {
     return null
   }
@@ -170,13 +192,13 @@ function usageFromCpuSamples (first, second) {
   return Math.max(0, Math.min(100, usedDelta * 100 / totalDelta))
 }
 
-export function parseCpu (input) {
+export function parseCpu (input: unknown) {
   const result = commandResult(input)
   if (!result.ok) {
     return null
   }
   const lines = result.text.split(/\r?\n/).filter(line => /^\s*cpu(?:\s|$)/.test(line))
-  const samples = lines.map(parseCpuLine).filter(Boolean)
+  const samples = lines.map(parseCpuLine).filter(sample => sample !== null)
   if (samples.length >= 2) {
     return usageFromCpuSamples(samples[0], samples[1])
   }
@@ -188,7 +210,7 @@ export function parseCpu (input) {
   return value === null ? null : Math.max(0, Math.min(100, value))
 }
 
-const MEMORY_UNITS = {
+const MEMORY_UNITS: Record<string, number> = {
   b: 1,
   kb: 1024,
   kib: 1024,
@@ -200,7 +222,7 @@ const MEMORY_UNITS = {
   tib: 1024 ** 4
 }
 
-function parseMemoryValue (value, unit) {
+function parseMemoryValue (value: string, unit?: string) {
   const number = numeric(value)
   if (number === null || number < 0) {
     return null
@@ -209,12 +231,12 @@ function parseMemoryValue (value, unit) {
   return multiplier ? number * multiplier : null
 }
 
-export function parseMemory (input) {
+export function parseMemory (input: unknown) {
   const result = commandResult(input)
   if (!result.ok || !result.text.trim()) {
     return null
   }
-  const values = {}
+  const values: Record<string, number | undefined> = {}
   for (const line of result.text.split(/\r?\n/)) {
     const match = line.match(/^([^:]+):\s*([0-9]+(?:\.[0-9]+)?)\s*([A-Za-z]+)?\s*$/)
     if (!match) {
@@ -254,7 +276,7 @@ export function parseMemory (input) {
   }
 }
 
-export function parseUptime (input, sampleTimestamp) {
+export function parseUptime (input: unknown, sampleTimestamp?: number | null) {
   const result = commandResult(input)
   if (!result.ok || !result.text.trim()) {
     return null
@@ -267,14 +289,14 @@ export function parseUptime (input, sampleTimestamp) {
   if (seconds === null) {
     return null
   }
-  const timestamp = numeric(sampleTimestamp !== undefined ? sampleTimestamp : input && input.sampleTimestamp)
+  const timestamp = numeric(sampleTimestamp !== undefined ? sampleTimestamp : isRecord(input) && input.sampleTimestamp)
   return {
     seconds,
     bootTime: timestamp === null ? null : timestamp - seconds * 1000
   }
 }
 
-export function parseSysInfo (unameInput, prettyInput) {
+export function parseSysInfo (unameInput: unknown, prettyInput?: unknown) {
   const uname = commandResult(unameInput)
   if (!uname.ok || !uname.text.trim()) {
     return null
@@ -296,18 +318,18 @@ export function parseSysInfo (unameInput, prettyInput) {
   return { os, sysname, hostname, kernel, arch }
 }
 
-function isLoopback (name) {
+function isLoopback (name: string) {
   return name === 'lo' || name.startsWith('lo:')
 }
 
-function parseInterfaceCounter (value) {
+function parseInterfaceCounter (value?: string) {
   if (value === undefined || value === '') {
     return null
   }
   return parseCounter(value)
 }
 
-function parseNetworkLine (line) {
+function parseNetworkLine (line: string) {
   const trimmed = line.trim()
   if (!trimmed) {
     return null
@@ -347,14 +369,23 @@ function parseNetworkLine (line) {
   }
 }
 
-export function parseNetwork (input) {
+type InterfaceCounters = NonNullable<ReturnType<typeof parseNetworkLine>>
+
+export interface NetworkSample<T extends InterfaceCounters = InterfaceCounters> {
+  defaultInterface: string | null
+  interfaces: T[]
+  sampleTimestamp?: number | null
+  timestampMs?: number | null
+}
+
+export function parseNetwork (input: unknown): NetworkSample | null {
   const result = commandResult(input)
   if (!result.ok || !result.text.trim()) {
     return null
   }
   let defaultInterface = null
   const interfaces = []
-  const seen = new Set()
+  const seen = new Set<string>()
   for (const line of result.text.split(/\r?\n/)) {
     const trimmed = line.trim()
     if (!trimmed) {
@@ -375,13 +406,13 @@ export function parseNetwork (input) {
   return interfaces.length || defaultInterface ? { defaultInterface, interfaces } : null
 }
 
-function interfaceByName (network, name) {
+function interfaceByName<T extends InterfaceCounters> (network: NetworkSample<T>, name: string | null) {
   return network && Array.isArray(network.interfaces)
     ? network.interfaces.find(item => item.name === name) || null
     : null
 }
 
-export function selectPrimaryNetwork (network) {
+export function selectPrimaryNetwork<T extends InterfaceCounters> (network: NetworkSample<T> | null): T | null {
   if (!network || !Array.isArray(network.interfaces)) {
     return null
   }
@@ -401,14 +432,24 @@ export function selectPrimaryNetwork (network) {
     })[0] || null
 }
 
-function networkTimestamp (network, fallback) {
+function networkTimestamp (network: NetworkSample, fallback?: number | null) {
   const value = fallback !== undefined
     ? fallback
     : network && (network.sampleTimestamp !== undefined ? network.sampleTimestamp : network.timestampMs)
   return numeric(value)
 }
 
-function cloneNetworkWithRates (network, sampleTimestamp, rates, reset, resetReason, elapsedMs) {
+type RatesByInterface = Record<string, { rxRate: number, txRate: number }>
+type ResetReason = 'initial-sample' | 'invalid-elapsed-time' | 'interface-changed' | 'counter-rollback'
+
+function cloneNetworkWithRates (
+  network: NetworkSample,
+  sampleTimestamp: number | null,
+  rates: RatesByInterface,
+  reset: boolean,
+  resetReason: ResetReason | null,
+  elapsedMs?: number
+) {
   return {
     defaultInterface: network.defaultInterface || null,
     interfaces: network.interfaces.map(item => ({
@@ -423,13 +464,17 @@ function cloneNetworkWithRates (network, sampleTimestamp, rates, reset, resetRea
   }
 }
 
-export function deriveNetworkRates (previous, current, sampleTimestamp) {
+export function deriveNetworkRates (
+  previous: NetworkSample | null,
+  current: NetworkSample | null,
+  sampleTimestamp?: number | null
+) {
   if (!current || !Array.isArray(current.interfaces)) {
     return null
   }
   const timestamp = networkTimestamp(current, sampleTimestamp)
-  const rates = {}
-  const resetAll = reason => cloneNetworkWithRates(current, timestamp, rates, true, reason)
+  const rates: RatesByInterface = {}
+  const resetAll = (reason: ResetReason) => cloneNetworkWithRates(current, timestamp, rates, true, reason)
   if (!previous || !Array.isArray(previous.interfaces)) {
     return resetAll('initial-sample')
   }
@@ -464,7 +509,7 @@ export function deriveNetworkRates (previous, current, sampleTimestamp) {
   return cloneNetworkWithRates(current, timestamp, rates, hadRollback, hadRollback ? 'counter-rollback' : null, elapsedMs)
 }
 
-export function parseUsers (input) {
+export function parseUsers (input: unknown) {
   const result = commandResult(input)
   if (!result.ok) {
     return null
@@ -492,7 +537,7 @@ export function parseUsers (input) {
     return null
   }
   const users = []
-  const seen = new Set()
+  const seen = new Set<string>()
   for (const session of sessions) {
     if (!seen.has(session.user)) {
       users.push(session.user)
@@ -508,14 +553,14 @@ const PSEUDO_FILESYSTEMS = new Set([
   'ramfs', 'securityfs', 'squashfs', 'sysfs', 'tmpfs'
 ])
 
-function decodeMount (value) {
+function decodeMount (value: string) {
   return value
     .replace(/\\040/g, ' ')
     .replace(/\\011/g, '\t')
     .replace(/\\134/g, '\\')
 }
 
-function diskFromFields (filesystem, fields) {
+function diskFromFields (filesystem: string | null, fields: string[]) {
   const percentIndex = fields.findIndex(field => /^\d+%$/.test(field))
   if (percentIndex < 3 || percentIndex === fields.length - 1) {
     return null
@@ -525,7 +570,7 @@ function diskFromFields (filesystem, fields) {
   const availableBlocks = numeric(fields[percentIndex - 1])
   const percent = numeric(fields[percentIndex].slice(0, -1))
   const mount = decodeMount(fields.slice(percentIndex + 1).join(' '))
-  if ([blocks, usedBlocks, availableBlocks, percent].some(value => value === null) || !mount) {
+  if (blocks === null || usedBlocks === null || availableBlocks === null || percent === null || !mount) {
     return null
   }
   const filesystemName = filesystem || fields.slice(0, percentIndex - 3).join(' ')
@@ -542,7 +587,9 @@ function diskFromFields (filesystem, fields) {
   }
 }
 
-function isRelevantDisk (disk) {
+export type Disk = NonNullable<ReturnType<typeof diskFromFields>>
+
+function isRelevantDisk (disk: Disk) {
   const fs = disk.filesystem.toLowerCase()
   if (fs === 'overlay') {
     return disk.mount === '/'
@@ -550,7 +597,7 @@ function isRelevantDisk (disk) {
   return !PSEUDO_FILESYSTEMS.has(fs)
 }
 
-export function parseDisks (input) {
+export function parseDisks (input: unknown) {
   const result = commandResult(input)
   if (!result.ok || !result.text.trim()) {
     return null
@@ -584,7 +631,7 @@ export function parseDisks (input) {
   return sawHeader || disks.length ? disks : null
 }
 
-export function parseActivities (input) {
+export function parseActivities (input: unknown) {
   const result = commandResult(input)
   if (!result.ok || !result.text.trim()) {
     return null
@@ -628,12 +675,14 @@ export function parseActivities (input) {
 // filtering on "nginx" keeps every worker, whatever its arguments.
 // Kernel threads are bracketed (`[kworker/0:1]`) and carry a slash of their own,
 // so they are returned whole instead of being cut at it.
-export function commandName (cmd) {
+export function commandName (cmd?: string) {
   const first = String(cmd || '').trim().split(/\s+/)[0] || ''
-  return first.startsWith('[') ? first : first.split('/').pop()
+  return first.startsWith('[') ? first : first.split('/').pop() || ''
 }
 
-export function getUsageLevel (value, previous = 'normal') {
+export type UsageLevel = 'unknown' | 'normal' | 'warning' | 'critical'
+
+export function getUsageLevel (value: number | null, previous: UsageLevel = 'normal'): UsageLevel {
   const number = numeric(value)
   if (number === null || number < 0) {
     return 'unknown'
@@ -656,12 +705,12 @@ export function getUsageLevel (value, previous = 'normal') {
   return 'normal'
 }
 
-function compactNumber (value, decimals) {
+function compactNumber (value: number, decimals: number) {
   const rounded = Number(value.toFixed(decimals))
   return String(rounded)
 }
 
-export function formatBytes (value) {
+export function formatBytes (value: number | null | undefined) {
   const bytes = numeric(value)
   if (bytes === null || bytes < 0) {
     return '—'
@@ -673,7 +722,7 @@ export function formatBytes (value) {
     scaled /= 1024
     index += 1
   }
-  const decimalsOf = (n, i) => i === 0 ? 0 : n >= 100 ? 0 : n >= 10 ? 1 : 2
+  const decimalsOf = (n: number, i: number) => i === 0 ? 0 : n >= 100 ? 0 : n >= 10 ? 1 : 2
   // 1023.6 KiB rounds to "1024 KiB", so move up a unit when the rounded
   // value reaches 1024
   if (Number(scaled.toFixed(decimalsOf(scaled, index))) >= 1024 && index < units.length - 1) {
@@ -683,12 +732,12 @@ export function formatBytes (value) {
   return `${compactNumber(scaled, decimalsOf(scaled, index))} ${units[index]}`
 }
 
-export function formatRate (value) {
+export function formatRate (value: number | null | undefined) {
   const bytes = numeric(value)
   return bytes === null || bytes < 0 ? '—' : `${formatBytes(bytes)}/s`
 }
 
-export function formatDuration (value) {
+export function formatDuration (value: number | null | undefined) {
   const seconds = numeric(value)
   if (seconds === null || seconds < 0) {
     return '—'
@@ -725,6 +774,63 @@ export const MONITOR_ITEM_GROUP = {
   swap: 'memory',
   network: 'network',
   activities: 'activities'
+} as const satisfies Record<string, MonitorGroupName>
+
+export type MonitorItemId = keyof typeof MONITOR_ITEM_GROUP
+
+export function isMonitorItemId (id: unknown): id is MonitorItemId {
+  return typeof id === 'string' && Object.hasOwn(MONITOR_ITEM_GROUP, id)
+}
+
+// The local info panel supplies the shell fields in place of uname's sysname.
+export interface SysInfo {
+  os: string
+  hostname: string
+  kernel: string
+  arch: string
+  sysname?: string
+  shell?: string
+  shellVersion?: string
+}
+
+interface MonitorData {
+  sysinfo: SysInfo
+  cpu: number
+  memory: NonNullable<ReturnType<typeof parseMemory>>
+  network: NonNullable<ReturnType<typeof deriveNetworkRates>>
+  uptime: NonNullable<ReturnType<typeof parseUptime>>
+  users: NonNullable<ReturnType<typeof parseUsers>>
+  disks: Disk[]
+  activities: NonNullable<ReturnType<typeof parseActivities>>
+}
+
+export type Activity = MonitorData['activities'][number]
+export type UserSession = MonitorData['users']['sessions'][number]
+export type NetworkInterface = MonitorData['network']['interfaces'][number]
+
+export interface MonitorGroup<Name extends MonitorGroupName = MonitorGroupName> {
+  status: 'idle' | 'loading' | 'ready' | 'stale' | 'error' | 'unsupported'
+  data: MonitorData[Name] | null
+  updatedAt: number | null
+  error: string | null
+}
+
+export interface MonitorLevels {
+  cpu: UsageLevel
+  memory: UsageLevel
+  disks: Record<string, UsageLevel>
+}
+
+export interface CpuSample {
+  timestamp: number
+  value: number
+}
+
+export interface MonitorSnapshot {
+  sessionId: string
+  groups: { [Name in MonitorGroupName]: MonitorGroup<Name> }
+  cpuHistory: CpuSample[]
+  levels: MonitorLevels
 }
 
 const DISK_PRIORITY = ['/', '/home', '/var', '/data']
@@ -739,7 +845,7 @@ export const INFO_PANEL_ITEM_IDS = Object.freeze([
   'network',
   'disks',
   'users'
-])
+] as const)
 
 const INFO_PANEL_ORDER = [
   'hostname',
@@ -751,9 +857,9 @@ const INFO_PANEL_ORDER = [
   'network',
   'disks',
   'users'
-]
+] as const satisfies readonly MonitorItemId[]
 
-export function groupOf (snapshot, name) {
+export function groupOf<Name extends MonitorGroupName> (snapshot: MonitorSnapshot, name: Name): MonitorGroup<Name> {
   return snapshot.groups[name] || {
     status: 'idle',
     data: null,
@@ -762,7 +868,7 @@ export function groupOf (snapshot, name) {
   }
 }
 
-export function sortDisks (disks) {
+export function sortDisks (disks: Disk[] | null) {
   return [...(Array.isArray(disks) ? disks : [])].sort((a, b) => {
     const ai = DISK_PRIORITY.indexOf(a.mount)
     const bi = DISK_PRIORITY.indexOf(b.mount)
@@ -772,12 +878,26 @@ export function sortDisks (disks) {
   })
 }
 
-export function getInfoPanelItems (items = []) {
+export function getInfoPanelItems (items: readonly string[] = []) {
   const selected = new Set(['hostname', ...items.map(id => id === 'mem' ? 'memory' : id)])
   if (selected.has('memory')) selected.delete('swap')
   // Always render in the fixed order, no matter how the user toggled them
   return INFO_PANEL_ORDER.filter(id => selected.has(id) && MONITOR_ITEM_GROUP[id])
 }
+
+export interface TableFilterColumn<Row> {
+  key: string
+  title: string
+  filterValue?: (row: Row) => unknown
+}
+
+export interface TableFilterGroup {
+  key: string
+  title: string
+  values: string[]
+}
+
+export type TableFilterSelection = Record<string, string[]>
 
 // Table filtering is opt-in per column through `filterValue(row)`: only
 // categorical columns declare it. A checklist of distinct CPU percentages or
@@ -785,13 +905,13 @@ export function getInfoPanelItems (items = []) {
 // narrows a 300 row `ps` output down to the interesting part.
 // `filterValue` is also what the row is matched on, so it may differ from what
 // the cell renders (see commandName above).
-export function buildTableFilters (columns, rows) {
-  const groups = []
+export function buildTableFilters<Row> (columns: TableFilterColumn<Row>[], rows: Row[]) {
+  const groups: TableFilterGroup[] = []
   for (const column of columns) {
     if (typeof column.filterValue !== 'function') {
       continue
     }
-    const values = new Set()
+    const values = new Set<string>()
     for (const row of rows) {
       const value = column.filterValue(row)
       if (value !== null && value !== undefined && value !== '') {
@@ -814,7 +934,7 @@ export function buildTableFilters (columns, rows) {
 // `selected` maps a column key to the checked values. Columns are checked in
 // order and a row must satisfy every active column (AND across columns, OR
 // within one), which is what a checklist per column means.
-export function applyTableFilters (rows, columns, selected) {
+export function applyTableFilters<Row> (rows: Row[], columns: TableFilterColumn<Row>[], selected?: TableFilterSelection | null) {
   const active = Object.entries(selected || {})
     .filter(([, values]) => Array.isArray(values) && values.length)
   if (!active.length) {
@@ -831,7 +951,7 @@ export function applyTableFilters (rows, columns, selected) {
   }))
 }
 
-export function countTableFilters (selected) {
+export function countTableFilters (selected?: TableFilterSelection | null) {
   return Object.values(selected || {})
     .reduce((total, values) => total + (Array.isArray(values) ? values.length : 0), 0)
 }

@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 test('Info panel suppresses the bar without changing the saved preference', async () => {
-  const { isRemoteMonitorBarVisible } = await import('../../client/components/remote-monitor/visibility.js')
+  const { isRemoteMonitorBarVisible } = await import('../../client/components/remote-monitor/visibility.ts')
   const tab = { id: 'ssh', type: 'ssh', host: 'example.test', pane: 'terminal' }
   const store = {
     activeTabId: tab.id,

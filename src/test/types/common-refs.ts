@@ -7,6 +7,11 @@ import type { ComponentProps } from 'react'
 import type RemoteSessionShell from '../../client/components/common/remote-session-shell'
 
 const tab = window.store.tabs[0]
+const localInfo = { id: tab.id, pid: tab.id, logName: 'session', isActive: true }
+window.store.terminalInfoProps = localInfo
+window.store.terminalInfoProps = { ...localInfo, isRemote: tab.host }
+// @ts-expect-error Terminal.isRemote() supplies the hostname.
+window.store.terminalInfoProps = { ...localInfo, isRemote: true }
 getTerminalRef(tab.id)?.zoom(-1)
 getSftpRef(tab.id)?.localListDebounce()
 getTabRef(tab.id)?.props.tab.id.trim()
@@ -42,7 +47,10 @@ sharedSshRequests.set(tab, { pid: 'source' })
 
 // Terminal instances register before lazy xterm imports resolve.
 refs.add('term-info-example', { setState () {} })
+refs.get('term-info-example')?.setState({ saveTerminalLogToFile: true })
+// @ts-expect-error Recording state lives on the terminal, not the info panel.
 refs.get('term-info-example')?.setState({ recording: true })
+getTerminalRef(tab.id)?.setState({ recording: true })
 refs.get('term-example')?.zoom(1)
 getTerminalRef(tab.id)?.term?.selectAll()
 // @ts-expect-error An info panel cannot register as a terminal.

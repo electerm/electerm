@@ -1,6 +1,6 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
 import { auto } from 'manate/react'
-import { Button, Popconfirm, Table } from 'antd'
+import { Button, Popconfirm, Table, type TableColumnType } from 'antd'
 import {
   BarChartOutlined,
   CloseCircleOutlined,
@@ -17,14 +17,43 @@ import {
   formatRate,
   groupOf,
   selectPrimaryNetwork,
-  sortDisks
+  sortDisks,
+  type Activity,
+  type CpuSample,
+  type Disk,
+  type MonitorGroup,
+  type MonitorLevels,
+  type MonitorSnapshot,
+  type NetworkInterface,
+  type TableFilterColumn,
+  type TableFilterSelection,
+  type UsageLevel,
+  type UserSession
 } from './monitor-model'
 import TableFilter from './table-filter'
-import { refreshCustomWatcher } from './custom-watcher-pool'
+import { refreshCustomWatcher, type WatcherState } from './custom-watcher-pool'
+import type { Watcher, watcherDetailMap } from '../../common/custom-watcher'
 import { copy } from '../../common/clipboard'
 import './monitor-details.styl'
 
 const e = window.translate
+
+interface MonitorDetailsProps {
+  id: string
+  snapshot: MonitorSnapshot
+  tab: { id?: string, host?: string }
+  config: { hideIP?: boolean }
+  levels?: MonitorLevels
+  onClose?: () => void
+  includeActivity?: boolean
+  onKillProcess?: (pid: number) => void
+  onFilterOpen?: (open: boolean) => void
+  customWatchers?: ReturnType<typeof watcherDetailMap<Watcher, WatcherState>>
+}
+
+type DetailColumn<Row> = TableColumnType<Row> & TableFilterColumn<Row> & {
+  copyValue?: (row: Row) => string | number
+}
 
 // The monitor bar shows these details in a hover popover, and a hover popover
 // closes as soon as the pointer leaves it -- which is exactly what happens when
@@ -32,13 +61,21 @@ const e = window.translate
 // is a portal outside the popover. The bar subscribes here to keep the popover
 // open while the checklist is up; the info panel has no popover and passes
 // nothing, so the context defaults to a no-op.
-const FilterOpenContext = createContext(null)
+const FilterOpenContext = createContext<MonitorDetailsProps['onFilterOpen']>(undefined)
 
 // store.isMobile is the global 600px rule (mobileBreakpoint in ../../common/constants.js),
 // used instead of antd's own `responsive` breakpoints so there is a single source of truth.
-const desktopOnly = columns => window.store.isMobile ? [] : columns
+function desktopOnly<Row> (columns: DetailColumn<Row>[]) {
+  return window.store.isMobile ? [] : columns
+}
 
-export function Sparkline ({ history, level = 'normal', large = false }) {
+interface SparklineProps {
+  history: readonly CpuSample[]
+  level?: UsageLevel
+  large?: boolean
+}
+
+export function Sparkline ({ history, level = 'normal', large = false }: SparklineProps) {
   if (!history.length) {
     return <span className='remote-monitor-empty'>—</span>
   }
@@ -47,8 +84,8 @@ export function Sparkline ({ history, level = 'normal', large = false }) {
   const start = history[0].timestamp
   const end = history[history.length - 1].timestamp
   const span = Math.max(1, end - start)
-  const segments = []
-  let current = []
+  const segments: string[][] = []
+  let current: string[] = []
   history.forEach((sample, index) => {
     if (index && sample.timestamp - history[index - 1].timestamp > 12000) {
       if (current.length) segments.push(current)
@@ -85,7 +122,7 @@ export function Sparkline ({ history, level = 'normal', large = false }) {
   )
 }
 
-function DetailRows ({ rows }) {
+function DetailRows ({ rows }: { rows: [string, string | null | undefined][] }) {
   return (
     <dl className='remote-monitor-detail-rows'>
       {
@@ -114,7 +151,7 @@ function DetailRows ({ rows }) {
 // realistic minimum instead of collapsing to just the fixed columns.
 const FLEX_COLUMN_MIN_WIDTH = 100
 
-const minTableWidth = columns => columns.reduce(
+const minTableWidth = (columns: { width?: string | number }[]) => columns.reduce(
   (sum, column) => sum + (typeof column.width === 'number' ? column.width : FLEX_COLUMN_MIN_WIDTH),
   0
 )
@@ -131,8 +168,8 @@ const DEFAULT_MAX_ROWS = 10
 // filter would only ever search the first page.
 // antd's own `column.filters` is not used: it filters after the cap, and a funnel
 // in every 52-96px column of a 464px popover would fight the column titles.
-function useTableFilter (columns, rows) {
-  const [selected, setSelected] = useState({})
+function useTableFilter<Row> (columns: DetailColumn<Row>[], rows: Row[]) {
+  const [selected, setSelected] = useState<TableFilterSelection>({})
   return {
     groups: buildTableFilters(columns, rows),
     selected,
@@ -142,7 +179,13 @@ function useTableFilter (columns, rows) {
 }
 
 // The section title, with the filter funnel sitting right beside it.
-function DetailHeading ({ title, filter, extra }) {
+interface DetailHeadingProps {
+  title: string
+  filter?: ReturnType<typeof useTableFilter>
+  extra?: ReactNode
+}
+
+function DetailHeading ({ title, filter, extra }: DetailHeadingProps) {
   const onFilterOpenChange = useContext(FilterOpenContext)
   return (
     <div className='remote-monitor-detail-heading'>
@@ -166,7 +209,14 @@ function DetailHeading ({ title, filter, extra }) {
 
 // antd Table gives us column ellipsis and the compact size for free, so no
 // hand rolled markup or table css is needed here.
-function DetailTable ({ columns, rows, rowKey, maxRows = DEFAULT_MAX_ROWS }) {
+interface DetailTableProps<Row> {
+  columns: DetailColumn<Row>[]
+  rows: Row[]
+  rowKey: (row: Row) => string | number
+  maxRows?: number
+}
+
+function DetailTable<Row extends object> ({ columns, rows, rowKey, maxRows = DEFAULT_MAX_ROWS }: DetailTableProps<Row>) {
   const [showAll, setShowAll] = useState(false)
   const mergedColumns = columns.map(toAntdColumn)
   const collapsible = rows.length > maxRows
@@ -175,7 +225,7 @@ function DetailTable ({ columns, rows, rowKey, maxRows = DEFAULT_MAX_ROWS }) {
     : rows
   return (
     <>
-      <Table
+      <Table<Row>
         className='remote-monitor-table'
         columns={mergedColumns}
         dataSource={visibleRows}
@@ -219,7 +269,7 @@ function DetailTable ({ columns, rows, rowKey, maxRows = DEFAULT_MAX_ROWS }) {
 // never clobbers the clipboard by accident.
 // `filterValue` is ours as well and is stripped here so a column definition stays a
 // plain antd column once it reaches the Table.
-function toAntdColumn (column) {
+function toAntdColumn<Row> (column: DetailColumn<Row>): TableColumnType<Row> {
   const { copyValue, filterValue, ...rest } = column
   if (!copyValue) {
     return rest
@@ -238,12 +288,12 @@ function toAntdColumn (column) {
   }
 }
 
-function GroupState ({ group }) {
+function GroupState ({ group }: { group: MonitorGroup }) {
   if (group.data !== null && group.data !== undefined) {
     if (group.status === 'stale') {
       return (
         <div className='remote-monitor-detail-state remote-monitor-level-warning'>
-          {e('stale')}: {new Date(group.updatedAt).toLocaleTimeString()}
+          {e('stale')}: {new Date(group.updatedAt ?? 0).toLocaleTimeString()}
         </div>
       )
     }
@@ -257,27 +307,34 @@ function GroupState ({ group }) {
   return <div className='remote-monitor-detail-state'>{text}</div>
 }
 
-function ActivityDetails ({ group, sortBy, onKillProcess, title }) {
+interface ActivityDetailsProps {
+  group: MonitorGroup<'activities'>
+  sortBy?: 'memory' | 'cpu'
+  onKillProcess?: MonitorDetailsProps['onKillProcess']
+  title: string
+}
+
+function ActivityDetails ({ group, sortBy, onKillProcess, title }: ActivityDetailsProps) {
   const activities = Array.isArray(group.data) ? [...group.data] : []
   activities.sort(sortBy === 'memory'
     ? (a, b) => b.memBytes - a.memBytes || b.cpu - a.cpu
     : (a, b) => b.cpu - a.cpu || b.memBytes - a.memBytes)
-  const columns = [
+  const columns: DetailColumn<Activity>[] = [
     ...(onKillProcess
       ? [{
-          key: 'kill',
-          title: '',
-          width: 32,
-          align: 'center',
-          render: (_, row) => (
-            <Popconfirm title={`${e('close')} pid: ${row.pid}?`} onConfirm={() => onKillProcess(row.pid)}>
-              <Button size='small' type='text' icon={<CloseCircleOutlined />} aria-label={`${e('close')} ${row.pid}`} />
-            </Popconfirm>
-          )
-        }]
+        key: 'kill',
+        title: '',
+        width: 32,
+        align: 'center',
+        render: (_, row) => (
+          <Popconfirm title={`${e('close')} pid: ${row.pid}?`} onConfirm={() => onKillProcess(row.pid)}>
+            <Button size='small' type='text' icon={<CloseCircleOutlined />} aria-label={`${e('close')} ${row.pid}`} />
+          </Popconfirm>
+        )
+      }] satisfies DetailColumn<Activity>[]
       : []),
     { key: 'pid', title: 'PID', dataIndex: 'pid', width: 60, copyValue: row => row.pid },
-    ...desktopOnly([{ key: 'user', title: e('users'), dataIndex: 'user', ellipsis: true, width: 64, copyValue: row => row.user, filterValue: row => row.user }]),
+    ...desktopOnly<Activity>([{ key: 'user', title: e('users'), dataIndex: 'user', ellipsis: true, width: 64, copyValue: row => row.user, filterValue: row => row.user }]),
     { key: 'cpu', title: 'CPU', width: 52, render: (_, row) => `${row.cpu}%`, copyValue: row => `${row.cpu}%` },
     { key: 'memory', title: e('memory'), width: 72, render: (_, row) => formatBytes(row.memBytes), copyValue: row => formatBytes(row.memBytes) },
     { key: 'process', title: e('process'), dataIndex: 'cmd', ellipsis: true, copyValue: row => row.cmd, filterValue: row => commandName(row.cmd) }
@@ -304,7 +361,13 @@ function ActivityDetails ({ group, sortBy, onKillProcess, title }) {
   )
 }
 
-function CpuDetail ({ snapshot, includeActivity, level }) {
+interface CpuDetailProps {
+  snapshot: MonitorSnapshot
+  includeActivity?: boolean
+  level: UsageLevel
+}
+
+function CpuDetail ({ snapshot, includeActivity, level }: CpuDetailProps) {
   const group = groupOf(snapshot, 'cpu')
   const values = snapshot.cpuHistory.map(sample => sample.value)
   const average = values.length
@@ -314,7 +377,7 @@ function CpuDetail ({ snapshot, includeActivity, level }) {
     <>
       <GroupState group={group} />
       {
-        Number.isFinite(group.data)
+        group.data !== null && Number.isFinite(group.data)
           ? (
             <>
               <DetailRows rows={[
@@ -336,7 +399,13 @@ function CpuDetail ({ snapshot, includeActivity, level }) {
   )
 }
 
-function MemoryDetail ({ snapshot, includeActivity, swapOnly }) {
+interface MemoryDetailProps {
+  snapshot: MonitorSnapshot
+  includeActivity: boolean
+  swapOnly: boolean
+}
+
+function MemoryDetail ({ snapshot, includeActivity, swapOnly }: MemoryDetailProps) {
   const group = groupOf(snapshot, 'memory')
   const memory = group.data
   return (
@@ -361,12 +430,22 @@ function MemoryDetail ({ snapshot, includeActivity, swapOnly }) {
   )
 }
 
-function NetworkDetail ({ snapshot, direction, hideIP, title }) {
+interface AddressDetailProps {
+  snapshot: MonitorSnapshot
+  hideIP?: boolean
+  title: string
+}
+
+interface NetworkDetailProps extends AddressDetailProps {
+  direction: 'network' | 'download' | 'upload'
+}
+
+function NetworkDetail ({ snapshot, direction, hideIP, title }: NetworkDetailProps) {
   const group = groupOf(snapshot, 'network')
   const network = group.data
   const primary = selectPrimaryNetwork(network)
   const directions = direction === 'network' ? ['upload', 'download'] : [direction]
-  const columns = [
+  const columns: DetailColumn<NetworkInterface>[] = [
     {
       key: 'name',
       title: e('interface'),
@@ -378,14 +457,14 @@ function NetworkDetail ({ snapshot, direction, hideIP, title }) {
     ...(hideIP
       ? []
       : [{
-          key: 'address',
-          title: e('address'),
-          width: 96,
-          ellipsis: true,
-          filterValue: row => row.ipv4,
-          render: (_, row) => row.ipv4 || '—'
-        }]),
-    ...directions.flatMap(direction => {
+        key: 'address',
+        title: e('address'),
+        width: 96,
+        ellipsis: true,
+        filterValue: row => row.ipv4,
+        render: (_, row) => row.ipv4 || '—'
+      }] satisfies DetailColumn<NetworkInterface>[]),
+    ...directions.flatMap<DetailColumn<NetworkInterface>>(direction => {
       const upload = direction === 'upload'
       return [
         {
@@ -394,7 +473,7 @@ function NetworkDetail ({ snapshot, direction, hideIP, title }) {
           width: 68,
           render: (_, row) => formatRate(upload ? row.txRate : row.rxRate)
         },
-        ...desktopOnly([
+        ...desktopOnly<NetworkInterface>([
           {
             key: `${direction}-total`,
             title: upload ? e('sent') : e('received'),
@@ -431,16 +510,16 @@ function NetworkDetail ({ snapshot, direction, hideIP, title }) {
   )
 }
 
-function UsersDetail ({ snapshot, hideIP, title }) {
+function UsersDetail ({ snapshot, hideIP, title }: AddressDetailProps) {
   const group = groupOf(snapshot, 'users')
   const users = group.data
-  const columns = [
+  const columns: DetailColumn<UserSession>[] = [
     { key: 'user', title: e('users'), dataIndex: 'user', ellipsis: true, width: 80, filterValue: row => row.user },
-    ...desktopOnly([{ key: 'terminal', title: 'TTY', width: 64, ellipsis: true, render: (_, row) => row.terminal || '—', filterValue: row => row.terminal }]),
+    ...desktopOnly<UserSession>([{ key: 'terminal', title: 'TTY', width: 64, ellipsis: true, render: (_, row) => row.terminal || '—', filterValue: row => row.terminal }]),
     { key: 'time', title: e('sessions'), width: 116, ellipsis: true, render: (_, row) => row.loginTime || '—' },
     ...(hideIP
       ? []
-      : desktopOnly([{ key: 'source', title: e('address'), width: 96, ellipsis: true, render: (_, row) => row.source || '—', filterValue: row => row.source }]))
+      : desktopOnly<UserSession>([{ key: 'source', title: e('address'), width: 96, ellipsis: true, render: (_, row) => row.source || '—', filterValue: row => row.source }]))
   ]
   const filter = useTableFilter(columns, users?.sessions || [])
   return (
@@ -464,16 +543,22 @@ function UsersDetail ({ snapshot, hideIP, title }) {
   )
 }
 
-function DisksDetail ({ snapshot, levels, title }) {
+interface DisksDetailProps {
+  snapshot: MonitorSnapshot
+  levels: MonitorLevels['disks']
+  title: string
+}
+
+function DisksDetail ({ snapshot, levels, title }: DisksDetailProps) {
   const group = groupOf(snapshot, 'disks')
   const disks = sortDisks(group.data)
-  const columns = [
+  const columns: DetailColumn<Disk>[] = [
     { key: 'mount', title: e('mount'), dataIndex: 'mount', ellipsis: true, width: 72, filterValue: row => row.mount },
     { key: 'usage', title: e('used'), width: 60, render: (_, row) => <span className={`remote-monitor-level-${levels[row.mount] || 'unknown'}`}>{row.percent}%</span> },
     { key: 'used', title: e('used'), width: 72, ellipsis: true, render: (_, row) => formatBytes(row.usedBytes) },
-    ...desktopOnly([{ key: 'available', title: e('available'), width: 76, ellipsis: true, render: (_, row) => formatBytes(row.availableBytes) }]),
+    ...desktopOnly<Disk>([{ key: 'available', title: e('available'), width: 76, ellipsis: true, render: (_, row) => formatBytes(row.availableBytes) }]),
     { key: 'total', title: e('total'), width: 72, ellipsis: true, render: (_, row) => formatBytes(row.totalBytes) },
-    ...desktopOnly([{ key: 'filesystem', title: e('filesystem'), dataIndex: 'filesystem', ellipsis: true, width: 100, filterValue: row => row.filesystem }])
+    ...desktopOnly<Disk>([{ key: 'filesystem', title: e('filesystem'), dataIndex: 'filesystem', ellipsis: true, width: 100, filterValue: row => row.filesystem }])
   ]
   const filter = useTableFilter(columns, disks)
   return (
@@ -495,7 +580,7 @@ function DisksDetail ({ snapshot, levels, title }) {
   )
 }
 
-function formatUpdatedTime (value) {
+function formatUpdatedTime (value: number | null | undefined) {
   if (!value) {
     return null
   }
@@ -503,7 +588,9 @@ function formatUpdatedTime (value) {
 }
 
 // The interval can be minutes long, so the popover carries a manual run button.
-function WatcherRefreshButton ({ onRefresh }) {
+type WatcherRefresh = (() => void) | null
+
+function WatcherRefreshButton ({ onRefresh }: { onRefresh: WatcherRefresh }) {
   if (!onRefresh) {
     return null
   }
@@ -520,7 +607,7 @@ function WatcherRefreshButton ({ onRefresh }) {
   )
 }
 
-function WatcherError ({ error }) {
+function WatcherError ({ error }: { error?: string | null }) {
   if (!error) {
     return null
   }
@@ -533,14 +620,14 @@ function WatcherError ({ error }) {
 
 // "Loading" only applies while there is nothing to show: once output exists it
 // stays on screen through a refresh.
-function WatcherPlaceholder ({ output, error }) {
+function WatcherPlaceholder ({ output, error }: { output: string, error?: string | null }) {
   if (output || error) {
     return null
   }
   return <div className='remote-monitor-detail-state'>{e('loading')}</div>
 }
 
-function WatcherOutput ({ output }) {
+function WatcherOutput ({ output }: { output: string }) {
   if (!output) {
     return null
   }
@@ -554,18 +641,25 @@ function WatcherOutput ({ output }) {
   )
 }
 
-function watcherRefreshHandler (tab, id) {
-  if (!tab || !tab.id) {
+function watcherRefreshHandler (tab: MonitorDetailsProps['tab'], id: string) {
+  const sessionId = tab?.id
+  if (!sessionId) {
     return null
   }
-  return () => refreshCustomWatcher(tab.id, id)
+  return () => refreshCustomWatcher(sessionId, id)
 }
 
 // A bookmark watcher has no schema to render: the command decides the output, so
 // it is shown verbatim in a monospace block that can be scrolled and copied.
 // `watch`-style full-screen tools cannot run over an exec channel, which is why
 // the bookmark form unwraps them and the app owns the refresh loop.
-function WatcherDetail ({ watcher, state, onRefresh }) {
+interface WatcherDetailProps {
+  watcher: Watcher
+  state?: WatcherState
+  onRefresh: WatcherRefresh
+}
+
+function WatcherDetail ({ watcher, state, onRefresh }: WatcherDetailProps) {
   const output = state?.output || ''
   const error = state?.error
   return (
@@ -588,7 +682,9 @@ function WatcherDetail ({ watcher, state, onRefresh }) {
 }
 
 // auto so a resize that flips store.isMobile re-renders the columns right away
-export default auto(function MonitorDetails ({ id, snapshot, tab, config, levels, onClose, includeActivity = true, onKillProcess, onFilterOpen, customWatchers = {} }) {
+export default auto(function MonitorDetails ({
+  id, snapshot, tab, config, levels = snapshot.levels, onClose, includeActivity = true, onKillProcess, onFilterOpen, customWatchers = {}
+}: MonitorDetailsProps) {
   const sysInfo = groupOf(snapshot, 'sysinfo')
   const custom = customWatchers[id]
   let body

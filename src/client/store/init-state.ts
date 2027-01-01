@@ -132,6 +132,15 @@ export interface StoreTab extends Bookmark {
   sshSftpSplitView?: boolean
 }
 
+export interface TerminalInfoData {
+  pid: string
+  id: string
+  logName: string
+  // Terminal.isRemote() returns the host. Local info can omit it after a deep copy.
+  isRemote?: StoreTab['host']
+  isActive: boolean
+}
+
 export interface HistoryEntry {
   id: DataId
   tab?: Partial<StoreTab>
@@ -314,7 +323,7 @@ export default function initState () {
     activeTabId1: '',
     activeTabId2: '',
     activeTabId3: '',
-    terminalInfoProps: {} as StoreRecord,
+    terminalInfoProps: {} as TerminalInfoData | { pid?: undefined },
     rightPanelVisible: false,
     rightPanelTab: 'info',
 

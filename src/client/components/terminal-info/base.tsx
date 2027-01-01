@@ -6,16 +6,29 @@ import ItemFilter from '../common/item-filter'
 import SwitchLabel from '../common/switch'
 import { INFO_PANEL_ITEM_IDS } from '../remote-monitor/monitor-model'
 import { setWatcherEnabled } from '../remote-monitor/watcher-toggle'
-import { watcherLabels } from '../../common/custom-watcher'
+import { watcherLabels, type Watcher } from '../../common/custom-watcher'
 import { toggleTerminalLog, toggleTerminalLogTimestamp } from '../terminal/terminal-apis'
 import { refs, getTerminalRef } from '../common/ref'
 import ShowItem from '../common/show-item'
 import { osResolve } from '../../common/resolve'
 import createDefaultLogPath from '../../common/default-log-path'
+import type { StoreTab, TerminalInfoData } from '../../store/init-state'
+import type { TerminalSnapshot } from '../../types/tab-move'
 
 const e = window.translate
 
-export default class TerminalInfoBase extends Component {
+interface Props extends TerminalInfoData {
+  tab: StoreTab
+  showInfoFilter: boolean
+  terminalInfos?: readonly string[]
+  watchers: readonly Watcher[]
+}
+
+type Logging = Pick<TerminalSnapshot['logging'], 'saveTerminalLogToFile' | 'addTimeStampToTermLog' | 'logPath' | 'logFileName'>
+
+export default class TerminalInfoBase extends Component<Props, Logging> {
+  declare timer?: ReturnType<typeof setTimeout>
+
   state = {
     saveTerminalLogToFile: false,
     addTimeStampToTermLog: false,
@@ -25,14 +38,14 @@ export default class TerminalInfoBase extends Component {
 
   componentDidMount () {
     const { pid } = this.props
-    refs.add('term-info-' + pid, this)
+    refs.add(`term-info-${pid}`, this)
     this.getState()
   }
 
   componentWillUnmount () {
     clearTimeout(this.timer)
     const { pid } = this.props
-    refs.remove('term-info-' + pid)
+    refs.remove(`term-info-${pid}`)
   }
 
   handleToggleTimestamp = () => {
@@ -53,7 +66,7 @@ export default class TerminalInfoBase extends Component {
     })
   }
 
-  handleToggleInfo = (id) => {
+  handleToggleInfo = (id: string) => {
     // a watcher is not part of the panel's global item list: it belongs to the
     // bookmark, and switching it off stops it polling as well
     if (this.isWatcher(id)) {
@@ -69,7 +82,7 @@ export default class TerminalInfoBase extends Component {
     window.store.setTerminalInfos(INFO_PANEL_ITEM_IDS.filter(x => selected.has(x)))
   }
 
-  isWatcher (id) {
+  isWatcher (id: string) {
     const watchers = this.props.watchers || []
     return watchers.some(watcher => watcher.id === id)
   }
