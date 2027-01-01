@@ -34,6 +34,8 @@ store.setConfig({ theme: 'default', favoriteThemeIds: [1, 'a'] }, 2)
 store.setConfig({ skipVersion: '8.1.0', keywords: [{ keyword: 'ok', color: 'green' }] })
 store.updateConfig({ shortcuts: { newTab_shortcut: 'ctrl+t' } })
 store.setLayout('c2', false)
+// @ts-expect-error Only layouts with a split configuration can be activated.
+store.setLayout('c4')
 // @ts-expect-error A config write version is numeric.
 store.setConfig({}, '1')
 

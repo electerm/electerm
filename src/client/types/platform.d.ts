@@ -1,4 +1,5 @@
 import type { ThemeStore } from '../common/online-themes'
+import type { SplitLayout } from '../common/constants/layout'
 import type { SyncType } from '../common/constants/sync'
 import type { WebdavSettings } from '../common/webdav-origin'
 import type { DataId } from '../common/bookmark-types'
@@ -179,7 +180,7 @@ export interface PendingStoreMethods extends Omit<ThemeStore, 'terminalThemes'> 
   getBookmarkGroupsTotal(): StoreState['bookmarkGroups']
   openSettingModal(): void
   setConfig(updates: Partial<StoreConfig>, version?: number): void
-  setLayout(layout: string, redistribute?: boolean): void
+  setLayout(layout: SplitLayout, redistribute?: boolean): void
   getSidebarList(tab: SettingName): StoreRecord[]
 }
 
