@@ -1,4 +1,24 @@
-export const defaultAIPresets = [
+export interface AIPreset {
+  id: string
+  nameAI: string
+  baseURLAI: string
+  baseURLAIs?: readonly string[]
+  apiPathAI: string
+  modelAI: string
+  modelAIs?: readonly (string | { value: string })[]
+  authHeaderNameAI: string
+  apiKeyAI?: string
+  pinned?: boolean
+  siteUrl?: string
+  siteUrlIsReferral?: boolean
+  ignoreCachedModels?: boolean
+  requiresApiKey?: boolean
+}
+
+type PresetEndpoint = Pick<AIPreset, 'baseURLAI'> & Partial<AIPreset>
+type BaseURL = string | null | undefined
+
+export const defaultAIPresets: AIPreset[] = [
   {
     id: 'x6',
     nameAI: 'x6.ai',
@@ -280,18 +300,18 @@ export const defaultAIPresets = [
   }
 ]
 
-export function formatAIPresetLinkLabel (label, preset) {
+export function formatAIPresetLinkLabel (label: string, preset?: Partial<AIPreset> | null) {
   return preset?.siteUrlIsReferral === true ? `${label} (referral link)` : label
 }
 
-export function normalizeAIBaseURL (url) {
+export function normalizeAIBaseURL (url: unknown) {
   return typeof url === 'string' ? url.trim().replace(/\/+$/, '') : ''
 }
 
 // A provider can be reachable at several hosts (Infistar's two domains,
 // MiniMax's older host). `baseURLAI` stays the single value the form saves;
 // the list only drives preset matching and the API URL picker.
-export function getPresetBaseURLs (preset) {
+export function getPresetBaseURLs (preset?: PresetEndpoint | null): readonly string[] {
   if (Array.isArray(preset?.baseURLAIs)) {
     return preset.baseURLAIs
   }
@@ -302,7 +322,7 @@ export function getPresetBaseURLs (preset) {
 // which also contains the build-injected custom preset. Trailing slashes and
 // alternate provider hosts all have to resolve to the same preset, or its
 // key link and curated model suggestions disappear.
-export function findAIPreset (url, presets = defaultAIPresets) {
+export function findAIPreset<P extends PresetEndpoint = AIPreset> (url: BaseURL, presets: readonly (P | AIPreset)[] = defaultAIPresets) {
   const target = normalizeAIBaseURL(url)
   return presets.find(p =>
     getPresetBaseURLs(p).some(u => normalizeAIBaseURL(u) === target))
@@ -310,7 +330,7 @@ export function findAIPreset (url, presets = defaultAIPresets) {
 
 // Built-in provider endpoints require credentials. An injected preset can
 // opt in when its endpoint also needs a key (for example, electerm desktop).
-export function requiresAIKey (url, customPreset = globalThis.window?.et?.defaultAIPreset) {
+export function requiresAIKey (url: BaseURL, customPreset: PresetEndpoint | null | undefined = globalThis.window?.et?.defaultAIPreset) {
   return !!findAIPreset(url) ||
     (customPreset?.requiresApiKey === true && !!findAIPreset(url, [customPreset]))
 }
@@ -320,7 +340,7 @@ export function requiresAIKey (url, customPreset = globalThis.window?.et?.defaul
 // is the user asking for the real list, so it is merged even for presets that
 // ignore cached lists. A cached list is not trusted the same way, because it can
 // still hold models the provider retired since it was saved.
-export function getAIModelOptions (baseURL, preset, cachedModels = [], fetched = false) {
+export function getAIModelOptions (baseURL: BaseURL, preset?: Partial<AIPreset> | null, cachedModels: readonly string[] = [], fetched = false) {
   const target = findAIPreset(baseURL) || preset
   const presetModels = (target?.modelAIs || [])
     .map(o => (typeof o === 'string' ? o : o.value))

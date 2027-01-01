@@ -11,6 +11,70 @@
 // Pure module -- no window / store access -- so it can be unit tested and so
 // the sender and the indicator cannot drift apart.
 
+import type { DataId, Identified } from '../../common/bookmark-types'
+import type { Attachment } from '../../types/database'
+
+export interface AIHistoryTurn extends Identified {
+  chatSessionId: string
+  timestamp: number
+  prompt: string
+  promptWithAttachments?: string
+  response: string
+  requestError?: string
+  attachments?: readonly Attachment[]
+  omitEarlierImages?: boolean
+  compressed?: boolean
+}
+
+type UserPart =
+  | { type: 'text', text: string }
+  | { type: 'image_url', image_url: { url: string } }
+  | { type: 'image_url', imageRef: { sessionId: string, file: string, key?: string, mime?: string } }
+
+interface ToolCall {
+  id: string
+  type?: 'function'
+  function: { name: string, arguments: string }
+}
+
+export type AIMessage =
+  | { role: 'system', content: string, tool_calls?: never }
+  | { role: 'user', content: string | UserPart[], tool_calls?: never }
+  | { role: 'tool', content: string, tool_call_id: string, tool_calls?: never }
+  | {
+      role: 'assistant'
+      content: string | null | { type: 'text' | 'output_text', text: string }[]
+      reasoning_content?: string
+      tool_calls?: ToolCall[]
+    }
+
+interface ToolSchema {
+  type: string
+  function: { name: string, description?: string, strict?: boolean, parameters?: object }
+}
+
+interface ContextOptions {
+  model?: string
+  contextLength?: number | string | null
+  tools?: readonly ToolSchema[] | null
+}
+
+interface ContextWindow {
+  size: number
+  source: 'config' | 'model' | 'default'
+}
+
+export interface AIContextInfo {
+  tokens: number
+  messagesTokens: number
+  toolsTokens: number
+  windowSize: number
+  windowSource: ContextWindow['source']
+  percent: number | null
+  model: string
+  measuredTokens: number | null
+}
+
 // Latin text and code average ~4 chars per token; 3.5 is the safe side.
 const CHARS_PER_TOKEN = 3.5
 // CJK is roughly one token per character (a little under for Chinese).
@@ -28,7 +92,7 @@ export const CONTEXT_DANGER_PERCENT = 80
 // Rough token count of a string. Never exact, never wildly wrong. Called on
 // the whole conversation every time it changes, so it stays a single pass
 // with one regex sweep rather than a per character test.
-export function estimateTokens (text) {
+export function estimateTokens (text: string | null | undefined) {
   if (!text) {
     return 0
   }
@@ -41,7 +105,7 @@ export function estimateTokens (text) {
 
 // Tokens for a message array in the OpenAI chat shape (which is also what the
 // anthropic / responses builders are fed before they re-shape it).
-export function estimateMessagesTokens (messages) {
+export function estimateMessagesTokens (messages: (AIMessage | null | undefined)[] | null | undefined) {
   if (!Array.isArray(messages)) {
     return 0
   }
@@ -76,7 +140,7 @@ export function estimateMessagesTokens (messages) {
 
 // Tool schemas are re-sent with every agent request and are far from free --
 // ignoring them would understate agent mode by a few thousand tokens.
-export function estimateToolsTokens (tools) {
+export function estimateToolsTokens (tools: ContextOptions['tools']) {
   if (!Array.isArray(tools) || !tools.length) {
     return 0
   }
@@ -91,7 +155,7 @@ export function estimateToolsTokens (tools) {
 // context window, and relays rename models freely, so this is a starting point:
 // the "Context length" field in the AI config always wins over it.
 // Longest / most specific pattern first -- the list is scanned in order.
-const MODEL_CONTEXT_WINDOWS = [
+const MODEL_CONTEXT_WINDOWS: [RegExp, number][] = [
   [/qwen-?long/, 10000000],
 
   // 1M class
@@ -134,7 +198,7 @@ const MODEL_CONTEXT_WINDOWS = [
 ]
 
 // Returns { size, source } where source is 'config' | 'model' | 'default'.
-export function getContextWindow (model, override) {
+export function getContextWindow (model?: string, override?: ContextOptions['contextLength']): ContextWindow {
   const declared = Number(override)
   if (declared > 0) {
     return { size: declared, source: 'config' }
@@ -146,6 +210,31 @@ export function getContextWindow (model, override) {
     }
   }
   return { size: DEFAULT_CONTEXT_WINDOW, source: 'default' }
+}
+
+interface SessionOptions {
+  history?: readonly AIHistoryTurn[] | null
+  chatSessionId?: string | null
+  upto?: number
+  role?: string
+  excludeId?: DataId | null
+}
+
+function userContent (entry: AIHistoryTurn, sessionId: string, omitImages: boolean) {
+  const text = entry.promptWithAttachments || entry.prompt
+  if (!entry.attachments?.length) return text
+  let parts: UserPart[] | undefined
+  for (const { imageFile, imageKey, imageType, dataUrl } of entry.attachments) {
+    if (!imageFile && !dataUrl) continue
+    if (omitImages) return text || '[Earlier image omitted]'
+    parts ??= text ? [{ type: 'text', text }] : []
+    if (imageFile) {
+      parts.push({ type: 'image_url', imageRef: { sessionId, file: imageFile, key: imageKey, mime: imageType } })
+    } else if (dataUrl) {
+      parts.push({ type: 'image_url', image_url: { url: dataUrl } })
+    }
+  }
+  return parts || text
 }
 
 // The single source of truth for "what gets sent": both the request in
@@ -166,7 +255,7 @@ export function buildSessionMessages ({
   upto = Infinity,
   role = '',
   excludeId = null
-}) {
+}: SessionOptions): AIMessage[] | null {
   if (!chatSessionId) {
     return null
   }
@@ -192,7 +281,7 @@ export function buildSessionMessages ({
     }
   }
 
-  const messages = [
+  const messages: AIMessage[] = [
     { role: 'system', content: role }
   ]
 
@@ -206,18 +295,7 @@ export function buildSessionMessages ({
         content: `Here is a summary of our previous conversation for context:\n\n${entry.response}`
       })
     } else {
-      const text = entry.promptWithAttachments || entry.prompt
-      const images = (entry.attachments || []).filter(a => a.imageFile || a.dataUrl)
-      const omitted = i < firstImageIndex && images.length > 0
-      const content = images.length && !omitted
-        ? [
-            ...(text ? [{ type: 'text', text }] : []),
-            ...images.map(a => a.imageFile
-              ? { type: 'image_url', imageRef: { sessionId: chatSessionId, file: a.imageFile, key: a.imageKey, mime: a.imageType } }
-              : { type: 'image_url', image_url: { url: a.dataUrl } })
-          ]
-        : (omitted && !text ? '[Earlier image omitted]' : text)
-      messages.push({ role: 'user', content })
+      messages.push({ role: 'user', content: userContent(entry, chatSessionId, i < firstImageIndex) })
       if (entry.response && entry.id !== excludeId) {
         messages.push({ role: 'assistant', content: entry.response })
       }
@@ -227,7 +305,11 @@ export function buildSessionMessages ({
 }
 
 // Agent mode keeps the session history but swaps in its own system prompt.
-export function buildAgentMessages ({ systemPrompt, conversationMessages, prompt }) {
+export function buildAgentMessages ({ systemPrompt, conversationMessages, prompt }: {
+  systemPrompt: string
+  conversationMessages?: readonly AIMessage[] | null
+  prompt: string
+}): AIMessage[] {
   if (conversationMessages && conversationMessages.length > 1) {
     return [
       { role: 'system', content: systemPrompt },
@@ -241,7 +323,7 @@ export function buildAgentMessages ({ systemPrompt, conversationMessages, prompt
 }
 
 // Everything the indicator needs, from the messages that will be sent.
-export function summarizeContext (messages, { model, contextLength, tools } = {}) {
+export function summarizeContext (messages: AIMessage[] | null | undefined, { model, contextLength, tools }: ContextOptions = {}): AIContextInfo {
   const messagesTokens = estimateMessagesTokens(messages)
   const toolsTokens = estimateToolsTokens(tools)
   const tokens = messagesTokens + toolsTokens
@@ -258,7 +340,7 @@ export function summarizeContext (messages, { model, contextLength, tools } = {}
   }
 }
 
-export function formatTokens (n) {
+export function formatTokens (n: number | null | undefined) {
   const v = Number(n) || 0
   // Each bound is where the shorter form would round up to the next one,
   // so 9,950 reads "10k" and 999,500 reads "1.0M", not "10.0k" and "1000k"
@@ -274,7 +356,7 @@ export function formatTokens (n) {
   return (v / 1000000).toFixed(1) + 'M'
 }
 
-export function formatPercent (p) {
+export function formatPercent (p: number | null | undefined) {
   if (p === null || p === undefined || !isFinite(p)) {
     return ''
   }
@@ -282,7 +364,7 @@ export function formatPercent (p) {
   return (p > 0 && p < 10 ? p.toFixed(1) : String(Math.round(p))) + '%'
 }
 
-export function getUsageLevel (percent) {
+export function getUsageLevel (percent: number | null | undefined) {
   if (percent === null || percent === undefined || !isFinite(percent)) {
     return 'unknown'
   }

@@ -9,8 +9,8 @@ let m
 let context
 
 before(async () => {
-  m = await import('../../../src/client/components/ai/ai-auto-compress.js')
-  context = await import('../../../src/client/components/ai/ai-context.js')
+  m = await import('../../../src/client/components/ai/ai-auto-compress.ts')
+  context = await import('../../../src/client/components/ai/ai-context.ts')
 })
 
 describe('shouldAutoCompress', () => {
@@ -25,7 +25,7 @@ describe('shouldAutoCompress', () => {
     assert.equal(m.shouldAutoCompress({ percent: NaN }), false)
   })
 
-  // The boundary is read from ai-context.js rather than written out here: the
+  // The boundary is read from ai-context.ts rather than written out here: the
   // module deliberately shares the danger level with the indicator, so a test
   // that hard-coded 90 outlived the constant being lowered to 80 and went red.
   it('waits for the danger threshold', () => {

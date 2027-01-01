@@ -87,7 +87,7 @@ export default function WidgetControl ({ formData, widgetInstancesLength }) {
       }
       // The instance list belongs to the main process: runWidget refreshed it,
       // so this is the same instance the panel, the sidebar badge and the
-      // detail view read (store/widgets.js refreshWidgetInstances)
+      // detail view read (store/widgets.ts refreshWidgetInstances)
       const instance = window.store.widgetInstances.find(
         i => i.id === result.instanceId
       )

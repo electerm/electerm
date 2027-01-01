@@ -6,14 +6,14 @@ const resolveClientImport = require('../common/resolve-client-import')
 // Load the renderer store in Node with its UI-only dependencies stubbed.
 async function loadWidgetStore () {
   const stubs = new Map([
-    ['../components/common/message', 'export default {}'],
+    ['../components/common/message', 'export default { success () {} }'],
     ['../common/constants', 'export const settingMap = {}, settingPanelMobileBreakpoint = 0'],
     ['../common/init-setting-item', 'export default () => {}'],
     ['../common/credential-provider.tsx', 'export const noteWidgets = () => {}']
   ])
   const hook = registerHooks({
     resolve (specifier, context, nextResolve) {
-      if (context.parentURL?.endsWith('/client/store/widgets.js')) {
+      if (context.parentURL?.endsWith('/client/store/widgets.ts')) {
         if (stubs.has(specifier)) {
           return { url: 'data:text/javascript,' + stubs.get(specifier), shortCircuit: true }
         }
@@ -25,7 +25,7 @@ async function loadWidgetStore () {
     }
   })
   try {
-    const { default: widgets } = await import('../../client/store/widgets.js')
+    const { default: widgets } = await import('../../client/store/widgets.ts')
     return { ...widgets }
   } finally {
     hook.deregister()
@@ -49,6 +49,53 @@ async function mockWidgetStore (t) {
   store.autoRunWidgets = []
   return { store, values }
 }
+
+test('only an instance result refreshes the host list and merges saved autorun state', async t => {
+  const store = await loadWidgetStore()
+  const widgetId = 'probe'
+  const aiConfig = { baseURLAI: 'http://localhost' }
+  const instance = { instanceId: 'running', widgetId, name: 'Probe', config: {}, aiConfig }
+  const runGlobalAsync = t.mock.fn(async (command, id) => {
+    if (command === 'listWidgetInstances') return [instance]
+    if (id === widgetId) return { instanceId: 'running' }
+    return 'one-off response'
+  })
+  global.window = { store, pre: { runGlobalAsync }, getLang: () => ({}) }
+  t.after(() => { delete global.window })
+  store.autoRunWidgets = [{ id: 17, widgetId }]
+  assert.equal(await store.runWidget('once'), 'one-off response')
+  assert.equal(runGlobalAsync.mock.callCount(), 1)
+  await store.runWidget(widgetId, {})
+  const [row] = store.widgetInstances
+  assert.equal(row.id, 'running')
+  assert.equal(row.title, 'Probe (running)')
+  assert.equal(row.autoRun, true)
+  assert.equal(row.autoRunId, 17)
+  assert.deepEqual(row.aiConfig, aiConfig)
+})
+
+test('applying a widget endpoint keeps user preferences and reuses only matching credentials', async t => {
+  const { store } = await mockWidgetStore(t)
+  window.translate = key => key
+  const offer = { baseURLAI: 'http://localhost' }
+  const preferences = { roleAI: 'helper', languageAI: 'English' }
+  store.activeAIConfig = { ...offer, ...preferences, id: 'active', apiKeyAI: 'private', proxyAI: 'private' }
+  store.aiConfigs = [store.activeAIConfig]
+  store.newAIConfig = () => ({ apiKeyAI: '', proxyAI: '' })
+  store.saveAIConfig = values => {
+    const saved = { ...values, id: 'local' }
+    store.aiConfigs.push(saved)
+    return saved
+  }
+  store.applyAIConfig = t.mock.fn()
+  store.applyWidgetAIConfig(offer)
+  store.applyWidgetAIConfig(offer)
+  assert.equal(store.aiConfigs.length, 2)
+  assert.deepEqual(store.aiConfigs[1], {
+    id: 'local', ...offer, ...preferences, nameAI: offer.baseURLAI, apiKeyAI: '', proxyAI: ''
+  })
+  assert.deepEqual(store.applyAIConfig.mock.calls.map(call => call.arguments), [['local'], ['local']])
+})
 
 test('the widget switch and sidebar in different windows enable the same launch entry', async t => {
   const { store: first } = await mockWidgetStore(t)

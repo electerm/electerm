@@ -36,7 +36,7 @@ async function setup (t) {
     delete global.window
   })
   const { default: createSyncMethods } = await import('../../client/store/sync.ts')
-  const { default: aiConfigs } = await import('../../client/store/ai-configs.js')
+  const { default: aiConfigs } = await import('../../client/store/ai-configs.ts')
   const store = window.store = { ...createSyncMethods(), ...aiConfigs }
   store.config = store._config = { ...require('../../app/common/config-default'), requireAuth: true }
   store.aiConfigs = []

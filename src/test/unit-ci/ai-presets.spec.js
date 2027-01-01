@@ -1,7 +1,7 @@
 const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
 
-const presetsModule = import('../../client/components/ai/ai-presets.js')
+const presetsModule = import('../../client/components/ai/ai-presets.ts')
 const defaults = require('../../app/common/ai-config-defaults.json')
 
 describe('x6.ai preset', () => {
@@ -22,7 +22,7 @@ describe('Shengsuanyun default AI provider', () => {
   it('matches the shipped settings independently of preset order', async () => {
     const { defaultAIPresets } = await presetsModule
     const preset = defaultAIPresets.find(p => p.id === 'shengsuanyun')
-    const { aiConfigDefaults } = await import('../../client/components/ai/ai-config-props.js')
+    const { aiConfigDefaults } = await import('../../client/components/ai/ai-config-props.ts')
     assert.deepEqual(aiConfigDefaults, defaults)
     assert.equal(defaults.nameAI, preset.nameAI)
     assert.equal(defaults.baseURLAI, preset.baseURLAI)
@@ -66,7 +66,7 @@ describe('Built-in model selections', () => {
 
 describe('Saved AI configurations', () => {
   it('prompts on first use and requires a key for the default provider', async () => {
-    const { aiConfigDefaults, isAIConfigMissing } = await import('../../client/components/ai/ai-config-props.js')
+    const { aiConfigDefaults, isAIConfigMissing } = await import('../../client/components/ai/ai-config-props.ts')
     const initial = { ...aiConfigDefaults, languageAI: 'English' }
     assert.equal(isAIConfigMissing(undefined), true)
     assert.equal(isAIConfigMissing(initial), true)
@@ -86,7 +86,7 @@ describe('Saved AI configurations', () => {
   })
 
   it('limits transcript metadata to the selected provider and tolerates missing profiles', async () => {
-    const { getAIHistoryConfig } = await import('../../client/components/ai/ai-config-props.js')
+    const { getAIHistoryConfig } = await import('../../client/components/ai/ai-config-props.ts')
     const profile = { ...defaults, id: 'profile', apiKeyAI: 'test-key', proxyAI: 'http://user:pass@localhost' }
     const { id, nameAI, modelAI, roleAI, baseURLAI } = profile
     assert.deepEqual(getAIHistoryConfig(profile), { aiConfigId: id, nameAI, modelAI, roleAI, baseURLAI })

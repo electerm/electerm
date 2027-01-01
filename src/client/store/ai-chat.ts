@@ -1,4 +1,4 @@
-import { action } from 'manate'
+import { action as manateAction, type writeEmitter } from 'manate'
 import { requestAgentNotificationPermission } from '../common/ai-feature'
 import { lastAiChatSessionIdKey, aiChatModeLsKey, aiAutoCompressLsKey } from '../common/constants/storage.ts'
 import { settingMap } from '../common/constants/settings.ts'
@@ -6,16 +6,52 @@ import * as ls from '../common/safe-local-storage'
 import { refsStatic } from '../components/common/ref'
 import { requireTermOfUse } from '../common/term-of-use'
 import uid from '../common/uid'
-import { getAIHistoryConfig } from '../components/ai/ai-config-props'
+import { getAIHistoryConfig, type AIConfig } from '../components/ai/ai-config-props'
 import { appendMandatoryGuardrails } from '../components/ai/ai-guardrails'
-import { buildSessionMessages } from '../components/ai/ai-context'
+import { buildSessionMessages, type AIHistoryTurn } from '../components/ai/ai-context'
 import { COMPRESS_SUMMARY_PROMPT } from '../components/ai/ai-auto-compress'
+import type { DataId } from '../common/bookmark-types'
+
+const action: typeof writeEmitter.action = manateAction
+
+interface ChatPanel {
+  mode: string
+  submitExplanation(prompt: string): Promise<void>
+}
+
+export interface ChatEntry extends AIHistoryTurn {
+  aiConfigId?: DataId
+  nameAI?: string
+  modelAI?: string
+  roleAI?: string
+  baseURLAI?: string
+  apiPathAI?: string
+  apiKeyAI?: string
+  proxyAI?: string
+  sessionId?: string | null
+  mode?: string
+  pending?: boolean
+  isStreaming?: boolean
+  flagged?: boolean
+  autoCompressCount?: number
+  hasEarlierImages?: boolean
+  finalResponseStart?: number
+  toolCalls?: { id: string, name: string, args: Record<string, unknown>, status: string, result: unknown }[]
+}
+
+interface ChatSession {
+  sessionId: string
+  firstPrompt: string
+  timestamp: number
+  messageCount: number
+  entries: ChatEntry[]
+}
 
 // One compression per session at a time. The placeholder entry is published
 // before the summary arrives, so a second call (auto compress firing while a
 // manual one is still waiting on the provider) would summarize the
 // placeholder and append a second one.
-const compressingSessions = new Set()
+const compressingSessions = new Set<string>()
 
 export default {
   toggleAIConfig (openEditor = true) {
@@ -56,16 +92,18 @@ export default {
     store.handleOpenAIPanel()
   },
 
-  explainWithAi (txt) {
+  explainWithAi (txt: string) {
     const { store } = window
     // The delayed submission below can outlive the menu's user gesture.
     if (!store.agentRunning && !store.aiConfigMissing()) {
-      requestAgentNotificationPermission(refsStatic.get('AIChat')?.mode ?? ls.getItem(aiChatModeLsKey))
+      const panel: ChatPanel | undefined = refsStatic.get('AIChat')
+      requestAgentNotificationPermission(panel?.mode ?? ls.getItem(aiChatModeLsKey))
     }
     store.handleOpenAIPanel()
     // Wait for the lazy panel without submitting the user's current draft.
     setTimeout(() => {
-      refsStatic.get('AIChat')?.submitExplanation(`explain terminal output: ${txt}`)
+      const panel: ChatPanel | undefined = refsStatic.get('AIChat')
+      panel?.submitExplanation(`explain terminal output: ${txt}`)
     }, 1200)
   },
 
@@ -75,7 +113,7 @@ export default {
   // - the transcript is memo()'d per entry, and a memo() comparison of an entry
   //   that was mutated in place compares the object with itself, so React can
   //   never see the change and the entry stops updating.
-  updateAiHistoryEntry (id, updates) {
+  updateAiHistoryEntry (id: DataId, updates: Partial<Omit<ChatEntry, 'id'>>) {
     const { aiChatHistory } = window.store
     const index = aiChatHistory.findIndex(d => d.id === id)
     if (index === -1) {
@@ -86,7 +124,7 @@ export default {
     window.store.aiChatHistory = next
   },
 
-  removeAiHistory (id) {
+  removeAiHistory (id: DataId) {
     const { store } = window
     const index = store.aiChatHistory.findIndex(d => d.id === id)
     if (index === -1) {
@@ -98,7 +136,6 @@ export default {
     window.store.aiChatHistory = store.aiChatHistory.filter(d => d.id !== id)
   },
 
-  /** @type {() => void} */
   startNewChat: action(function () {
     const { store } = window
     store.currentChatSessionId = uid()
@@ -106,16 +143,14 @@ export default {
     ls.setItem(lastAiChatSessionIdKey, store.currentChatSessionId)
   }),
 
-  /** @type {(sessionId: string) => void} */
-  loadChatSession: action(function (sessionId) {
+  loadChatSession: action(function (sessionId: string) {
     const { store } = window
     store.currentChatSessionId = sessionId
     store.showChatSessions = false
     ls.setItem(lastAiChatSessionIdKey, sessionId)
   }),
 
-  /** @type {(sessionId: string) => void} */
-  deleteChatSession: action(function (sessionId) {
+  deleteChatSession: action(function (sessionId: string) {
     const { store } = window
     const remaining = store.aiChatHistory.filter(d => d.chatSessionId !== sessionId)
     store.aiChatHistory = remaining
@@ -124,7 +159,6 @@ export default {
     }
   }),
 
-  /** @type {() => void} */
   clearAllChatSessions: action(function () {
     const { store } = window
     store.aiChatHistory = []
@@ -132,7 +166,7 @@ export default {
     store.startNewChat()
   }),
 
-  async compressChatSession (sessionId, config = window.store.activeAIConfig) {
+  async compressChatSession (sessionId: string, config?: Partial<AIConfig>): Promise<void> {
     const { store } = window
     if (!sessionId || compressingSessions.has(sessionId)) {
       return
@@ -151,13 +185,11 @@ export default {
     }
 
     // Need at least 2 non-compress entries since the last compress
-    const entriesAfterCompress = lastCompressIndex >= 0
-      ? sessionEntries.slice(lastCompressIndex + 1)
-      : sessionEntries
-    if (entriesAfterCompress.length < 2) {
+    if (sessionEntries.length - lastCompressIndex - 1 < 2) {
       return
     }
 
+    if (config === undefined) config = store.activeAIConfig
     if (!config) {
       store.toggleAIConfig()
       return
@@ -173,7 +205,8 @@ export default {
     })
 
     // The same closing request the agent loop's auto compression sends (see
-    // components/ai/ai-compress.js), so both paths summarize alike.
+    // components/ai/ai-compress.ts), so both paths summarize alike.
+    if (!messages) return
     messages.push({ role: 'user', content: COMPRESS_SUMMARY_PROMPT })
 
     // Show the entry before asking for the summary, and fill it in when the
@@ -188,7 +221,7 @@ export default {
       pending: false,
       sessionId: null,
       chatSessionId: sessionId,
-      mode: entriesAfterCompress[entriesAfterCompress.length - 1].mode,
+      mode: sessionEntries[sessionEntries.length - 1].mode,
       toolCalls: [],
       ...getAIHistoryConfig(config),
       timestamp: Date.now(),
@@ -204,7 +237,7 @@ export default {
     // Anything short of a usable summary takes the placeholder away again: an
     // empty summary must never replace the conversation, and a half finished
     // one must not look like a result.
-    const fail = (msg) => {
+    const fail = (msg: string) => {
       store.removeAiHistory(compressedEntry.id)
       return store.onError(new Error(msg))
     }
@@ -228,28 +261,30 @@ export default {
         return fail(aiResponse.error)
       }
 
-      const summary = (aiResponse && aiResponse.response) || ''
-      if (!summary.trim()) {
+      const summary = aiResponse?.response
+      if (typeof summary !== 'string' || !summary.trim()) {
         return fail('Compression failed: empty summary from AI')
       }
       store.updateAiHistoryEntry(compressedEntry.id, { response: summary })
+    } catch (error) {
+      // A rejected bridge call must not leave a placeholder in later prompts.
+      store.removeAiHistory(compressedEntry.id)
+      throw error
     } finally {
       compressingSessions.delete(sessionId)
     }
   },
 
   // Auto compression, both modes: ask turns and the agent loop read this flag
-  // before every request (see components/ai/ai-compress.js), and the panel's
+  // before every request (see components/ai/ai-compress.ts), and the panel's
   // auto compress popover writes it. Persisted so the choice survives a reload.
-  /** @type {(val: boolean) => void} */
-  setAiAutoCompress: action(function (val) {
+  setAiAutoCompress: action(function (val: boolean) {
     const { store } = window
     const on = !!val
     store.aiAutoCompress = on
     ls.setItem(aiAutoCompressLsKey, on ? 'true' : 'false')
   }),
 
-  /** @type {() => void} */
   toggleChatSessions: action(function () {
     const { store } = window
     store.showChatSessions = !store.showChatSessions
@@ -257,11 +292,12 @@ export default {
 
   getChatSessions () {
     const { aiChatHistory } = window.store
-    const sessionMap = new Map()
+    const sessionMap = new Map<string, ChatSession>()
     for (const entry of aiChatHistory) {
       const sid = entry.chatSessionId
       if (!sid) continue
-      if (!sessionMap.has(sid)) {
+      const session = sessionMap.get(sid)
+      if (!session) {
         sessionMap.set(sid, {
           sessionId: sid,
           firstPrompt: entry.prompt || '',
@@ -270,7 +306,6 @@ export default {
           entries: [entry]
         })
       } else {
-        const session = sessionMap.get(sid)
         session.messageCount++
         session.entries.push(entry)
         if (entry.timestamp > session.timestamp) {

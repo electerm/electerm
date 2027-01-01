@@ -12,9 +12,9 @@
 // Pure module (no window / store access) so the decision and the rewrite can
 // be unit tested, and so the manual and the automatic path share one summary
 // prompt and one message shape. The request that asks for a summary lives in
-// ai-compress.js.
+// ai-compress.ts.
 
-import { CONTEXT_DANGER_PERCENT } from './ai-context.js'
+import { CONTEXT_DANGER_PERCENT, type AIMessage } from './ai-context.ts'
 
 // Sent as the closing user turn when asking for a summary. Shared with the
 // manual path (store.compressChatSession) so both produce the same thing.
@@ -24,12 +24,12 @@ export const COMPRESS_SUMMARY_PROMPT = 'Please summarize the above conversation 
 // the window size is unknown, which must not read as "0, no compression
 // needed" -- there is simply nothing to decide on.
 //
-// The threshold is the danger level from ai-context.js, read here rather than
+// The threshold is the danger level from ai-context.ts, read here rather than
 // copied into a constant of this module: the same value is what turns the
 // context indicator red, and a live read cannot be left behind in a stale copy
 // of this file when that value is edited (which is how "I set it to 5 and it
 // still did not compress" happens).
-export function shouldAutoCompress (info, percent = CONTEXT_DANGER_PERCENT) {
+export function shouldAutoCompress (info: { percent?: number | null } | null | undefined, percent = CONTEXT_DANGER_PERCENT) {
   if (!info) {
     return false
   }
@@ -44,7 +44,7 @@ export function shouldAutoCompress (info, percent = CONTEXT_DANGER_PERCENT) {
 // system prompt plus the prompt being sent; compacting that would only re-word
 // the question, so a model whose tool schemas alone fill the window is left
 // alone rather than sent a summary request on every turn.
-export function canCompact (messages) {
+export function canCompact (messages: readonly AIMessage[] | null | undefined) {
   return Array.isArray(messages) && messages.length > 2
 }
 
@@ -54,7 +54,7 @@ export function canCompact (messages) {
 // question, and folding it into "here is a summary of our previous
 // conversation" would ask the model to answer a question it only sees quoted
 // back at it.
-export function splitPendingTurn (messages) {
+export function splitPendingTurn (messages: AIMessage[] | null | undefined) {
   if (!Array.isArray(messages)) {
     return { context: [], pending: null }
   }
@@ -68,7 +68,7 @@ export function splitPendingTurn (messages) {
 // Use the same user summary as buildSessionMessages for compressed sessions.
 // Do not add a synthetic assistant reply: thinking APIs with tools may require
 // the original reasoning_content on every assistant turn.
-export function summaryMessages (summary) {
+export function summaryMessages (summary: string): { role: 'user', content: string }[] {
   return [
     {
       role: 'user',
@@ -80,7 +80,7 @@ export function summaryMessages (summary) {
 // Compact `messages` in place: the system prompt stays (it carries the agent
 // instructions and guardrails), everything the summary covers is dropped.
 // In place because the agent loop holds this exact array for its next request.
-export function applySummary (messages, summary) {
+export function applySummary (messages: AIMessage[], summary: string) {
   if (!Array.isArray(messages) || !summary) {
     return messages
   }
@@ -96,13 +96,13 @@ export function applySummary (messages, summary) {
 // The ask-mode counterpart, returning a new list: the memoized session messages
 // this turn was built from must not be modified, and the live prompt has to be
 // re-attached after the summary.
-export function compactAskMessages (messages, summary) {
+export function compactAskMessages (messages: AIMessage[], summary: string) {
   if (!Array.isArray(messages) || !summary) {
     return messages
   }
   const { pending } = splitPendingTurn(messages)
   const system = messages.find(m => m && m.role === 'system')
-  const next = []
+  const next: AIMessage[] = []
   if (system) {
     next.push(system)
   }

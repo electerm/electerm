@@ -8,9 +8,9 @@ import bookmark from './bookmark.ts'
 import common from './common.ts'
 import panels from './panels.ts'
 import profiles from './profiles.ts'
-import aiChat from './ai-chat.js'
+import aiChat from './ai-chat.ts'
 import commandHistory from './command-history.ts'
-import aiConfigs from './ai-configs.js'
+import aiConfigs from './ai-configs.ts'
 import item from './item.ts'
 import quickCommand from './quick-command.ts'
 import trigger from './trigger.ts'
@@ -28,7 +28,7 @@ import transferHistory from './transfer-history.ts'
 import batchInputHistory from './batch-input-history.ts'
 import transferList from './transfer-list.ts'
 import addressBookmark from './address-bookmark.ts'
-import widgets from './widgets.js'
+import widgets from './widgets.ts'
 import mcpHandler from './mcp-handler.js'
 import workspace from './workspace.ts'
 
@@ -42,7 +42,7 @@ export type StoreMethods = typeof layout & typeof common & typeof event & typeof
   typeof quickCommand & typeof commandHistory & typeof batchInputHistory &
   typeof transferHistory & typeof transferList & typeof trigger &
   typeof loadData & typeof dbUpgrade & ReturnType<typeof createSettingMethods> &
-  ReturnType<typeof createSyncMethods>
+  ReturnType<typeof createSyncMethods> & typeof aiChat & typeof aiConfigs & typeof widgets
 
 // Compose once per renderer. Factories keep pending work private to a
 // feature, while ordinary method groups need no setup or store reference.
