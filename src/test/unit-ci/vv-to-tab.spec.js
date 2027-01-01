@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 
 // Client-side (ESM) only: a .vv file is loaded by the renderer, both from the
 // bookmark form's "Load .vv file" button and from a path handed to electerm on
-// the command line. src/client/common/vv-to-tab.js is the only mapping from a
+// the command line. src/client/common/vv-to-tab.ts is the only mapping from a
 // parse result to a tab, so there is no server-side twin to keep in sync.
 
 function runTests (getMod) {
@@ -128,12 +128,12 @@ function runTests (getMod) {
   })
 }
 
-describe('vv-to-tab — src/client/common/vv-to-tab.js (ESM)', () => {
+describe('vv-to-tab — src/client/common/vv-to-tab.ts (ESM)', () => {
   let vvMod
   let parseMod
   before(async () => {
-    parseMod = await import('../../../src/client/common/parse-vv.js')
-    vvMod = await import('../../../src/client/common/vv-to-tab.js')
+    parseMod = await import('../../../src/client/common/parse-vv.ts')
+    vvMod = await import('../../../src/client/common/vv-to-tab.ts')
   })
 
   runTests(() => ({ ...vvMod, ...parseMod }))

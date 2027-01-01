@@ -1,7 +1,7 @@
 /**
  * .vv connection file -> electerm Spice tab options
  *
- * Kept apart from parse-vv.js on purpose: parse-vv.js knows the file format
+ * Kept apart from parse-vv.ts on purpose: parse-vv.ts knows the file format
  * and nothing about electerm, this module knows electerm's Spice tab shape and
  * nothing about the format. Staying free of window/api access is what makes it
  * unit-testable, and it is shared by both entry points for a .vv file --
@@ -9,6 +9,7 @@
  * from outside (`electerm /path/to/console.vv`).
  */
 import { terminalSpiceType as SPICE_TYPE } from './constants/connection.js'
+import type { VvSession } from './parse-vv.ts'
 
 /**
  * Mirrors the Spice defaults in components/bookmark-form/config/spice.js
@@ -22,7 +23,7 @@ const SPICE_DEFAULTS = {
 
 /**
  * Port used when the file names a host but no port at all. Matches
- * DEFAULT_PORTS.spice in parse-quick-connect.js.
+ * DEFAULT_PORTS.spice in parse-quick-connect.ts.
  */
 const DEFAULT_SPICE_PORT = 5900
 
@@ -39,11 +40,8 @@ const URL_LIKE = /:\/\//
  * `://` is excluded so a deep link that happens to end in .vv
  * (spice://host/console.vv) is not mistaken for a path -- deep links have their
  * own parser and would otherwise be read off the disk.
- *
- * @param {string} value
- * @returns {boolean}
  */
-function isVvFile (value) {
+function isVvFile (value: unknown) {
   if (typeof value !== 'string') {
     return false
   }
@@ -54,13 +52,28 @@ function isVvFile (value) {
 /**
  * Last path segment, for a tab title when the file carries no `title` key.
  * Done by hand because the renderer has no path module.
- *
- * @param {string} filePath
- * @returns {string}
  */
-function basename (filePath) {
+function basename (filePath: string) {
   return String(filePath).split(/[/\\]/).pop() || String(filePath)
 }
+
+type TabFields = VvSession['fields'] & typeof SPICE_DEFAULTS & {
+  type: typeof SPICE_TYPE
+  port: number
+  tls: boolean
+}
+
+// If an optional override is absent, the original field survives the spread.
+type NamedOverrides<T> = Omit<TabFields, keyof T> & {
+  [K in keyof T as K extends 'filePath' ? never : K]: K extends keyof TabFields
+    ? {} extends Pick<T, K> ? T[K] | TabFields[K] : T[K]
+    : T[K]
+}
+
+// A dictionary may supply any field, but it guarantees none of them.
+type WithOverrides<T> = T extends object
+  ? string extends keyof T ? { [K in keyof TabFields]: TabFields[K] | T[string] } : NamedOverrides<T>
+  : never
 
 /**
  * Build tab options from a parse result.
@@ -70,14 +83,17 @@ function basename (filePath) {
  * reads "no ca" as "do not verify against a pinned CA" -- an empty string there
  * would mean "pin nothing", which fails every handshake.
  *
- * @param {Object} parsed - result of parseVv()
- * @param {Object} [options] - { filePath } plus any tab overrides
- * @returns {Object} options for store.addTab()
+ * A file path supplies the fallback title. Other options override tab fields.
  */
-function vvToTab (parsed, options = {}) {
+interface VvToTab {
+  (parsed: VvSession): TabFields
+  <T extends object> (parsed: VvSession, options: T & { filePath?: string }): WithOverrides<T>
+}
+
+const vvToTab: VvToTab = (parsed: VvSession, options: { filePath?: string } = {}) => {
   const { filePath, ...extra } = options
   const f = parsed.fields
-  const tab = {
+  const tab: TabFields = {
     type: SPICE_TYPE,
     host: f.host,
     port: f.port || DEFAULT_SPICE_PORT,
@@ -91,7 +107,7 @@ function vvToTab (parsed, options = {}) {
     proxy: f.proxy,
     title: f.title || (filePath ? basename(filePath) : '')
   }
-  Object.keys(optional).forEach(key => {
+  ;(Object.keys(optional) as (keyof typeof optional)[]).forEach(key => {
     if (optional[key]) {
       tab[key] = optional[key]
     }

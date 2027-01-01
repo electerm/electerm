@@ -3,7 +3,7 @@
  * file-open path in the main process.
  *
  * Pure CJS with no electron import on purpose, so `node --test` can require it.
- * The renderer has its own ESM twin (src/client/common/vv-to-tab.js isVvFile)
+ * The renderer has its own ESM twin (src/client/common/vv-to-tab.ts isVvFile)
  * because a module cannot be shared across the two halves of the app; the two
  * are kept honest by src/test/unit-ci/vv-file.spec.js, which asserts they agree
  * on the same corpus.

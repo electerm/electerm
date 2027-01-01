@@ -1,7 +1,7 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const loadModule = () => import('../../client/common/custom-watcher.js')
+const loadModule = () => import('../../client/common/custom-watcher.ts')
 
 describe('custom watcher command parsing', () => {
   test('keeps a plain command as typed', async () => {
@@ -147,4 +147,19 @@ describe('custom watcher normalization', () => {
     ]), { a: 'GPU 0', b: 'disk' })
     assert.deepStrictEqual(watcherLabels([]), {})
   })
+})
+
+test('watcher details preserve references while a first result is pending', async () => {
+  const { watcherDetailMap, watcherIntervalMs, activeWatchers } = await loadModule()
+  const watchers = activeWatchers([
+    { id: 'clock', command: 'watch -n 2 date' },
+    { id: 'cpu', command: 'uptime' }
+  ])
+  const state = { status: 'ready', output: '12:00' }
+  const details = watcherDetailMap(watchers, { clock: state })
+  assert.equal(details.clock.watcher, watchers[0])
+  assert.equal(details.clock.state, state)
+  assert.equal(watcherIntervalMs(details.clock.watcher), 2000)
+  assert.equal(details.cpu.state, undefined)
+  assert.equal(details.unknown, undefined)
 })

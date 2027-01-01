@@ -1,7 +1,7 @@
 import { limitNotice } from './limits.js'
 import { remotePeer } from './peer.js'
 import { remotePort } from './lan.js'
-import { parseRemoteServer } from '../../common/parse-quick-connect.js'
+import { parseRemoteServer } from '../../common/parse-quick-connect.ts'
 import { maskIPv4 } from '../../common/is-ip.ts'
 import * as remoteDesktop from '../../services/remote-desktop.js'
 import message from '../common/message'

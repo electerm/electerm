@@ -21,11 +21,25 @@
 
 import DANGEROUS_SESSION_FIELDS from './dangerous-session-fields.js'
 
-const SUPPORTED_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', 'ftp', 'http', 'https', 'electerm', 'electerm-remote']
+const SUPPORTED_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', 'ftp', 'http', 'https', 'electerm', 'electerm-remote'] as const
+
+type Protocol = typeof SUPPORTED_PROTOCOLS[number]
+type SshAuthType = 'password' | 'privateKey' | 'profiles'
+export type DefaultsByType = Partial<Record<string, Record<string, unknown>>>
+
+// opts can replace even familiar fields like port or url. Only type and host
+// are protected, and Remote additionally validates its port and room fields.
+type Overridable = 'port' | 'username' | 'user' | 'password' | 'url' | 'path' | 'baudRate' |
+  'remoteRoom' | 'remoteFingerprint'
+export type ParsedQuickConnect = Record<string, unknown> & Partial<Record<Overridable, unknown>> & (
+  | { type: 'serial' | 'web', host?: never }
+  | { type: Exclude<Protocol, 'serial' | 'http' | 'https' | 'electerm-remote'>, host: string }
+  | { type: 'electerm-remote', host: string, port: number, remoteRoom?: string, remoteFingerprint?: string }
+)
 
 const REMOTE_PASSWORD_MASK = '********'
 
-function parseRemoteServer (address) {
+function parseRemoteServer (address: unknown) {
   // The desktop API reserves "official" for the built-in server.
   if (typeof address !== 'string' || address === 'official') return null
   const match = /^([a-z\d.-]{1,253})(?::(\d{1,5}))?$/i.exec(address)
@@ -44,16 +58,16 @@ function parseRemoteServer (address) {
 }
 
 // The official service always uses normal PKI. The local test broker uses ws.
-function canPinRemoteServer (host) {
+function canPinRemoteServer (host: string) {
   return host !== 'remote.electerm.org' && host !== '127.0.0.1'
 }
 
 // Unpadded base64url SHA-256 digest, including canonical trailing bits.
-function isRemoteFingerprint (value) {
+function isRemoteFingerprint (value: unknown) {
   return typeof value === 'string' && /^[a-zA-Z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value)
 }
 
-function isRemoteLanAddress (host) {
+function isRemoteLanAddress (host: unknown) {
   return typeof host === 'string' &&
     /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|127\.)/.test(host) &&
     host.split('.').length === 4 &&
@@ -81,8 +95,8 @@ const OPTS_DENY_LIST = ['type', 'host', ...DANGEROUS_SESSION_FIELDS]
  * @param {string[]} denyList - keys to drop
  * @returns {object} a new object with the denied keys removed
  */
-function withoutDenied (obj, denyList = OPTS_DENY_LIST) {
-  const out = { ...(obj || {}) }
+function withoutDenied (obj: object, denyList = OPTS_DENY_LIST) {
+  const out: Record<string, unknown> = { ...(obj || {}) }
   denyList.forEach(key => {
     delete out[key]
   })
@@ -97,7 +111,7 @@ function withoutDenied (obj, denyList = OPTS_DENY_LIST) {
  */
 const OPTS_TUNNEL_TYPES = ['forwardLocalToRemote', 'dynamicForward']
 
-function withoutInboundTunnels (tunnels) {
+function withoutInboundTunnels (tunnels: unknown): unknown[] {
   return Array.isArray(tunnels)
     ? tunnels.filter(t => t && OPTS_TUNNEL_TYPES.includes(t.sshTunnel))
     : []
@@ -118,7 +132,7 @@ const DEFAULT_PORTS = {
   http: 80,
   https: 443,
   electerm: 22 // electerm defaults to SSH port
-}
+} satisfies Record<Protocol, number | undefined>
 
 /**
  * Default values for each protocol type
@@ -185,7 +199,7 @@ const TYPE_DEFAULT_VALUES = {
 
 // Electerm writes raw JSON in quick-connect strings. Its strings can contain
 // '&' and braces, so only the closing brace of the outer object ends opts.
-function rawOptsLength (value) {
+function rawOptsLength (value: string) {
   const browserEncoded = /^\{\s*%/.test(value)
   const tokens = browserEncoded ? /%([\da-f]{2})|./gi : /./g
   let depth = 0
@@ -209,18 +223,18 @@ function rawOptsLength (value) {
   return 0
 }
 
-function hasSshIdentity (options) {
+function hasSshIdentity (options: Record<string, unknown>) {
   return Boolean(options.privateKey || options.privateKeyPath || options.certificate || options.certificatePath ||
     options.identitiesOnly === true || Array.isArray(options.identityFiles))
 }
 
-function inferSshAuthType (values) {
-  if (['password', 'privateKey', 'profiles'].includes(values.authType)) return values.authType
+function inferSshAuthType (values: Record<string, unknown>): SshAuthType {
+  if ((['password', 'privateKey', 'profiles'] as unknown[]).includes(values.authType)) return values.authType as SshAuthType
   return hasSshIdentity(values) && !values.password ? 'privateKey' : 'password'
 }
 
 // A user editing a copied URL may type a literal percent sign in one field.
-function decodeUserInfo (value) {
+function decodeUserInfo (value: string) {
   try {
     return decodeURIComponent(value)
   } catch {
@@ -230,7 +244,7 @@ function decodeUserInfo (value) {
 
 // URL treats backslashes as path separators and can trim whitespace. The
 // whole candidate must be a server address, including any explicit port.
-function isUrlServer (host) {
+function isUrlServer (host: string) {
   if (/[\\\s]/.test(host)) return false
   try {
     return !!new URL('http://' + host).hostname
@@ -241,7 +255,7 @@ function isUrlServer (host) {
 
 // Older links may contain literal slashes and hashes in user info. Prefer
 // the first valid server so an '@' later in the path cannot change it.
-function urlPathIndex (address) {
+function urlPathIndex (address: string) {
   const delimiters = /[/#]/g
   let match
   while ((match = delimiters.exec(address))) {
@@ -257,10 +271,10 @@ function urlPathIndex (address) {
 
 /**
  * Parse a quick connect string into connection options
- * @param {string} str - The connection string
+ * @param str - The connection string
  * @returns {object|null} - Parsed options or null if invalid
  */
-function parseQuickConnect (str, { defaultAuthType = true } = {}) {
+function parseQuickConnect (str: unknown, { defaultAuthType = true } = {}): ParsedQuickConnect | null {
   if (!str || typeof str !== 'string') {
     return null
   }
@@ -330,7 +344,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       }
     }
 
-    if (!SUPPORTED_PROTOCOLS.includes(protocol) && protocol !== 'web') {
+    if (!(SUPPORTED_PROTOCOLS as readonly string[]).includes(protocol) && protocol !== 'web') {
       return null
     }
 
@@ -347,7 +361,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
 
       const prefix = queryStr.match(/(?:^|&)opts=(["']|%22)?(?:\s|%20|\+)*(?=\{|%7[bB])/)
       if (prefix) {
-        const value = queryStr.slice(prefix.index + prefix[0].length)
+        const value = queryStr.slice(prefix.index! + prefix[0].length)
         const quote = prefix[1] || ''
         const rawLength = value.startsWith('{') ? rawOptsLength(value) : undefined
         // Raw JSON can contain both '&' and '#'. Look for a delimiter only
@@ -378,7 +392,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     if (protocol === 'electerm') {
       const params = new URLSearchParams(queryStr)
       finalProtocol = params.get('type') || params.get('tp') || 'ssh'
-      if (!SUPPORTED_PROTOCOLS.includes(finalProtocol) && finalProtocol !== 'web') {
+      if (!(SUPPORTED_PROTOCOLS as readonly string[]).includes(finalProtocol) && finalProtocol !== 'web') {
         return null
       }
       if (finalProtocol === 'http' || finalProtocol === 'https') {
@@ -396,7 +410,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     if (finalProtocol === 'web' || finalProtocol === 'ftp') {
       // Skip extra slashes before the server when locating the path. They
       // may still be part of a username in an older FTP bookmark.
-      const leadingSlashes = connectionString.match(/^\/*/)[0]
+      const leadingSlashes = connectionString.match(/^\/*/)![0]
       connectionString = connectionString.slice(leadingSlashes.length)
       const pathIndex = urlPathIndex(connectionString)
       if (pathIndex >= 0) {
@@ -546,7 +560,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       return null
     }
 
-    const opts = {
+    const opts: Record<string, unknown> & { type: string, host?: string } = {
       type: finalProtocol
     }
 
@@ -561,7 +575,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       if (queryStr) {
         const params = new URLSearchParams(queryStr)
         if (params.has('baudRate')) {
-          opts.baudRate = parseInt(params.get('baudRate'), 10)
+          opts.baudRate = parseInt(params.get('baudRate')!, 10)
         }
       }
     } else if (finalProtocol === 'web') {
@@ -606,13 +620,13 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       try {
         if (/^%7b/i.test(optsStr)) {
           // Form encoding uses '+' for a space and '%2B' for a literal plus.
-          optsStr = new URLSearchParams('opts=' + optsStr).get('opts')
+          optsStr = new URLSearchParams('opts=' + optsStr).get('opts')!
         } else if (/^\{\s*%/.test(optsStr)) {
           // Browser serialization keeps '+' literal. An existing %xx sequence
           // is indistinguishable from an escape introduced by the browser.
           optsStr = optsStr.replace(/(?:%[\da-f]{2})+/gi, decodeURIComponent)
         }
-        const extraOpts = JSON.parse(optsStr)
+        const extraOpts: unknown = JSON.parse(optsStr)
         if (
           extraOpts &&
           typeof extraOpts === 'object' &&
@@ -638,7 +652,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     }
 
     // Apply default values for the protocol type
-    const typeDefaults = TYPE_DEFAULT_VALUES[finalProtocol]
+    const typeDefaults = (TYPE_DEFAULT_VALUES as DefaultsByType)[finalProtocol]
     if (typeDefaults) {
       Object.keys(typeDefaults).forEach(key => {
         // Only apply default if not already set
@@ -657,11 +671,11 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       delete opts.remoteRoom
       delete opts.remoteFingerprint
       if (!isRemoteLanAddress(opts.host) || opts.username || (port && !/^\d+$/.test(port)) ||
-        connectionString.endsWith(':') || !Number.isInteger(opts.port) || opts.port < 1 || opts.port > 65535) return null
+        connectionString.endsWith(':') || !Number.isInteger(opts.port) || (opts.port as number) < 1 || (opts.port as number) > 65535) return null
       // Selecting the masked preview instead of using Copy still opens a password prompt.
       if (opts.password === REMOTE_PASSWORD_MASK) delete opts.password
     }
-    return opts
+    return opts as ParsedQuickConnect
   } catch (error) {
     console.error('Error parsing quick connect string:', error)
     return null
@@ -673,8 +687,8 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
  * @param {string} protocol - The protocol name
  * @returns {number|undefined} - Default port or undefined
  */
-function getDefaultPort (protocol) {
-  return DEFAULT_PORTS[protocol]
+function getDefaultPort (protocol: string) {
+  return (DEFAULT_PORTS as Partial<Record<string, number>>)[protocol]
 }
 
 /**

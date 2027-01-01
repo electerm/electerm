@@ -11,6 +11,27 @@ export const DEFAULT_WATCHER_INTERVAL = 5
 export const MIN_WATCHER_INTERVAL = 1
 export const MAX_WATCHER_INTERVAL = 3600
 
+interface WatcherInput {
+  id?: unknown
+  name?: unknown
+  command?: unknown
+  interval?: unknown
+  enabled?: unknown
+}
+
+export interface Watcher {
+  id: string
+  name: string
+  command: string
+  interval: number
+  enabled: boolean
+}
+
+interface WatcherState {
+  status: string
+  output?: unknown
+}
+
 const MAX_NAME_LENGTH = 40
 const MAX_COMMAND_LENGTH = 2000
 const FALLBACK_NAME = 'custom'
@@ -28,14 +49,14 @@ const LOOP_PATTERN = /^while\s+(?:true|:)\s*;\s*do\s+([\s\S]+?)\s*;?\s*sleep\s+(
 
 // Bookmarks come from config files and from the AI/MCP side, so nothing here may
 // assume a string.
-function asText (value) {
+function asText (value: unknown) {
   if (value === undefined || value === null) {
     return ''
   }
   return String(value)
 }
 
-function positiveNumber (value) {
+function positiveNumber (value: unknown) {
   const number = Number(value)
   if (!Number.isFinite(number) || number <= 0) {
     return null
@@ -43,7 +64,7 @@ function positiveNumber (value) {
   return number
 }
 
-function truncate (text, maxLength) {
+function truncate (text: string, maxLength: number) {
   if (text.length <= maxLength) {
     return text
   }
@@ -52,7 +73,7 @@ function truncate (text, maxLength) {
 
 // Split on whitespace while honouring quotes, so `watch -n 1 'nvidia-smi -i 0'`
 // yields the inner command as one token instead of three.
-function tokenize (input) {
+function tokenize (input: string) {
   const tokens = []
   let current = ''
   let quote = null
@@ -89,12 +110,12 @@ function tokenize (input) {
 }
 
 // `/usr/bin/watch` is the same wrapper as `watch`.
-function isWatchCall (tokens) {
+function isWatchCall (tokens: string[]) {
   const head = tokens[0] || ''
   return head === WATCH_TOKEN || head.endsWith(`/${WATCH_TOKEN}`)
 }
 
-function unwrapWatch (tokens) {
+function unwrapWatch (tokens: string[]) {
   let interval = null
   let index = 1
   while (index < tokens.length) {
@@ -130,7 +151,7 @@ function unwrapWatch (tokens) {
   }
 }
 
-function unwrapLoop (loop, raw) {
+function unwrapLoop (loop: RegExpMatchArray, raw: string) {
   const command = loop[1].trim().replace(/;$/, '').trim()
   if (!command) {
     return { command: raw, interval: null }
@@ -142,7 +163,7 @@ function unwrapLoop (loop, raw) {
  * Normalize what the user typed into `{ command, interval }`.
  * `interval` is null when the input carries no interval of its own.
  */
-export function parseWatcherCommand (input) {
+export function parseWatcherCommand (input: unknown) {
   const raw = asText(input).trim()
   if (!raw) {
     return { command: '', interval: null }
@@ -162,7 +183,7 @@ export function parseWatcherCommand (input) {
   return { command: raw, interval: null }
 }
 
-export function normalizeWatcherInterval (value, fallback = DEFAULT_WATCHER_INTERVAL) {
+export function normalizeWatcherInterval (value: unknown, fallback = DEFAULT_WATCHER_INTERVAL) {
   const number = positiveNumber(value)
   if (number === null) {
     return fallback
@@ -171,13 +192,13 @@ export function normalizeWatcherInterval (value, fallback = DEFAULT_WATCHER_INTE
   return Math.min(MAX_WATCHER_INTERVAL, Math.max(MIN_WATCHER_INTERVAL, rounded))
 }
 
-export function watcherIntervalMs (watcher) {
+export function watcherIntervalMs (watcher?: WatcherInput | null) {
   return normalizeWatcherInterval(watcher && watcher.interval) * 1000
 }
 
 // A name is optional: without one the executable name is a better label than
 // "watcher 3", and it keeps the bar item readable.
-export function watcherName (name, command) {
+export function watcherName (name: unknown, command?: unknown) {
   const text = asText(name)
     .replace(/\s+/g, ' ')
     .trim()
@@ -186,14 +207,14 @@ export function watcherName (name, command) {
     return text
   }
   const first = asText(command).trim().split(/\s+/)[0] || ''
-  const base = first.split('/').pop().slice(0, MAX_NAME_LENGTH)
+  const base = first.split('/').pop()!.slice(0, MAX_NAME_LENGTH)
   if (base) {
     return base
   }
   return FALLBACK_NAME
 }
 
-function watcherId (input) {
+function watcherId (input: WatcherInput) {
   if (typeof input.id !== 'string') {
     return ''
   }
@@ -202,17 +223,18 @@ function watcherId (input) {
 
 // A `watch -n 1 ...` wrapper supplies the interval when the watcher has none of
 // its own; without either, the default keeps the bar from polling per second.
-function intervalFallback (parsed) {
+function intervalFallback (parsed: ReturnType<typeof parseWatcherCommand>) {
   if (parsed.interval === null) {
     return DEFAULT_WATCHER_INTERVAL
   }
   return parsed.interval
 }
 
-export function normalizeWatcher (input) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+export function normalizeWatcher (value: unknown): Watcher | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
+  const input: WatcherInput = value
   const id = watcherId(input)
   if (!id) {
     return null
@@ -230,12 +252,12 @@ export function normalizeWatcher (input) {
   }
 }
 
-export function normalizeWatchers (value) {
+export function normalizeWatchers (value: unknown) {
   if (!Array.isArray(value)) {
     return []
   }
-  const result = []
-  const seen = new Set()
+  const result: Watcher[] = []
+  const seen = new Set<string>()
   for (const entry of value) {
     const watcher = normalizeWatcher(entry)
     if (!watcher || seen.has(watcher.id)) {
@@ -249,14 +271,14 @@ export function normalizeWatchers (value) {
 
 // The watchers that should actually run: switched off ones stay on the bookmark
 // (they are easy to bring back) but cost no exec channel.
-export function activeWatchers (value) {
+export function activeWatchers (value: unknown) {
   return normalizeWatchers(value).filter(watcher => watcher.enabled)
 }
 
 // One flag drives both surfaces: an enabled watcher is polled and listed, a
 // disabled one stays on the bookmark but costs nothing. The filter controls and
 // the bookmark form's switch all end up here.
-export function toggleWatcher (value, id) {
+export function toggleWatcher (value: unknown, id: string) {
   return normalizeWatchers(value).map(watcher => {
     if (watcher.id !== id) {
       return watcher
@@ -267,15 +289,15 @@ export function toggleWatcher (value, id) {
 
 // Filter controls label built-in items from the locale; a watcher has no key to
 // translate, so it hands its own name over instead.
-export function watcherLabels (watchers) {
-  const labels = {}
+export function watcherLabels (watchers: readonly Pick<Watcher, 'id' | 'name'>[]) {
+  const labels: Partial<Record<string, string>> = {}
   for (const watcher of watchers) {
     labels[watcher.id] = watcher.name
   }
   return labels
 }
 
-function firstMeaningfulLine (text) {
+function firstMeaningfulLine (text: string) {
   return text
     .split(/\r?\n/)
     .map(item => item.trim())
@@ -284,7 +306,7 @@ function firstMeaningfulLine (text) {
 
 // The bar item has one line of room, so the first non-empty line of the output
 // is the value; the popover holds the rest.
-export function summarizeWatcherOutput (output, maxLength = 60) {
+export function summarizeWatcherOutput (output: unknown, maxLength = 60) {
   const line = firstMeaningfulLine(asText(output))
   if (!line) {
     return ''
@@ -292,7 +314,7 @@ export function summarizeWatcherOutput (output, maxLength = 60) {
   return truncate(line, maxLength)
 }
 
-function watcherLabel (watcher) {
+function watcherLabel (watcher?: Pick<Watcher, 'name'> | null) {
   if (watcher && watcher.name) {
     return watcher.name
   }
@@ -301,7 +323,7 @@ function watcherLabel (watcher) {
 
 // Only a ready watcher has output worth a summary; the popover explains why the
 // others are empty.
-function readySummary (state) {
+function readySummary (state?: WatcherState | null) {
   if (!state || state.status !== 'ready') {
     return ''
   }
@@ -310,7 +332,7 @@ function readySummary (state) {
 
 // Always prefixed with the name: the value alone ("Fri Nov 13 11:53:30") says
 // nothing about which watcher produced it.
-export function watcherBarSummary (watcher, state) {
+export function watcherBarSummary (watcher?: Pick<Watcher, 'name'> | null, state?: WatcherState | null) {
   const summary = readySummary(state)
   if (!summary) {
     return `${watcherLabel(watcher)}: —`
@@ -320,8 +342,8 @@ export function watcherBarSummary (watcher, state) {
 
 // Both surfaces that render a watcher (monitor bar popover, info panel) need the
 // same `{ id: { watcher, state } }` shape for MonitorDetails.
-export function watcherDetailMap (watchers, states) {
-  const details = {}
+export function watcherDetailMap<T extends Pick<Watcher, 'id'>, S> (watchers: readonly T[], states: Readonly<Partial<Record<string, S>>>) {
+  const details: Partial<Record<string, { watcher: T, state: S | undefined }>> = {}
   for (const watcher of watchers) {
     details[watcher.id] = { watcher, state: states[watcher.id] }
   }

@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
-import { watcherIntervalMs } from '../../common/custom-watcher.js'
+import { watcherIntervalMs } from '../../common/custom-watcher.ts'
 
 // A watcher command that takes longer than this is treated as hung. It scales
 // with the interval so a 60s poll is not cut off at 5s, but never runs away.

@@ -1,4 +1,4 @@
-import { parseQuickConnect, isRemoteLanAddress } from '../../common/parse-quick-connect.js'
+import { parseQuickConnect, isRemoteLanAddress } from '../../common/parse-quick-connect.ts'
 
 export function staticEndpoint (value) {
   if (!/^electerm-remote:\/\//i.test(value)) return

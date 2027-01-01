@@ -15,7 +15,7 @@ import { vvToTab } from '../common/vv-to-tab'
  * so a bookmark saved from one could never connect.
  *
  * The parse itself is shared with the bookmark form's "Load .vv file" button --
- * src/client/common/parse-vv.js is the single implementation.
+ * src/client/common/parse-vv.ts is the single implementation.
  *
  * @param {Object} store
  * @param {string} filePath - absolute path, resolved in the main process
