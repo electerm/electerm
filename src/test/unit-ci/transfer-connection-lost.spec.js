@@ -1,7 +1,7 @@
 const { before, describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-// Drives src/client/common/transfer.js against a fake worker, the way
+// Drives src/client/common/transfer.ts against a fake worker, the way
 // src/test/unit-ci/worker-once-dispatch.spec.js drives the worker itself.
 //
 // Regression guard for electerm-web#31: a transfer socket is not persistent,
@@ -36,7 +36,7 @@ global.window = {
 let createTransfer
 
 before(async () => {
-  const mod = await import('../../client/common/transfer.js')
+  const mod = await import('../../client/common/transfer.ts')
   createTransfer = mod.default
 })
 

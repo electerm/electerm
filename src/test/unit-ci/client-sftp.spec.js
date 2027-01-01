@@ -7,7 +7,7 @@ const session = { attachToken: 'test' }
 
 before(async () => {
   global.window = { pre: { transferKeys }, et: {} }
-  createSftp = (await import('../../client/common/sftp.js')).default
+  createSftp = (await import('../../client/common/sftp.ts')).default
 })
 after(() => { delete global.window })
 

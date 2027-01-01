@@ -22,7 +22,7 @@ export interface PlatformConstants {
   tempDir: string
   homeOrTmp: string
   extIconPath: string
-  transferKeys: string[]
+  transferKeys: ('pause' | 'resume' | 'destroy')[]
   fsFunctions?: string[]
   profileConnectionKeys?: string[]
   windowSlot?: number

@@ -10,7 +10,15 @@ import dayjs from 'dayjs'
 import updateMirrors from './update-mirrors.json'
 import normalizeReleaseTag from './normalize-release-tag'
 
-async function fetchData (url, options) {
+interface ReleaseInfo {
+  release?: {
+    body?: string
+    published_at?: string
+    assets?: { name: string, browser_download_url: string }[]
+  }
+}
+
+async function fetchData<T> (url: string, options: { action: string, headers: Record<string, string>, timeout: number }) {
   const data = {
     action: 'fetch',
     options: {
@@ -20,13 +28,13 @@ async function fetchData (url, options) {
     },
     proxy: window.store.getProxySetting()
   }
-  return fetch(data)
+  return fetch<T>(data)
 }
 
-function getInfo (url) {
+function getInfo<T = unknown> (url: string) {
   const n = Date.now()
   const tail = url.includes('?') ? '&_=' + n : '?_=' + n
-  return fetchData(url + tail, {
+  return fetchData<T>(url + tail, {
     action: 'get-update-info',
     headers: {
       'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/59.0.3071.115 Safari/537.36'
@@ -38,7 +46,7 @@ function getInfo (url) {
     })
 }
 
-export async function getLatestReleaseVersion (n) {
+export async function getLatestReleaseVersion (n?: boolean | number) {
   let q = ''
   if (n) {
     const { store } = window
@@ -54,7 +62,7 @@ export async function getLatestReleaseVersion (n) {
     }
     q = Object.keys(info).reduce((p, k, i) => {
       const pre = i ? '&' : '?'
-      return p + pre + k + '=' + encodeURIComponent(info[k])
+      return p + pre + k + '=' + encodeURIComponent(info[k as keyof typeof info]!)
     }, '')
   }
   const versionFile = window.et.versionFile || 'version.html'
@@ -64,20 +72,20 @@ export async function getLatestReleaseVersion (n) {
   }
 }
 
-export function getDownloadUrl (browserDownloadUrl, mirror) {
+export function getDownloadUrl (browserDownloadUrl: string | undefined, mirror: string) {
   if (!browserDownloadUrl || mirror === 'github' || !Object.prototype.hasOwnProperty.call(updateMirrors, mirror)) return browserDownloadUrl || ''
   const [tag, file] = browserDownloadUrl.split('/').slice(-2)
-  return updateMirrors[mirror].replace('{tag}', tag).replace('{file}', file)
+  return updateMirrors[mirror as keyof typeof updateMirrors].replace('{tag}', tag).replace('{file}', file)
 }
 
 export async function getLatestReleaseInfo () {
   const { installSrc } = window.store
   const src = installSrc ? '?src=' + encodeURIComponent(installSrc) : ''
   let url = `${baseUpdateCheckUrls[0]}/data/electerm-github-release.json${src}`
-  let res = await getInfo(url)
+  let res = await getInfo<ReleaseInfo>(url)
   if (!res?.release?.body) {
     url = `${baseUpdateCheckUrls[1]}/data/electerm-github-release.json${src}`
-    res = await getInfo(url)
+    res = await getInfo<ReleaseInfo>(url)
   }
   if (!res || !res.release) {
     return undefined

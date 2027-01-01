@@ -17,7 +17,7 @@
  *   same `ctrlOrMetaOpenTerminalLink` switch as web links instead of inventing
  *   a second, different rule.
  */
-import fs from '../../common/fs.js'
+import fs from '../../common/fs.ts'
 import {
   findPathCandidates,
   readLineCells,

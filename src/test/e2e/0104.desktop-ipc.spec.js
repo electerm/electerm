@@ -281,7 +281,8 @@ test('desktop control, shells, SFTP and downloads work with network WebSockets b
     await page.evaluate(id => window.store.updateTab(id, { pane: 'terminal' }), shared)
 
     const files = await open('files', true)
-    await expect(page.locator('.session-current .file-list.remote [title="sample.bin"]').first()).toBeVisible({ timeout: 15000 })
+    // The previous pane shows the same file until React switches sessions.
+    await expect(page.locator(`.session-${files}.session-current .file-list.remote [title="sample.bin"]`).first()).toBeVisible({ timeout: 15000 })
     const localPath = path.join(root, 'download.bin')
     await page.evaluate(({ tabId, localPath }) =>
       window.store.mcpSftpDownload({ tabId, remotePath: '/sample.bin', localPath }), { tabId: files, localPath })

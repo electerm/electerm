@@ -19,6 +19,7 @@ declare global {
     fs: Partial<FileOperations> & FileCallbacks & typeof import('../services/filesystem/encoding.ts')
     store: ClientStore
     worker?: globalThis.Worker
+    wsFetch: typeof import('../common/fetch-from-server.ts').default
     initLanguage: string
     getLang(language?: string): Dictionary
     translate(key: string): string

@@ -1,7 +1,7 @@
 import { Input } from 'antd'
 import Modal from '../../common/modal'
 import { readClipboardAsync, readClipboard, copy } from '../../../common/clipboard.js'
-import createSftp from '../../../common/sftp.js'
+import createSftp from '../../../common/sftp.ts'
 import { inputToCursor } from '../typed-line.js'
 import message from '../../common/message'
 import { isWin, isMac, isMacJs, connectionMap } from '../../../common/constants.ts'

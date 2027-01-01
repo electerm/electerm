@@ -2,14 +2,14 @@
  * fetch from server
  */
 
-import initWs from './ws'
-import generate from './uid'
-import { NewPromise } from './promise-timeout'
+import initWs from './ws.ts'
+import generate from './uid.ts'
+import { NewPromise } from './promise-timeout.ts'
 
 const id = 's'
 window.et.wsOpened = false
 
-let opening
+let opening: Promise<void> | undefined
 
 async function openCommonSocket () {
   const openDesktop = window.et.openCommonChannel
@@ -43,16 +43,22 @@ export const initWsCommon = async () => {
 
 window.pre.ipcOnEvent('power-resume', initWsCommon)
 
-const wsFetch = async (data, options = {}) => {
+interface Request {
+  action: string
+  [key: string]: unknown
+}
+
+const wsFetch = async <T = unknown> (data: Request, options: { silent?: boolean } = {}) => {
   const { silent = false } = options
   if (!window.et.wsOpened) {
     await initWsCommon()
   }
   const id = generate()
   const socket = window.et.commonWs
-  let dispose
-  const request = new NewPromise((resolve, reject) => {
-    dispose = socket.once((arg) => {
+  if (!socket || !window.et.wsOpened) throw new Error('Unable to open common channel')
+  let dispose: undefined | void | Promise<void> | (() => void)
+  const request = new NewPromise<T>((resolve, reject) => {
+    dispose = socket.once<T>((arg) => {
       if (arg.error) {
         // Rejections are propagated to the caller via the returned promise, so
         // callers decide severity. Many fetches (shell detection, owner lookup,
@@ -64,7 +70,7 @@ const wsFetch = async (data, options = {}) => {
         if (!silent) {
           console.warn('fetch error:', arg.error.message || arg.error)
         }
-        return reject(new Error(arg.error.message || arg.error))
+        return reject(new Error(arg.error.message || String(arg.error)))
       }
       resolve(arg.data)
     }, id, reject)

@@ -25,7 +25,7 @@ async function load (request, pre = { fsFunctions }, et = {}) {
     }
   })
   try {
-    const { default: fs } = await import(`../../client/common/fs.js?renderer=${renderer++}`)
+    const { default: fs } = await import(`../../client/common/fs.ts?renderer=${renderer++}`)
     assert.equal(fs, window.fs)
     return fs
   } finally {
