@@ -2,8 +2,9 @@
 import { buildConst } from '../../client/common/build-const.ts'
 import buildMap from '../../client/common/build-map.ts'
 import compare from '../../client/common/data-compare.ts'
-import { buildBookmarkExportPayload } from '../../client/common/bookmark-export-filter.ts'
-import { mapBookmarkGroupTree } from '../../client/common/bookmark-group-tree.ts'
+import { buildBookmarkExportPayload, filterBookmarksForExport } from '../../client/common/bookmark-export-filter.ts'
+import parseBookmarkImport from '../../client/common/parse-bookmark-import.ts'
+import { getRootBookmarkGroups, mapBookmarkGroupTree } from '../../client/common/bookmark-group-tree.ts'
 import getSourceBookmark from '../../client/common/get-source-bookmark.ts'
 import { normalizeImportIds } from '../../client/common/validate-import-ids.ts'
 
@@ -54,3 +55,11 @@ const tuples = [{ id: 'a', bookmarkIds: [2, 1] }] as const
 const retainedIds = buildBookmarkExportPayload(bookmarks, tuples, [1]).bookmarkGroups[0].bookmarkIds
 // @ts-expect-error Filtering can remove the original first ID.
 retainedIds[0] satisfies 2
+
+const imported = parseBookmarkImport({ bookmarks, bookmarkGroups: groups })
+const roundTrip = buildBookmarkExportPayload(imported.bookmarks, imported.bookmarkGroups, [1])
+getRootBookmarkGroups(roundTrip.bookmarkGroups)
+const counts = filterBookmarksForExport(roundTrip.bookmarks, roundTrip.bookmarkGroups).byType
+counts.ssh?.toFixed()
+// @ts-expect-error No count is recorded for unmatched types.
+counts.ftp.toFixed()

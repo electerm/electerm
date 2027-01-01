@@ -264,7 +264,7 @@ export function filterBookmarksForExport<T extends ExportBookmark, G extends Boo
   }
 
   const ids: DataId[] = []
-  const byType: Record<string, number> = {}
+  const byType: Partial<Record<string, number>> = {}
   for (const bookmark of bookmarks || []) {
     if (!bookmark || !bookmark.id) {
       continue
@@ -318,7 +318,7 @@ export function describeBookmarkExportFilter (filter?: unknown) {
   return parts.join(', ')
 }
 
-type ExportedGroup<G> = Omit<G, 'bookmarkIds' | 'bookmarkGroupIds'> & {
+type ExportedGroup<G> = Identified & Omit<G, 'bookmarkIds' | 'bookmarkGroupIds'> & {
   bookmarkIds: DataId[]
   bookmarkGroupIds: DataId[]
 }
