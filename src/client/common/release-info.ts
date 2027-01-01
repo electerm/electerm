@@ -15,13 +15,31 @@ function releaseDate (timestamp: unknown) {
   return dayjs(timestamp).format('YYYY-MM-DD')
 }
 
+interface ReleaseAsset {
+  name: string
+  browser_download_url: string
+}
+
+// Both mirrors publish GitHub release metadata. The browser opens this URL
+// directly or uses its last two path components to construct a mirror URL.
+function isReleaseAsset (item: unknown): item is ReleaseAsset {
+  if (!record(item) || typeof item.name !== 'string' || !item.name) return false
+  const url = item.browser_download_url
+  if (typeof url !== 'string' || !url.startsWith('https://github.com/electerm/electerm/releases/download/')) return false
+  try {
+    const parsed = new URL(url)
+    const parts = parsed.pathname.split('/')
+    return parsed.href === url && !parsed.search && !parsed.hash && parts.length === 7 &&
+      !!parts[5] && decodeURIComponent(parts[6]) === item.name
+  } catch {
+    return false
+  }
+}
+
 export function readRelease (payload: unknown) {
   if (!record(payload) || !record(payload.release)) return
   const { body, published_at: publishedAt, assets } = payload.release
   if (body != null && typeof body !== 'string') return
-  const downloads = Array.isArray(assets)
-    ? assets.filter((item: unknown): item is { name: string, browser_download_url: string } =>
-      record(item) && typeof item.name === 'string' && typeof item.browser_download_url === 'string')
-    : []
+  const downloads = Array.isArray(assets) ? assets.filter(isReleaseAsset) : []
   return { body: body ?? '', date: releaseDate(publishedAt), downloads }
 }

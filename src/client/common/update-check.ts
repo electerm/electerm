@@ -78,7 +78,7 @@ export async function getLatestReleaseInfo () {
   let res = await getInfo(url).then(readRelease)
   if (!res?.body) {
     url = `${baseUpdateCheckUrls[1]}/data/electerm-github-release.json${src}`
-    res = await getInfo(url).then(readRelease)
+    res = await getInfo(url).then(readRelease) ?? res
   }
   if (!res) {
     return undefined
