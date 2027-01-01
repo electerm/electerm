@@ -64,7 +64,7 @@ test('addresses stay in their own collection and profiles retain legacy names an
   store.addAddressBookmark(local)
   store.addAddressBookmark({ ...local, host: 'remote' })
   assert.deepEqual(Array.from(store.listAddressBookmark(), a => a.host), ['', 'remote'])
-  store.delAddressBookmark(local)
+  store.delAddressBookmark({ id: local.id })
   assert.equal(store.addressBookmarksLocal.length, 0)
   assert.equal(store.addressBookmarks.length, 1)
   store.profiles = [

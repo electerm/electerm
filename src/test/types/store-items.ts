@@ -6,11 +6,14 @@ const { store } = window
 const address = { id: 'local', host: '', addr: '/tmp' }
 store.addAddressBookmark(address)
 store.delAddressBookmark(address)
+store.delAddressBookmark({ id: 'old' })
+// @ts-expect-error An address selector needs an ID.
+store.delAddressBookmark({ host: 'example.test' })
 store.listAddressBookmark() satisfies AddressBookmark[]
 store.getItems('bookmarks') satisfies Bookmark[]
 store.getItems('profiles') satisfies Profile[]
 store.getItems('setting')[0].title.trim()
-store.getSidebarList('terminalThemes')[0].themeConfig.background?.trim()
+store.getSidebarList('terminalThemes')[0].themeConfig?.background?.trim()
 uiThemes(store)[0].name.trim()
 store.setItems('profiles', [{ id: 1, rdp: { username: 'u' } }])
 store.editItem(1, { isDefault: true }, 'profiles')

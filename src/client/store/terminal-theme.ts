@@ -8,7 +8,7 @@ import {
 } from '../common/constants'
 import type { DataId, Identified } from '../common/bookmark-types'
 import type { ItermThemeSource } from '../types/ipc'
-import { convertTheme, type ItermTheme, type TerminalTheme } from '../common/terminal-theme'
+import { convertTheme, type ItermTheme, type StoredTheme, type TerminalTheme } from '../common/terminal-theme'
 import {
   defaultTheme,
   defaultThemeLight
@@ -38,7 +38,7 @@ export default function createTerminalThemeMethods () {
   let catalogLoaded = false
 
   return {
-    getTerminalThemes (): TerminalTheme[] {
+    getTerminalThemes (): StoredTheme[] {
       const t1 = defaultTheme()
       const t2 = defaultThemeLight()
       return [
@@ -50,7 +50,7 @@ export default function createTerminalThemeMethods () {
       ]
     },
 
-    getActiveTheme (): TerminalTheme {
+    getActiveTheme (): StoredTheme {
       const { store } = window
       const id = store._config.theme
       return store.getTerminalThemes().find(item => item.id === id) ||
@@ -63,7 +63,7 @@ export default function createTerminalThemeMethods () {
       })
     },
 
-    addTheme (theme: TerminalTheme) {
+    addTheme (theme: StoredTheme) {
       window.store.addItem(theme, settingMap.terminalThemes)
     },
 

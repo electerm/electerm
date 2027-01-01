@@ -44,7 +44,7 @@ import type { DataId, Identified } from '../common/bookmark-types'
 import type { SettingName } from '../common/db-names'
 import type { bookmarkCommandLabel, stepDelay } from '../common/quick-command-steps'
 import type { resolveTheme } from '../common/resolve-theme'
-import type { ItermTheme, TerminalTheme } from '../common/terminal-theme'
+import type { ItermTheme, StoredTheme } from '../common/terminal-theme'
 import type { Endpoint, Profile } from '../models/profile'
 import type { StoreConfig } from '../types/platform'
 
@@ -148,8 +148,8 @@ interface Trigger extends Identified {
   cooldownMs: number
 }
 
-// Interfaces such as TerminalTheme do not have an arbitrary string index.
-type SettingItem = (StoreRecord | TerminalTheme | StoredBookmarkGroup | Trigger) & Partial<Identified>
+// Interfaces such as StoredTheme do not have an arbitrary string index.
+type SettingItem = (StoreRecord | StoredTheme | StoredBookmarkGroup | Trigger) & Partial<Identified>
 
 function getDefaultBookmarkGroups (bookmarks: readonly Identified[]): (string | StoredBookmarkGroup)[] {
   return [
@@ -226,8 +226,8 @@ export default function initState () {
     // The serialized placeholder is replaced with records on profile load.
     bookmarkGroups: getDefaultBookmarkGroups([]),
     _config: {} as Partial<StoreConfig>,
-    terminalThemes: [] as TerminalTheme[],
-    themePreview: null as TerminalTheme | null,
+    terminalThemes: [] as StoredTheme[],
+    themePreview: null as StoredTheme | null,
     itermThemes: exclude<ItermTheme[]>([]),
     currentBookmarkGroupId: defaultBookmarkGroupId as BookmarkId,
     bookmarkSelectMode: false,

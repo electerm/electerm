@@ -1,17 +1,23 @@
-import type { TerminalTheme } from '../../client/common/terminal-theme'
+import type { StoredTheme } from '../../client/common/terminal-theme'
 import type { ItermThemeSource } from '../../client/types/ipc'
 
 const { store, pre } = window
 const active = store.getActiveTheme()
-active satisfies TerminalTheme
+active satisfies StoredTheme
+// @ts-expect-error Saved palettes may have no display name.
+active.name.trim()
+// @ts-expect-error A legacy selection may have only UI colors.
+active.themeConfig.background?.trim()
 store.setTheme(1)
 store.toggleThemeFavorite(active.id)
 store.addTheme({ ...active, id: 2 })
 store.editTheme(2, { name: 'edited', themeConfig: { blue: '#00f' } })
 store.delTheme({ id: 2 })
-store.fixThemes([active]) satisfies TerminalTheme[]
-store.fixThemes([{ id: 'legacy', name: 'Legacy', uiThemeConfig: { main: '#123' } }])
-// @ts-expect-error Adding a local theme requires both palettes.
+store.fixThemes([active]) satisfies StoredTheme[]
+const [legacy] = store.fixThemes([{ id: 'legacy', name: 'Legacy', uiThemeConfig: { main: '#123' } }])
+store.addTheme(legacy)
+store.addTheme({ ...store.getBaseTheme(), id: 'custom' })
+// @ts-expect-error A saved theme must include at least one palette.
 store.addTheme({ id: 1, name: 'Incomplete' })
 // @ts-expect-error Theme palettes store color strings.
 store.editTheme(1, { uiThemeConfig: { text: 5 } })

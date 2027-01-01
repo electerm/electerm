@@ -1,7 +1,7 @@
 import equal from 'fast-deep-equal'
 import generate from './uid.ts'
 import { defaultTheme } from './theme-defaults.ts'
-import { convertThemeToText, maxThemeNameLength, maxThemeTextLength, type TerminalTheme } from './terminal-theme.ts'
+import { convertThemeToText, maxThemeNameLength, maxThemeTextLength, type StoredTheme, type TerminalTheme } from './terminal-theme.ts'
 
 interface OnlineTheme extends TerminalTheme {
   id: string
@@ -14,7 +14,7 @@ interface OnlineTheme extends TerminalTheme {
 }
 
 export interface ThemeStore {
-  terminalThemes: readonly TerminalTheme[]
+  terminalThemes: readonly StoredTheme[]
   setTheme(id: TerminalTheme['id']): void
   addTheme(theme: TerminalTheme): void
 }
@@ -87,7 +87,7 @@ export async function loadOnlineThemes (signal?: globalThis.AbortSignal) {
   return data.themes.slice(0, 20).map(onlineTheme).filter(theme => theme !== null)
 }
 
-export function matchesOnlineTheme (saved: TerminalTheme | null | undefined, item: OnlineTheme) {
+export function matchesOnlineTheme (saved: StoredTheme | null | undefined, item: OnlineTheme) {
   return saved?.onlineId === item.onlineId && saved.name === item.name &&
     equal(saved.uiThemeConfig, item.uiThemeConfig) && equal(saved.themeConfig, item.themeConfig)
 }
