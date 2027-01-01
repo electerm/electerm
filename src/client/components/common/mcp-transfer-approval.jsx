@@ -42,6 +42,11 @@ const reasonText = (code) => {
         'mcpTransferStrictMode',
         'A command whitelist is configured, so every transfer started by an MCP client is reviewed.'
       )
+    case 'directory':
+      return t(
+        'mcpTransferDirectory',
+        'This is a folder transfer. A folder can contain shell rc files, ssh keys or autostart entries, so it is reviewed as a whole before anything is sent.'
+      )
     default:
       return ''
   }

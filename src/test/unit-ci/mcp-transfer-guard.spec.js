@@ -189,6 +189,61 @@ describe('decideTransferApproval', () => {
     assert.deepEqual(hit.reasons, [])
   })
 
+  test('a folder upload of an ancestor like HOME asks, and names the folder', () => {
+    const hit = decide({
+      direction: 'upload',
+      fromPath: '~',
+      toPath: '/tmp/loot',
+      isDirectory: true
+    })
+    assert.equal(hit.requireApproval, true)
+    assert.deepEqual(hit.reasons.map(r => r.code), ['directory'])
+    assert.equal(hit.reasons[0].path, HOME)
+  })
+
+  test('a folder download into an ancestor like HOME asks', () => {
+    const hit = decide({
+      direction: 'download',
+      fromPath: '/remote/dir',
+      toPath: '~/.config',
+      isDirectory: true
+    })
+    assert.equal(hit.requireApproval, true)
+    assert.deepEqual(hit.reasons.map(r => r.code), ['directory'])
+    assert.equal(hit.reasons[0].path, '/Users/tester/.config')
+  })
+
+  test('a folder transfer asks even when its path alone looks harmless', () => {
+    const hit = decide({
+      direction: 'upload',
+      fromPath: '~/projects/app',
+      toPath: '/remote/backup',
+      isDirectory: true
+    })
+    assert.equal(hit.requireApproval, true)
+    assert.deepEqual(hit.reasons.map(r => r.code), ['directory'])
+  })
+
+  test('a folder transfer to a sensitive path reports both reasons', () => {
+    const hit = decide({
+      direction: 'download',
+      fromPath: '/remote/dir',
+      toPath: '~/.ssh',
+      isDirectory: true
+    })
+    assert.equal(hit.requireApproval, true)
+    assert.deepEqual(hit.reasons.map(r => r.code), ['sensitive-write', 'directory'])
+  })
+
+  test('a single file transfer is still screened by path only', () => {
+    assert.equal(decide({
+      direction: 'upload',
+      fromPath: '~/projects/app/README.md',
+      toPath: '/remote/README.md',
+      isDirectory: false
+    }).requireApproval, false)
+  })
+
   test('garbage input does not throw', () => {
     assert.equal(guard.decideTransferApproval().requireApproval, false)
     assert.equal(decide({ direction: 'download', toPath: null }).requireApproval, false)
@@ -228,12 +283,13 @@ describe('transfer wiring', () => {
       resolve (name, context, next) {
         if (!name.endsWith('/mcp-transfer-approval.jsx')) return next(name, context)
         if (!loadDialog) throw new Error('Dialog unavailable')
-        return { url: 'data:text/javascript,export default () => false', shortCircuit: true }
+        return { url: 'data:text/javascript,export default () => globalThis.__mcpDialogAnswer', shortCircuit: true }
       }
     })
     t.after(() => {
       hook.deregister()
       delete global.window
+      delete globalThis.__mcpDialogAnswer
     })
     const { default: sftp } = await import('../../client/store/mcp-sftp.js')
     const file = { direction: 'download', fromPath: '/report', toPath: '/tmp/report' }
@@ -241,7 +297,14 @@ describe('transfer wiring', () => {
     assert.equal(await sftp.mcpApproveTransfer(file, policy), 'mergeOrOverwriteAll')
     await assert.rejects(sftp.mcpApproveTransfer(file, { ...policy, strict: true }), /Dialog unavailable/)
     loadDialog = true
+    globalThis.__mcpDialogAnswer = false
     await assert.rejects(sftp.mcpApproveTransfer({ ...file, toPath: '~/.bashrc' }, policy), /refused by the user/)
+    // A folder transfer is gated as a whole, and never auto-confirmed: even an
+    // approved folder must fall through to the ordinary conflict handling.
+    const folder = { direction: 'download', fromPath: '/remote/dir', toPath: '/tmp/out', isDirectory: true }
+    await assert.rejects(sftp.mcpApproveTransfer(folder, policy), /refused by the user/)
+    globalThis.__mcpDialogAnswer = true
+    assert.equal(await sftp.mcpApproveTransfer(folder, policy), null)
   })
 
   test('the global conflict policy side channel is gone', () => {
@@ -262,6 +325,13 @@ describe('transfer wiring', () => {
     assert.ok(src.includes('transferItem.resolvePolicy = resolvePolicy'))
     assert.ok(src.includes('mcpApproveTransfer'))
     assert.ok(src.includes('decideTransferApproval'))
+  })
+
+  test('upload and download forward fromFile.isDirectory to the guard', () => {
+    const src = read('src/client/store/mcp-sftp.js')
+    const forwarded = src.match(/isDirectory: !!fromFile\.isDirectory/g) || []
+    assert.equal(forwarded.length, 2, 'both transfer tools must pass fromFile.isDirectory')
+    assert.ok(src.includes('isDirectory: !!spec.isDirectory'))
   })
 
   test('the write tools are opt-in and default to off', () => {
