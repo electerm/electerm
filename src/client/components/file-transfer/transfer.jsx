@@ -2,6 +2,7 @@ import { Component } from 'react'
 import copy from 'json-deep-copy'
 import { isFunction } from 'lodash-es'
 import generate from '../../common/uid'
+import { transferHistoryEntry, transferRefId } from '../../models/transfer.js'
 import { typeMap, transferTypeMap, fileOperationsMap, fileActions } from '../../common/constants'
 import format, { computeLeftTime, computePassedTime } from './transfer-speed-format'
 import {
@@ -30,13 +31,9 @@ async function finishFolderBatch (tasks) {
 export default class TransportAction extends Component {
   constructor (props) {
     super(props)
-    const {
-      id,
-      transferBatch = '',
-      tabId
-    } = props.transfer
+    const { tabId } = props.transfer
     const sftp = refs.get('sftp-' + tabId)
-    this.id = `tr-${transferBatch}-${id}`
+    this.id = transferRefId(props.transfer)
     this.tabId = tabId
     refsTransfers.add(this.id, this)
     this.transferred = 0
@@ -119,12 +116,7 @@ export default class TransportAction extends Component {
       return
     }
 
-    const tr = copy(fileTransfers[index])
-    assign(tr, {
-      host: tr.host,
-      error: errorMsg,
-      finishTime: Date.now()
-    })
+    const tr = transferHistoryEntry(fileTransfers[index], Date.now(), { error: errorMsg })
     if (!this.props.config.disableTransferHistory) store.addTransferHistory(tr)
     if (tr.remote2remoteId || this.props.config.disableTransferHistory) {
       store.onError(new Error(errorMsg + ': ' + tr.fromPath))
@@ -185,17 +177,11 @@ export default class TransportAction extends Component {
     if (!config.disableTransferHistory) {
       const fromFile = transfer.fromFile || this.fromFile
       const size = update.size ?? update.transferred ?? fromFile.size
-      const r = copy(transfer)
-      assign(r, {
-        finishTime,
+      window.store.addTransferHistory(transferHistoryEntry(transfer, finishTime, {
         startTime: this.startTime,
         size,
-        next: null,
-        speed: format(size, this?.startTime)
-      })
-      window.store.addTransferHistory(
-        r
-      )
+        speed: format(size, this.startTime)
+      }))
     }
     this.endRemoteStep(!update.skipped && update.status !== 'exception')
     this.cancel(this[typeTo + 'List'])

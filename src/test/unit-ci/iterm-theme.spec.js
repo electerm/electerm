@@ -10,8 +10,8 @@ async function setup (t, request) {
       if (name === '../common/constants') {
         return { shortCircuit: true, url: 'data:text/javascript,export const settingMap = {terminalThemes:"terminalThemes"}, settingCommonId="", settingSyncId="", settingRemoteId="", modals={}' }
       }
-      if (context.parentURL?.endsWith('/store/setting.js') && name.startsWith('.')) {
-        return { shortCircuit: true, url: 'data:text/javascript,export default () => {}%3B export const upgradeSshBookmark=null, requireTermOfUse=null' }
+      if (context.parentURL?.endsWith('/store/setting.js') && name.startsWith('.') && !name.endsWith('.js')) {
+        return { shortCircuit: true, url: 'data:text/javascript,export default () => {}%3B export const requireTermOfUse=null' }
       }
       if (name === '../common/download') {
         return { shortCircuit: true, url: 'data:text/javascript,export default () => {}' }

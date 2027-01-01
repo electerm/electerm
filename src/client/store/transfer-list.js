@@ -4,16 +4,15 @@
 
 import uid from '../common/uid'
 import message from '../components/common/message'
+import { transferTabs } from '../models/transfer.js'
+
+export { transferTabs }
 
 const { assign } = Object
 
 // The source still renders its file pane while another window prepares
 // the tab. No new queue entry may depend on that pane during the handoff.
 export const offeredTabs = new Set()
-
-export function transferTabs (item) {
-  return [item.tabId, item.localTabId, item.targetTabId].filter(Boolean)
-}
 
 export default {
   handleTransferTab (tab) {

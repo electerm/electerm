@@ -21,7 +21,8 @@ import generate from '../../common/uid'
 import getInitItem from '../../common/init-setting-item'
 import testCon from '../../common/test-connection'
 import getProxy from '../../common/get-proxy'
-import newTerm from '../../common/new-terminal'
+import generateTabId from '../../common/id-with-stamp.js'
+import { tabFromBookmark } from '../../models/tab.js'
 import { isValidIP } from '../../common/is-ip'
 import { action as manateAction } from 'manate'
 
@@ -196,13 +197,12 @@ export default function FormRenderer ({ config, props, onForm }) {
   }
 
   const test = async (update) => {
-    let options = copy({
+    const options = window.store.applyProfileToTabs({
       ...props.formData,
       ...update
     })
     let msg = ''
     setTesting(true)
-    options = window.store.applyProfileToTabs(options)
     delete options.runScripts
     if (['ftp', 'vnc', 'rdp', 'spice', 'ssh', 'telnet'].includes(config.key)) {
       options.proxy = getProxy(options, window.store.config)
@@ -252,16 +252,10 @@ export default function FormRenderer ({ config, props, onForm }) {
     }
     if (evt !== 'save' && evt !== 'saveAndCreateNew') {
       window.store.currentLayoutBatch = window.openTabBatch || 0
-      props.store.addTab({
-        ...copy(obj),
-        // remember which bookmark this session came from: the tab is a copy of
-        // it, so anything bookmark-owned (watchers, credentials) has to be able
-        // to write back to the original
-        ...(obj.id && !isNewBookmarkId(obj.id) && { from: settingMap.bookmarks }),
-        srcId: obj.id,
-        ...newTerm(true, true),
+      props.store.addTab(tabFromBookmark(obj, generateTabId(), {
+        saved: !!obj.id && !isNewBookmarkId(obj.id),
         batch: window.openTabBatch ?? window.store.currentLayoutBatch
-      })
+      }))
       delete window.openTabBatch
       props.hide()
     }

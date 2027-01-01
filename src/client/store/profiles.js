@@ -1,72 +1,14 @@
-import { pickBy } from 'lodash-es'
 import deepCopy from 'json-deep-copy'
-import { resolveSshAuth } from '../common/ssh-auth-fields.js'
-import { connectionMap } from '../common/constants/connection.js'
+import { applyProfile } from '../models/profile.js'
+import { resolveConnection } from '../models/connection.js'
 
 export default {
   applyProfile (tab) {
-    const { profile, type } = tab
-    if (type === connectionMap.ssh || (!type && tab.host)) {
-      return resolveSshAuth(tab, window.store.profiles)
-    }
-    if (!profile) {
-      return tab
-    }
-    let p = window.store.profiles.find(x => x.id === profile)
-    if (!p) {
-      return tab
-    }
-    p = deepCopy(p)
-    delete p.name
-    delete p.id
-    if (type === connectionMap.rdp) {
-      const filtered = pickBy(p.rdp, (value) => value !== undefined && value !== '')
-      // which client opens this bookmark is the bookmark's own decision. A
-      // profile is shared by many bookmarks (and syncs), so a `false` left in a
-      // profile must never turn the local client off for a bookmark that asks
-      // for it
-      delete filtered.nativeRdp
-      return {
-        ...tab,
-        ...filtered
-      }
-    } else if (type === connectionMap.vnc) {
-      const filtered = pickBy(p.vnc, (value) => value !== undefined && value !== '')
-      return {
-        ...tab,
-        ...filtered
-      }
-    } else if (type === connectionMap.telnet) {
-      const filtered = pickBy(p.telnet, (value) => value !== undefined && value !== '')
-      return {
-        ...tab,
-        ...filtered
-      }
-    } else if (type === connectionMap.ftp) {
-      const filtered = pickBy(p.ftp, (value) => value !== undefined && value !== '')
-      return {
-        ...tab,
-        ...filtered
-      }
-    }
-    delete p.rdp
-    delete p.vnc
-    delete p.telnet
-    delete p.ftp
-    const filtered = pickBy(p, (value) => value !== undefined && value !== '')
-    return {
-      ...tab,
-      ...filtered
-    }
+    return applyProfile(tab, window.store.profiles)
   },
 
   applyProfileToTabs (tab) {
-    if (tab.connectionHoppings?.length) {
-      tab.connectionHoppings = tab.connectionHoppings.map(s => {
-        return window.store.applyProfile(s)
-      })
-    }
-    return window.store.applyProfile(tab)
+    return resolveConnection(tab, window.store.profiles)
   },
 
   fixProfiles () {
