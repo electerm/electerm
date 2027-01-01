@@ -5,9 +5,10 @@
 import generate from './uid.ts'
 import wait from './wait.ts'
 import { pick } from 'lodash-es'
-import type { FileSession, FileSocket, Reply, SocketConfig, SocketListener, SocketMessage } from '../types/socket'
+import type { CommonSocket, FileSession, FileSocket, Reply, SocketConfig, SocketError, SocketListener, SocketMessage } from '../types/socket'
 
 type Channel = 'common' | 'sftp' | 'transfer'
+type ChannelSocket<T extends Channel> = CommonSocket<SocketError | (T extends 'common' ? string : never)>
 type WorkerRequest =
   | { action: 'create', type: Channel, id: string, persist?: boolean, args: [Channel, string, string, SocketConfig] }
   | { action: 's', wsId: string, args: [object] }
@@ -36,7 +37,7 @@ class Ws implements FileSocket {
   declare id: string
   declare persist: boolean
   declare closed?: boolean
-  declare cb: SocketListener
+  declare cb?: SocketListener
   declare eids?: Set<string>
   declare cbToId?: Map<SocketListener, string>
 
@@ -89,6 +90,7 @@ class Ws implements FileSocket {
   }
 
   addEventListener (type: 'message' = 'message', cb = this.cb) {
+    if (!cb) return
     this.cb = cb
     const id = generate()
     if (!this.eids) {
@@ -111,6 +113,7 @@ class Ws implements FileSocket {
   }
 
   removeEventListener (type: 'message', cb: SocketListener) {
+    if (this.cb === cb) this.cb = undefined
     if (!this.cbToId || !this.cbToId.has(cb)) {
       return
     }
@@ -186,10 +189,16 @@ function onEvent (e: globalThis.MessageEvent<WorkerResponse>) {
   if (wss[id] && action === 'close') {
     const ws = wss[id]
     ws.onclose()
+    ws.clearOnces()
     if (ws.persist) {
       ws.closed = true
+      // A retained socket can close again before its replacement opens.
+      // Settle the create promise so later requests can retry.
+      if (onces[id]) {
+        onces[id].resolve(undefined)
+        delete onces[id]
+      }
     } else {
-      ws.clearOnces()
       delete wss[id]
     }
     return
@@ -214,9 +223,9 @@ function onEvent (e: globalThis.MessageEvent<WorkerResponse>) {
 
 window.worker?.addEventListener('message', onEvent)
 
-export default (
-  type: Channel, id: string, sftpId = '', persist?: boolean, port?: number, session?: FileSession
-): Promise<FileSocket | undefined> => {
+export default <T extends Channel> (
+  type: T, id: string, sftpId = '', persist?: boolean, port?: number, session?: FileSession
+): Promise<ChannelSocket<T> | undefined> => {
   if ((type === 'sftp' || type === 'transfer') && window.et?.openFileSocket) {
     if (!session?.attachToken) return Promise.reject(new Error('Desktop file session unavailable'))
     const query = type === 'transfer' ? { sftpId } : {}
@@ -233,7 +242,7 @@ export default (
   if (port) {
     opts.port = port
   }
-  return new Promise<FileSocket | undefined>((resolve) => {
+  return new Promise<ChannelSocket<T> | undefined>((resolve) => {
     send({
       id,
       action: 'create',

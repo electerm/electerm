@@ -59,7 +59,7 @@ const wsFetch = async <T = unknown> (data: Request, options: { silent?: boolean 
   let dispose: undefined | void | Promise<void> | (() => void)
   const request = new NewPromise<T>((resolve, reject) => {
     dispose = socket.once<T>((arg) => {
-      if (arg.error) {
+      if (arg.error != null) {
         // Rejections are propagated to the caller via the returned promise, so
         // callers decide severity. Many fetches (shell detection, owner lookup,
         // folder size) are best-effort and catch gracefully; logging every one
@@ -67,10 +67,11 @@ const wsFetch = async <T = unknown> (data: Request, options: { silent?: boolean 
         // (e.g. an SSH server rejecting an auxiliary exec channel). Default to a
         // low-key warning carrying only the message; best-effort probes pass
         // { silent: true } to suppress this and log their own clearer message.
+        const message = typeof arg.error === 'string' ? arg.error : arg.error.message
         if (!silent) {
-          console.warn('fetch error:', arg.error.message || arg.error)
+          console.warn('fetch error:', message || arg.error)
         }
-        return reject(new Error(arg.error.message || String(arg.error)))
+        return reject(new Error(message || String(arg.error)))
       }
       resolve(arg.data)
     }, id, reject)

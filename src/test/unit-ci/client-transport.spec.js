@@ -53,3 +53,36 @@ test('concurrent fetches share a failed worker handshake and retry on a fresh de
   assert.equal(window.et.openCommonChannel.mock.callCount(), 1)
   assert.equal(dispose.mock.callCount(), 2)
 })
+
+test('a retained worker socket can recover after a failed reconnect', { timeout: 3000 }, async () => {
+  delete window.et.openCommonChannel
+  window.et.wsOpened = false
+  sent.length = 0
+  const open = async () => {
+    const opening = window.wsFetch({ action: 'fetch' }, { silent: true })
+    const create = sent.at(-1)
+    assert.equal(create.action, 'create')
+    deliver({ data: { id: create.id, action: 'create', persist: true } })
+    await new Promise(resolve => setImmediate(resolve))
+    const request = sent.at(-1)
+    assert.equal(request.action, 's')
+    return { opening, id: request.args[0].id, socketId: create.id }
+  }
+  const first = await open()
+  deliver({ data: { id: first.id, data: { error: 'HTTP failure' } } })
+  await assert.rejects(first.opening, /HTTP failure/)
+  const handler = () => {}
+  window.et.commonWs.addEventListener('message', handler)
+  const pending = fetch({ action: 'fetch' })
+  deliver({ data: { action: 'close', id: first.socketId } })
+  await assert.rejects(pending, /Connection closed/)
+  window.et.commonWs.removeEventListener('message', handler)
+  const retry = fetch({ action: 'fetch' })
+  assert.equal(sent.at(-1).action, 'create')
+  deliver({ data: { action: 'close', id: first.socketId } })
+  await assert.rejects(retry, /Unable to open common channel/)
+  const last = await open()
+  deliver({ data: { id: last.id, data: { data: 'ready' } } })
+  assert.equal(await last.opening, 'ready')
+  assert.equal(sent.filter(msg => msg.action === 'addEventListener').length, 1)
+})

@@ -12,9 +12,14 @@ export interface FileSession {
   attachToken?: string
 }
 
-export type Reply<T> =
+export interface SocketError {
+  message: string
+  stack?: string
+}
+
+export type Reply<T, Failure = SocketError> =
   | { id?: string, data: T, error?: never }
-  | { id?: string, data?: never, error: { message: string, stack?: string } }
+  | { id?: string, data?: never, error: Failure }
 
 // Worker listeners receive only the data field of a WebSocket MessageEvent.
 export interface SocketMessage {
@@ -23,12 +28,12 @@ export interface SocketMessage {
 
 export type SocketListener = (event: SocketMessage) => void
 
-export interface CommonSocket {
+export interface CommonSocket<Failure = string | SocketError> {
   connected?: boolean
   pending?: ReadonlyMap<string, unknown>
   s(message: object): void
   once<T>(
-    receive: (reply: Reply<T>) => void, id: string, reject?: (error: Error) => void
+    receive: (reply: Reply<T, Failure>) => void, id: string, reject?: (error: Error) => void
   ): void | Promise<void> | (() => void)
   addEventListener(type: 'message', listener: SocketListener): void
   removeEventListener(type: 'message', listener: SocketListener): void
@@ -36,4 +41,4 @@ export interface CommonSocket {
   close(): void
 }
 
-export type FileSocket = CommonSocket
+export type FileSocket = CommonSocket<SocketError>

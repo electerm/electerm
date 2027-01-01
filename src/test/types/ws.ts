@@ -26,3 +26,12 @@ common?.once(reply => {
 }, 'request')
 // @ts-expect-error Terminal traffic uses the session socket.
 initWs('terminals', 'id')
+
+common?.once(reply => {
+  if (reply.error) {
+    // @ts-expect-error HTTP failures may carry a bare message.
+    reply.error.message.trim()
+    const message = typeof reply.error === 'string' ? reply.error : reply.error.message
+    message.trim()
+  }
+}, 'http')
