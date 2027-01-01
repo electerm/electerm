@@ -1,5 +1,4 @@
-/** @param {Uint8Array} bytes */
-export function encodeUint8Array (bytes) {
+export function encodeUint8Array (bytes: Uint8Array) {
   let str = ''
   for (let i = 0; i < bytes.byteLength; i++) {
     str += String.fromCharCode(bytes[i])
@@ -7,8 +6,7 @@ export function encodeUint8Array (bytes) {
   return btoa(str)
 }
 
-/** @param {string} base64 */
-export function decodeBase64String (base64) {
+export function decodeBase64String (base64: string) {
   const str = atob(base64)
   const bytes = new Uint8Array(str.length)
   for (let i = 0; i < str.length; i++) {

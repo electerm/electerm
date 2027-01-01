@@ -1,10 +1,13 @@
-/**
- * @param {(message: { action: 'fs', func: string, args: any[] }) => Promise<any>} request
- * @param {string[]} capabilities Operations advertised by the desktop or web host.
- */
-export function createOperations (request, capabilities) {
-  const call = (func, args) => request({ action: 'fs', args, func })
-  const operations = {
+import type { FileCommands, FileOperations, FileRequest } from '../../types/filesystem'
+
+export function createOperations (
+  request: (message: FileRequest) => Promise<unknown>,
+  capabilities?: readonly string[]
+): Partial<FileOperations> {
+  // The transport multiplexes replies. Keep each command's args and response paired here.
+  const call = <K extends keyof FileCommands> (func: K, args: Parameters<FileCommands[K]>) =>
+    request({ action: 'fs', args, func } as FileRequest) as Promise<ReturnType<FileCommands[K]>>
+  const operations: FileOperations = {
     run: (...args) => call('run', args),
     runWinCmd: (...args) => call('runWinCmd', args),
     access: (...args) => call('access', args),
@@ -41,7 +44,7 @@ export function createOperations (request, capabilities) {
   // Older web hosts omit operations such as readdirStatAsync. The file
   // panel checks for their presence to select the compatible implementation.
   const supported = new Set(capabilities)
-  for (const name of Object.keys(operations)) {
+  for (const name of Object.keys(operations) as (keyof FileOperations)[]) {
     if (!supported.has(name)) delete operations[name]
   }
   return operations
