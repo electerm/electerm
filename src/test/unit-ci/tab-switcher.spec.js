@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { autoRun, manage } = require('manate')
+const { autoRun, manage } = require('@electerm/manate')
 
 async function setup (t) {
   const { TabSwitcher } = await import('../../client/components/shortcuts/tab-switcher.ts')

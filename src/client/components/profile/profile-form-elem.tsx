@@ -13,7 +13,7 @@ import HelpIcon from '../common/help-icon'
 import {
   settingMap
 } from '../../common/constants'
-import { action as manateAction, type writeEmitter } from 'manate'
+import { action as manateAction, type writeEmitter } from '@electerm/manate'
 import ProfileTabs from './profile-tabs'
 import { mergeSshIdentity, syncSavedSshIdentity } from '../../common/ssh-auth-fields.ts'
 

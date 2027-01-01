@@ -1,6 +1,6 @@
 import type { ClientStore } from '../../types/platform'
 import type { StoreTab } from '../../store/init-state'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import Layouts from './layouts'
 import TabsWrap from '../tabs/index'
 import { isMac } from '../../common/platform.ts'

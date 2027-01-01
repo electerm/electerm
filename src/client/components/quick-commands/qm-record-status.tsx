@@ -3,7 +3,7 @@
  * and cancel, and the form that saves the recording
  */
 import type { ClientStore } from '../../types/platform'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { CheckOutlined, CloseOutlined } from '@ant-design/icons'
 import QuickCommandCreateModal from './quick-command-create-modal'
 import createName from '../../common/create-title'

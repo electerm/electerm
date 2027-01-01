@@ -1,5 +1,5 @@
 import React from 'react'
-import { autoRun } from 'manate'
+import { autoRun } from '@electerm/manate'
 import { shortcutHandlers } from './shortcut-handler.ts'
 import { TabSwitcher, type Direction } from './tab-switcher.ts'
 import { getKeyCombo, type ShortcutEvent } from './terminal-key-combo.ts'

@@ -1,4 +1,4 @@
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { useEffect, useState } from 'react'
 import TerminalInfoBase from './base'
 import MonitorDetails from '../remote-monitor/monitor-details'

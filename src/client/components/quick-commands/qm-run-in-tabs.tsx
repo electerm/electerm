@@ -3,7 +3,7 @@
  * command history uses
  */
 import type { ClientStore } from '../../types/platform'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import MultiTabRunModal from '../footer/multi-tab-run-modal'
 
 const e = window.translate

@@ -9,7 +9,7 @@
 
 import { useState, useEffect, useLayoutEffect, useRef, type ChangeEvent, type MouseEvent, type ReactNode } from 'react'
 import { Button, Empty, Popover } from 'antd'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import SwitchLabel from '../common/switch'
 import { copy } from '../../common/clipboard'
 import {

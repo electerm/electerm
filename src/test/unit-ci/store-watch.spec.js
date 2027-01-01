@@ -27,7 +27,7 @@ async function setup (t, isWebApp = false) {
     hook.deregister()
     delete global.window
   })
-  const { manage } = await import('manate')
+  const { manage } = await import('@electerm/manate')
   const { desktopDbNames } = await import('../../client/common/db-names.ts')
   const { observeProfile } = await import('../../client/store/profile-sync.ts')
   const { default: initWatch } = await import('../../client/store/watch.ts')

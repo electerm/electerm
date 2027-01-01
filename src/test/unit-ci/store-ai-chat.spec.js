@@ -17,7 +17,7 @@ async function setup (t, guardrails = { appendMandatoryGuardrails: text => text 
   const request = t.mock.fn(async () => ({ response: 'summary' }))
   let id = 0
   const methods = await load('ai-chat', { store, pre: { runGlobalAsync: request } }, {
-    manate: require('manate'),
+    '@electerm/manate': require('@electerm/manate'),
     '../common/uid': () => 'new-' + ++id,
     '../common/constants/storage.ts': { lastAiChatSessionIdKey: 'session', aiAutoCompressLsKey: 'auto' },
     '../common/safe-local-storage': { setItem: (key, value) => storage.set(key, value) },

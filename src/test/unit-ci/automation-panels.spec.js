@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { runInNewContext } = require('node:vm')
 const { build } = require('rolldown')
-const { manage } = require('manate')
+const { manage } = require('@electerm/manate')
 
 async function load (name, window, stubs = {}) {
   const input = require.resolve(`../../client/components/${name}.tsx`)
@@ -77,7 +77,7 @@ test('batch files resolve nested arguments and wait for the matching transfer be
   const fs = { readFile: async () => JSON.stringify(steps) }
   const { default: Runner } = await load('batch-op/batch-op-runner', { store, fs }, {
     react: require('react'),
-    manate: require('manate'),
+    '@electerm/manate': require('@electerm/manate'),
     '../common/ref': { refsStatic, getTerminalRef },
     '../../common/uid': () => 'tab',
     '../../common/constants': { statusMap: { success: 'success', error: 'error' } },

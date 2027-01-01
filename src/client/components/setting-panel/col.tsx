@@ -10,7 +10,7 @@
  */
 
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { settingMap, settingPanelMobileBreakpoint } from '../../common/constants'
 import type { SettingName } from '../../common/db-names'
 import * as ls from '../../common/safe-local-storage'

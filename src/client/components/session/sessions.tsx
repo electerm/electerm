@@ -1,4 +1,4 @@
-import { Component } from 'manate/react/class-components'
+import { Component } from '@electerm/manate/react/class-components'
 import Session, { type SessionProps } from './session.tsx'
 import type { StoreTab } from '../../store/init-state'
 import type layoutAlg from '../layout/layout-alg'

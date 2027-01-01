@@ -1,7 +1,7 @@
 import type { ChangeEvent, DragEvent, ReactNode } from 'react'
 import type { StoreTab } from '../../store/init-state'
 import type { ClientStore } from '../../types/platform'
-import { Component } from 'manate/react/class-components'
+import { Component } from '@electerm/manate/react/class-components'
 import { refsTabs, getTerminalRef } from '../common/ref'
 import {
   CloseOutlined,

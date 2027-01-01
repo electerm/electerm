@@ -11,7 +11,7 @@ test('terminal suggestions keep only text commands from responses and the persis
   ]
   const store = { activeAIConfig: { id: 'test', roleAI: 'fixture' }, aiConfigMissing: () => false }
   const Dropdown = await load('../components/terminal/terminal-command-dropdown.tsx', { store }, {
-    'manate/react/class-components': require('react'),
+    '@electerm/manate/react/class-components': require('react'),
     '../../common/cache': { aiSuggestionsCache: { get: () => stored } }
   })
   const dropdown = new Dropdown({})

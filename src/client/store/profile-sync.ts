@@ -1,4 +1,4 @@
-import { action as manateAction, autoRun, type writeEmitter } from 'manate'
+import { action as manateAction, autoRun, type writeEmitter } from '@electerm/manate'
 import { modals, settingMap, settingPasswordsId } from '../common/constants'
 import { dbNamesForSync } from '../common/db'
 import copy from 'json-deep-copy'

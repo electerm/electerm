@@ -3,7 +3,7 @@
  */
 
 import { useLayoutEffect, useState } from 'react'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import type { ClientStore } from '../../types/platform'
 import Modal from '../common/modal'
 import { Input, Select, Button, Space, Radio } from 'antd'

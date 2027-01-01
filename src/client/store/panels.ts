@@ -1,4 +1,4 @@
-import { action as manateAction, type writeEmitter } from 'manate'
+import { action as manateAction, type writeEmitter } from '@electerm/manate'
 import {
   leftSidePanelWidthKey,
   leftSideBarOpenKey,

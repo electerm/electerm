@@ -3,7 +3,7 @@
  */
 
 import deepCopy from 'json-deep-copy'
-import { action as manateAction, type writeEmitter } from 'manate'
+import { action as manateAction, type writeEmitter } from '@electerm/manate'
 import { settingMap } from '../common/constants/settings.ts'
 import settingList from '../common/setting-list.ts'
 import getInitItem from '../common/init-setting-item.ts'

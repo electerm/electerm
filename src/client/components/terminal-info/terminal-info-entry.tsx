@@ -1,5 +1,5 @@
 import { lazy } from 'react'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { getRemoteMonitorTab } from '../remote-monitor/visibility'
 import LazyBoundary, { PanelSuspense } from '../common/lazy-boundary'
 import type { ClientStore } from '../../types/platform'

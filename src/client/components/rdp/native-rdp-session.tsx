@@ -1,4 +1,4 @@
-import { Component } from 'manate/react/class-components'
+import { Component } from '@electerm/manate/react/class-components'
 import { Button, Space } from 'antd'
 import { statusMap } from '../../common/constants'
 import { openNativeRdp } from './native-rdp.ts'

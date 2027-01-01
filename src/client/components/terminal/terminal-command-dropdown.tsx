@@ -1,4 +1,4 @@
-import { Component } from 'manate/react/class-components'
+import { Component } from '@electerm/manate/react/class-components'
 import type { CSSProperties, SyntheticEvent } from 'react'
 import { refsStatic, getTerminalRef } from '../common/ref'
 import SuggestionItem, { type Suggestion } from './cmd-item'

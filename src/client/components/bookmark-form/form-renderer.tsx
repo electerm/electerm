@@ -34,7 +34,7 @@ import getProxy from '../../common/get-proxy'
 import generateTabId from '../../common/id-with-stamp.ts'
 import { tabFromBookmark } from '../../models/tab.ts'
 import { isValidIP } from '../../common/is-ip'
-import { action as manateAction } from 'manate'
+import { action as manateAction } from '@electerm/manate'
 
 interface Props {
   config: BookmarkConfig

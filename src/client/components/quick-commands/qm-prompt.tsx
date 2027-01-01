@@ -7,7 +7,7 @@ import type { CommandPrompt } from '../../store/init-state'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ClientStore } from '../../types/platform'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { Input, Button, Checkbox } from 'antd'
 import Modal from '../common/modal'
 

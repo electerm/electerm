@@ -2,7 +2,7 @@
  * session tabs component
  */
 
-import { Component } from 'manate/react/class-components'
+import { Component } from '@electerm/manate/react/class-components'
 import React from 'react'
 import type { ClientStore } from '../../types/platform'
 import type { StoreTab } from '../../store/init-state'

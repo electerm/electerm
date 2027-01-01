@@ -1,6 +1,6 @@
 import { bookmarkSchemas } from '../../common/bookmark-schemas'
 import { commonDataBits, commonStopBits, settingMap } from '../../common/constants'
-import { runInAction } from 'manate'
+import { runInAction } from '@electerm/manate'
 import { parseWebBookmarkUrl, webBookmarkUrlPattern } from '../../common/web-bookmark-url'
 import { credentialMask } from './agent-redaction'
 import { stepProperties } from './agent-creators'

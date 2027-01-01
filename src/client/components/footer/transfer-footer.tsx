@@ -1,5 +1,5 @@
 import { memo, useEffect, useState, type MouseEvent, type ReactNode } from 'react'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { Button, Popover } from 'antd'
 import { HistoryOutlined, SwapOutlined } from '@ant-design/icons'
 import TransferModal from '../sidebar/transfer-modal'

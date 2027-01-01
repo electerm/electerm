@@ -2,7 +2,7 @@
  * Settings modal
  */
 
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { pick } from 'lodash-es'
 import { Spin } from 'antd'
 import { lazy, type ComponentProps, type ComponentType, type ReactNode } from 'react'

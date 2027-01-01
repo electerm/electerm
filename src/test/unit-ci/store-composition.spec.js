@@ -34,7 +34,7 @@ async function loadStore () {
     exports: module.exports,
     window,
     require: name => {
-      if (name === 'manate') return require(name)
+      if (name === '@electerm/manate') return require(name)
       if (/\/common\/constants(\.ts)?$/.test(name)) return constants
       if (name.includes('safe-local-storage')) return storage
       if (name.includes('services/window')) return { isMaximized: () => false }

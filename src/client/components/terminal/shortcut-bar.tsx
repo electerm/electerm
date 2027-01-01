@@ -22,7 +22,7 @@
  * Data + persistence live in shortcut-bar-defs.ts.
  */
 
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { DownOutlined, EditOutlined } from '@ant-design/icons'

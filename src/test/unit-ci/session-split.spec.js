@@ -7,7 +7,7 @@ async function fixture () {
   let saved
   const Session = await load('../components/session/session.tsx', { translate: key => key }, {
     react: require('react'),
-    'manate/react/class-components': require('react'),
+    '@electerm/manate/react/class-components': require('react'),
     '../common/ref': { pendingTabMoves },
     '../sftp/list-table-ui': { minSftpHeight: 240 },
     '../../common/constants': { paneMap: { terminal: 'terminal', fileManager: 'fileManager' } },

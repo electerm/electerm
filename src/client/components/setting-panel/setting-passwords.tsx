@@ -1,7 +1,7 @@
 import type { Bookmark, BookmarkId } from '../../store/init-state'
 import type { ClientStore } from '../../types/platform'
 import { useEffect, useState } from 'react'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { CopyOutlined, EditOutlined, KeyOutlined } from '@ant-design/icons'
 import { Button, Empty, Input, Modal, Pagination, Space, Tooltip } from 'antd'
 import message from '../common/message'

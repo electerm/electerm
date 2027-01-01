@@ -1,9 +1,9 @@
 /**
- * central state store powered by manate - https://github.com/tylerlong/manate
+ * central state store powered by @electerm/manate
  */
 
 import { StateStore } from './store'
-import { manage } from 'manate'
+import { manage } from '@electerm/manate'
 
 const store = manage(new StateStore())
 

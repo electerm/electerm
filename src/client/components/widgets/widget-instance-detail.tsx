@@ -33,7 +33,7 @@ import {
   ReloadOutlined,
   StopOutlined
 } from '@ant-design/icons'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { copy } from '../../common/clipboard'
 import { errorText } from '../../common/error-text'
 import { maskUrl } from '../../common/mask-url'

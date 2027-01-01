@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { countBookmarkTabs } from '../../common/get-source-bookmark'
 import type { BookmarkId } from '../../store/init-state'
 

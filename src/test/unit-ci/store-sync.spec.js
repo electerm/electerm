@@ -44,7 +44,7 @@ async function setup () {
     // The store constructs both options objects inside the VM. Compare them across realms.
     'fast-deep-equal': require('node:util').isDeepStrictEqual,
     'lodash-es': require('lodash-es'),
-    manate: require('manate'),
+    '@electerm/manate': require('@electerm/manate'),
     dayjs: require('dayjs')
   })
   Object.assign(store, createSyncMethods())

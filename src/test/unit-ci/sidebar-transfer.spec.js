@@ -2,14 +2,14 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { runInNewContext } = require('node:vm')
 const { build } = require('rolldown')
-const { autoRun, manage } = require('manate')
+const { autoRun, manage } = require('@electerm/manate')
 
 test('dropping on a transfer icon uses the row geometry and reorders the live queue once', async t => {
   const input = require.resolve('../../client/components/sidebar/transport-ui.tsx')
   const { output } = await build({ input, external: id => id !== input, write: false, output: { format: 'cjs' } })
   const module = {}
   const stubs = {
-    manate: require('manate'),
+    '@electerm/manate': require('@electerm/manate'),
     'react/jsx-runtime': require('react/jsx-runtime'),
     '../../common/drop-position': require('../../client/common/drop-position.ts')
   }

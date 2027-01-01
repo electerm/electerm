@@ -21,7 +21,7 @@ async function setup () {
   const actions = await load('tab', window, {
     'lodash-es': require('lodash-es'),
     'json-deep-copy': require('json-deep-copy'),
-    manate: require('manate'),
+    '@electerm/manate': require('@electerm/manate'),
     '../common/constants': {
       ...require('../../client/common/constants/layout.ts'),
       ...require('../../client/common/constants/connection.ts')
