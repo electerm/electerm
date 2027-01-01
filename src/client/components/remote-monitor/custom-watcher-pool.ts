@@ -11,7 +11,35 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
-import { watcherIntervalMs } from '../../common/custom-watcher.ts'
+import { watcherIntervalMs, type Watcher } from '../../common/custom-watcher.ts'
+import { errorText } from '../../common/error-text.ts'
+
+type Definition = Pick<Watcher, 'id' | 'command' | 'interval'>
+type Timer = ReturnType<typeof setTimeout>
+type ExecOptions = { timeoutMs: number }
+type Execute = (command: string, options: ExecOptions) => Promise<unknown>
+
+export interface WatcherState {
+  status: 'idle' | 'loading' | 'ready' | 'stale' | 'error'
+  output: string
+  updatedAt: number | null
+  error: string | null
+}
+
+type States = Partial<Record<string, WatcherState>>
+type Listener = (states: States) => void
+interface Subscription {
+  definitions: Map<string, Definition>
+  listener: Listener
+}
+
+interface Runner extends ExecOptions {
+  command: string
+  intervalMs: number
+  failures: number
+  running: boolean
+  timer: Timer | null
+}
 
 // A watcher command that takes longer than this is treated as hung. It scales
 // with the interval so a 60s poll is not cut off at 5s, but never runs away.
@@ -20,15 +48,14 @@ const MAX_TIMEOUT_MS = 60000
 const MAX_BACKOFF_MS = 60000
 const IDLE_CLEANUP_MS = 5 * 60 * 1000
 
-const pools = new Map()
 let subscriptionSequence = 0
 
-async function executeRemoteCommand (sessionId, command, options) {
+async function executeRemoteCommand (sessionId: string, command: string, options: ExecOptions) {
   const { execCmd } = await import('../terminal/terminal-apis.js')
   return execCmd(sessionId, command, options.timeoutMs, { silent: true })
 }
 
-function emptyState () {
+function emptyState (): WatcherState {
   return {
     status: 'idle',
     output: '',
@@ -37,34 +64,27 @@ function emptyState () {
   }
 }
 
-function firstLine (text) {
+function firstLine (text: string) {
   return String(text || '').trim().split(/\r?\n/)[0].trim()
 }
 
-function textOf (value) {
+function textOf (value: unknown) {
   if (typeof value !== 'string') {
     return ''
   }
   return value.trim()
 }
 
-function errorMessage (error) {
-  if (error && error.message) {
-    return error.message
-  }
-  return String(error)
-}
-
 // A non-zero exit code with real stdout is still worth showing (`grep` exits 1
 // on "no match", `nvidia-smi` prints a warning and carries on), so stdout wins;
 // stderr is only used when there is nothing else to show.
-function interpretResult (result) {
+function interpretResult (result: unknown) {
   if (!result || typeof result !== 'object') {
     return { output: '', error: 'No response from command' }
   }
-  const stdout = textOf(result.stdout)
-  const stderr = textOf(result.stderr)
-  if (result.timedOut === true) {
+  const stdout = textOf('stdout' in result && result.stdout)
+  const stderr = textOf('stderr' in result && result.stderr)
+  if ('timedOut' in result && result.timedOut === true) {
     return { output: stdout, error: 'Timed out' }
   }
   if (stdout) {
@@ -73,14 +93,14 @@ function interpretResult (result) {
   if (stderr) {
     return { output: '', error: firstLine(stderr) }
   }
-  const code = result.exitCode
+  const code = 'exitCode' in result ? result.exitCode : undefined
   if (code !== null && code !== undefined && Number(code) !== 0) {
     return { output: '', error: `Exit code ${code}` }
   }
   return { output: '', error: null }
 }
 
-function successState (interpreted) {
+function successState (interpreted: ReturnType<typeof interpretResult>): WatcherState {
   return {
     status: 'ready',
     output: interpreted.output,
@@ -91,14 +111,14 @@ function successState (interpreted) {
 
 // A failure keeps the last good output on screen and only flags it: a one-off
 // timeout should not blank a panel the user is watching.
-function failureStatus (previous) {
+function failureStatus (previous: WatcherState) {
   if (previous.output) {
     return 'stale'
   }
   return 'error'
 }
 
-function failureState (previous, interpreted) {
+function failureState (previous: WatcherState, interpreted: ReturnType<typeof interpretResult>): WatcherState {
   if (!interpreted.output) {
     return {
       status: failureStatus(previous),
@@ -115,18 +135,18 @@ function failureState (previous, interpreted) {
   }
 }
 
-function thrownState (previous, error) {
+function thrownState (previous: WatcherState, error: unknown): WatcherState {
   return {
     status: failureStatus(previous),
     output: previous.output,
-    error: errorMessage(error),
+    error: errorText(error),
     updatedAt: previous.updatedAt
   }
 }
 
 // Back off on repeated failures so a broken command does not hammer the session,
 // but never wait longer than MAX_BACKOFF_MS.
-function nextDelayMs (runner) {
+function nextDelayMs (runner: Runner) {
   if (!runner.failures) {
     return runner.intervalMs
   }
@@ -134,7 +154,14 @@ function nextDelayMs (runner) {
 }
 
 export class CustomWatcherPool {
-  constructor (sessionId, executor) {
+  declare readonly sessionId: string
+  declare readonly executor: Execute
+  declare readonly subscriptions: Map<number, Subscription>
+  declare readonly runners: Map<string, Runner>
+  declare states: States
+  declare cleanupTimer: Timer | null
+
+  constructor (sessionId: string, executor?: Execute) {
     this.sessionId = sessionId
     this.executor = executor || ((command, options) => executeRemoteCommand(
       this.sessionId,
@@ -147,9 +174,9 @@ export class CustomWatcherPool {
     this.cleanupTimer = null
   }
 
-  subscribe (watchers, listener) {
+  subscribe (watchers: readonly Definition[], listener: Listener) {
     const id = ++subscriptionSequence
-    clearTimeout(this.cleanupTimer)
+    clearTimeout(this.cleanupTimer ?? undefined)
     this.cleanupTimer = null
     this.subscriptions.set(id, {
       definitions: new Map(watchers.map(watcher => [watcher.id, watcher])),
@@ -172,7 +199,7 @@ export class CustomWatcherPool {
   }
 
   requestedDefinitions () {
-    const requested = new Map()
+    const requested = new Map<string, Definition>()
     for (const subscription of this.subscriptions.values()) {
       for (const [id, definition] of subscription.definitions) {
         requested.set(id, definition)
@@ -201,12 +228,12 @@ export class CustomWatcherPool {
     }
   }
 
-  start (id, definition) {
+  start (id: string, definition: Definition) {
     if (this.runners.has(id)) {
       return
     }
     const intervalMs = watcherIntervalMs(definition)
-    const runner = {
+    const runner: Runner = {
       command: definition.command,
       intervalMs,
       timeoutMs: Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, intervalMs)),
@@ -218,16 +245,16 @@ export class CustomWatcherPool {
     this.run(id, runner)
   }
 
-  stop (id) {
+  stop (id: string) {
     const runner = this.runners.get(id)
     if (!runner) {
       return
     }
-    clearTimeout(runner.timer)
+    clearTimeout(runner.timer ?? undefined)
     this.runners.delete(id)
   }
 
-  setState (id, patch) {
+  setState (id: string, patch: Partial<WatcherState>) {
     this.states = {
       ...this.states,
       [id]: {
@@ -245,19 +272,19 @@ export class CustomWatcherPool {
   }
 
   // Manual run for the refresh button: the interval may be minutes long.
-  refresh (id) {
+  refresh (id: string) {
     const runner = this.runners.get(id)
     if (!runner) {
       return
     }
-    clearTimeout(runner.timer)
+    clearTimeout(runner.timer ?? undefined)
     runner.failures = 0
     this.run(id, runner)
   }
 
   // Returns null when the runner was replaced or stopped while the command was
   // in flight: that result belongs to a watcher that no longer exists.
-  async executeOnce (id, runner, previous) {
+  async executeOnce (id: string, runner: Runner, previous: WatcherState) {
     try {
       const result = await this.executor(runner.command, { timeoutMs: runner.timeoutMs })
       if (this.runners.get(id) !== runner) {
@@ -279,7 +306,7 @@ export class CustomWatcherPool {
     }
   }
 
-  async run (id, runner) {
+  async run (id: string, runner: Runner) {
     if (this.runners.get(id) !== runner || runner.running) {
       return
     }
@@ -301,7 +328,7 @@ export class CustomWatcherPool {
   }
 
   destroy () {
-    clearTimeout(this.cleanupTimer)
+    clearTimeout(this.cleanupTimer ?? undefined)
     this.cleanupTimer = null
     for (const id of [...this.runners.keys()]) {
       this.stop(id)
@@ -311,7 +338,9 @@ export class CustomWatcherPool {
   }
 }
 
-function getPool (sessionId) {
+const pools = new Map<string, CustomWatcherPool>()
+
+function getPool (sessionId: string) {
   let pool = pools.get(sessionId)
   if (!pool) {
     pool = new CustomWatcherPool(sessionId)
@@ -320,11 +349,11 @@ function getPool (sessionId) {
   return pool
 }
 
-export function subscribeCustomWatchers (sessionId, watchers, listener) {
+export function subscribeCustomWatchers (sessionId: string, watchers: readonly Definition[], listener: Listener) {
   return getPool(sessionId).subscribe(watchers, listener)
 }
 
-export function refreshCustomWatcher (sessionId, id) {
+export function refreshCustomWatcher (sessionId: string, id: string) {
   const pool = pools.get(sessionId)
   if (pool) {
     pool.refresh(id)
@@ -335,9 +364,9 @@ function documentIsVisible () {
   return typeof document === 'undefined' || document.visibilityState !== 'hidden'
 }
 
-export function useCustomWatchers (sessionId, watchers, enabled = true) {
+export function useCustomWatchers (sessionId: string | undefined, watchers: readonly Definition[], enabled = true) {
   const [visible, setVisible] = useState(documentIsVisible)
-  const [states, setStates] = useState({})
+  const [states, setStates] = useState<States>({})
   // callers rebuild the array every render; key it by what actually matters so
   // the effect does not resubscribe (and restart every runner) on each pass
   const watcherKey = watchers

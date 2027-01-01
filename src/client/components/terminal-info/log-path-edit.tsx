@@ -12,16 +12,25 @@ import { osResolve } from '../../common/resolve'
 
 const e = window.translate
 
-export default function LogPathEdit ({ pid, logPath, logName, logFileName, setLogPath }) {
+interface LogPathProps {
+  pid?: string
+  logPath: string
+  logName: string
+  logFileName?: string
+  setLogPath(path: string): void
+}
+
+export default function LogPathEdit ({ logPath, logName, logFileName, setLogPath }: LogPathProps) {
   const defaultPath = createDefaultLogPath()
   const base = logPath || defaultPath
   const fileName = logFileName || (logName + '.log')
   const fullPath = osResolve(base, fileName)
 
-  const testAndSet = async (v) => {
+  const testAndSet = async (v: string) => {
     if (v) {
       try {
         const { fs } = window
+        if (!fs.touch || !fs.unlink) throw new Error('Log folder validation is unavailable')
         const uid = 'test-' + Date.now()
         const testFile = osResolve(v, uid + '.test.log')
         await fs.touch(testFile)
@@ -35,7 +44,7 @@ export default function LogPathEdit ({ pid, logPath, logName, logFileName, setLo
     setLogPath(v)
   }
 
-  const handleChange = (v) => {
+  const handleChange = (v: string) => {
     testAndSet(v)
   }
 

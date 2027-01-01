@@ -100,6 +100,14 @@ export interface Bookmark extends Endpoint {
   triggers?: TriggerInput[]
 }
 
+export interface TerminalInfoData {
+  pid: string
+  id: string
+  logName: string
+  isRemote: boolean
+  isActive: boolean
+}
+
 // addTab normalizes these fields before a tab enters the store. Protocols
 // supply additional fields, and local tabs may have no explicit type.
 export interface StoreTab extends Bookmark {
@@ -314,7 +322,7 @@ export default function initState () {
     activeTabId1: '',
     activeTabId2: '',
     activeTabId3: '',
-    terminalInfoProps: {} as StoreRecord,
+    terminalInfoProps: {} as TerminalInfoData | { pid?: undefined },
     rightPanelVisible: false,
     rightPanelTab: 'info',
 

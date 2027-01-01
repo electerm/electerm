@@ -10,13 +10,20 @@
  */
 import { Button, Popover } from 'antd'
 import { CheckOutlined, FilterOutlined } from '@ant-design/icons'
-import { countTableFilters } from './monitor-model'
+import { countTableFilters, type TableFilterGroup, type TableFilterSelection } from './monitor-model'
 import '../common/item-filter.styl'
 import './table-filter.styl'
 
 const e = window.translate
 
-function toggled (selected, key, value) {
+interface TableFilterProps {
+  groups: TableFilterGroup[]
+  selected: TableFilterSelection
+  onChange: (selection: TableFilterSelection) => void
+  onOpenChange?: (open: boolean) => void
+}
+
+function toggled (selected: TableFilterSelection, key: string, value: string) {
   const current = selected[key] || []
   const next = current.includes(value)
     ? current.filter(item => item !== value)
@@ -30,7 +37,7 @@ function toggled (selected, key, value) {
   return result
 }
 
-export default function TableFilter (props) {
+export default function TableFilter (props: TableFilterProps) {
   const {
     groups,
     selected,

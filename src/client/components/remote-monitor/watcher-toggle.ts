@@ -6,8 +6,9 @@
  * next connection (and the bookmark form), the tab for what is on screen now.
  */
 import { normalizeWatcher, toggleWatcher } from '../../common/custom-watcher.ts'
+import type { StoreTab } from '../../store/init-state'
 
-export function setWatcherEnabled (tab, id) {
+export function setWatcherEnabled (tab: StoreTab | null, id: string) {
   if (!tab) {
     return
   }

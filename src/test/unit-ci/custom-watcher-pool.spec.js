@@ -1,7 +1,7 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const loadModule = () => import('../../client/components/remote-monitor/custom-watcher-pool.js')
+const loadModule = () => import('../../client/components/remote-monitor/custom-watcher-pool.ts')
 const turn = () => new Promise(resolve => setImmediate(resolve))
 
 function deferred () {

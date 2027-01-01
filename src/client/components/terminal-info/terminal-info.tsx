@@ -7,14 +7,24 @@ import { useMonitorDetails } from '../remote-monitor/use-monitor-details'
 import { createEmptyMonitorSnapshot } from '../remote-monitor/session-monitor'
 import { getRemoteMonitorTab } from '../remote-monitor/visibility'
 import { useCustomWatchers } from '../remote-monitor/custom-watcher-pool'
-import { normalizeWatchers, watcherDetailMap } from '../../common/custom-watcher'
+import { normalizeWatchers, watcherDetailMap, type Watcher } from '../../common/custom-watcher'
 import { statusMap } from '../../common/constants'
 import { runCmd } from '../terminal/terminal-apis'
 import resolveLocalInfo from './local-info-resolver'
+import type { StoreTab, TerminalInfoData } from '../../store/init-state'
+import type { ClientStore, StoreConfig } from '../../types/platform'
 import './terminal-info.styl'
 
-function LocalSystemInfo ({ pid }) {
-  const [info, setInfo] = useState(null)
+type Props = TerminalInfoData & { store: ClientStore }
+
+interface RemoteProps {
+  tab: StoreTab
+  config: Partial<StoreConfig>
+  watchers: readonly Watcher[]
+}
+
+function LocalSystemInfo ({ pid }: Pick<Props, 'pid'>) {
+  const [info, setInfo] = useState<Awaited<ReturnType<typeof resolveLocalInfo>>>(null)
   useEffect(() => {
     let active = true
     resolveLocalInfo(pid).then(info => { if (active) setInfo(info) })
@@ -22,11 +32,11 @@ function LocalSystemInfo ({ pid }) {
   }, [pid])
   if (!info) return null
   const snapshot = createEmptyMonitorSnapshot(pid)
-  snapshot.groups.sysinfo = { status: 'ready', data: info }
+  snapshot.groups.sysinfo = { ...snapshot.groups.sysinfo, status: 'ready', data: info }
   return <MonitorDetails id='hostname' snapshot={snapshot} config={{}} tab={{}} />
 }
 
-function RemoteInfo ({ tab, config, watchers: allWatchers }) {
+function RemoteInfo ({ tab, config, watchers: allWatchers }: RemoteProps) {
   const items = getInfoPanelItems(config.terminalInfos)
   const connected = tab.status === statusMap.success
   const { snapshot, levels } = useMonitorDetails(tab.id, items, connected)
@@ -50,9 +60,9 @@ function RemoteInfo ({ tab, config, watchers: allWatchers }) {
   ))
 }
 
-export default auto(function TerminalInfo ({ store, ...props }) {
+export default auto(function TerminalInfo ({ store, ...props }: Props) {
   const tab = getRemoteMonitorTab(store)
-  if (store.rightPanelTab !== 'info' || props.pid !== tab?.id) return null
+  if (store.rightPanelTab !== 'info' || !tab || props.pid !== tab.id) return null
   const monitoringDisabled = props.isRemote && tab.disableRemoteMonitoring === true
   const config = store.config
   // read here, not in the children, so a toggle from either filter control

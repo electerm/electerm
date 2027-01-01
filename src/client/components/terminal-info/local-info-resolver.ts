@@ -7,10 +7,12 @@
 import { isMac, isWin } from '../../common/constants'
 import fs from '../../common/fs'
 
-function parseOsInfo (list) {
-  const map = {}
+type OsInfo = Partial<Record<string, string>>
+
+function parseOsInfo (list: { k: string, v: string }[]) {
+  const map: OsInfo = {}
   for (const { k, v } of list || []) {
-    let val
+    let val: unknown
     try {
       val = JSON.parse(v)
     } catch (e) {
@@ -23,7 +25,7 @@ function parseOsInfo (list) {
 
 const shellNameReg = /(\w+)$/
 
-function formatOsName (map) {
+function formatOsName (map: OsInfo) {
   const ver = map.release || ''
   if (isWin) {
     const main = parseInt(ver.split('.')[0], 10)
@@ -39,7 +41,7 @@ function formatOsName (map) {
   return `Linux ${ver}`.trim()
 }
 
-async function probeShellVersion (shellPath) {
+async function probeShellVersion (shellPath: string) {
   if (!shellPath) {
     return ''
   }
@@ -47,12 +49,12 @@ async function probeShellVersion (shellPath) {
     let out = ''
     if (isWin) {
       // runWinCmd wraps the given script with powershell.exe -Command
-      const res = await fs.runWinCmd(
+      const res = await fs.runWinCmd?.(
         '$PSVersionTable.PSVersion.ToString()'
       ).catch(() => null)
       out = res?.stdout || ''
     } else {
-      out = await fs.run(`'${shellPath.replace(/'/g, "'\\''")}' --version`).catch(() => '')
+      out = await fs.run?.(`'${shellPath.replace(/'/g, "'\\''")}' --version`).catch(() => '') ?? ''
     }
     return (out || '').split('\n')[0].trim()
   } catch (e) {
@@ -60,7 +62,7 @@ async function probeShellVersion (shellPath) {
   }
 }
 
-export default async function resolveLocalInfo (pid) {
+export default async function resolveLocalInfo (pid: string) {
   const store = window.store
   if (!window.pre?.osInfo) {
     // web app build: no local os bridge available

@@ -4,36 +4,48 @@ import {
   CloseOutlined,
   WarningOutlined
 } from '@ant-design/icons'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { statusMap } from '../../common/constants'
+import type { ClientStore } from '../../types/platform'
 import {
   formatBytes,
   groupOf,
+  isMonitorItemId,
   sortDisks,
   MONITOR_ITEM_GROUP,
   formatRate,
   normalizeRemoteMonitorItems,
   REMOTE_MONITOR_ITEM_IDS,
-  selectPrimaryNetwork
+  selectPrimaryNetwork,
+  type MonitorItemId,
+  type MonitorLevels,
+  type MonitorSnapshot,
+  type UsageLevel
 } from './monitor-model'
 import { useMonitorDetails } from './use-monitor-details'
 import MonitorDetails, { Sparkline } from './monitor-details'
 import { getRemoteMonitorTab, isRemoteMonitorBarVisible } from './visibility'
 import { runCmd } from '../terminal/terminal-apis'
 import ItemFilter from '../common/item-filter'
-import { useCustomWatchers } from './custom-watcher-pool'
+import { useCustomWatchers, type WatcherState } from './custom-watcher-pool'
 import {
   normalizeWatchers,
   watcherBarSummary,
   watcherDetailMap,
-  watcherLabels
+  watcherLabels,
+  type Watcher
 } from '../../common/custom-watcher'
 import { setWatcherEnabled } from './watcher-toggle'
 import './remote-monitor-bar.styl'
 
 const e = window.translate
 
-function severity (level) {
+export interface RemoteMonitorBarProps {
+  store: ClientStore
+  style: CSSProperties
+}
+
+function severity (level: UsageLevel) {
   return {
     unknown: -1,
     normal: 0,
@@ -42,13 +54,13 @@ function severity (level) {
   }[level] ?? -1
 }
 
-function combineLevel (levels) {
+function combineLevel (levels: UsageLevel[]) {
   return levels.reduce((current, level) => {
     return severity(level) > severity(current) ? level : current
   }, 'unknown')
 }
 
-function statusMarker (level) {
+function statusMarker (level: UsageLevel) {
   if (level !== 'warning' && level !== 'critical') {
     return null
   }
@@ -60,14 +72,14 @@ function statusMarker (level) {
   )
 }
 
-function statusText (level) {
+function statusText (level: UsageLevel) {
   if (level === 'critical') return e('critical')
   if (level === 'warning') return e('warning')
   if (level === 'unknown') return e('unknown')
   return e('normal')
 }
 
-function compactDuration (seconds) {
+function compactDuration (seconds: number) {
   const value = Math.max(0, Math.floor(seconds))
   const days = Math.floor(value / 86400)
   const hours = Math.floor((value % 86400) / 3600)
@@ -79,13 +91,13 @@ function compactDuration (seconds) {
   return `${secs}s`
 }
 
-function summaryFor (id, snapshot, levels) {
+function summaryFor (id: string, snapshot: MonitorSnapshot, levels: MonitorLevels) {
   if (id === 'hostname') {
     return groupOf(snapshot, 'sysinfo').data?.hostname || '—'
   }
   if (id === 'cpu') {
     const value = groupOf(snapshot, 'cpu').data
-    return `CPU ${Number.isFinite(value) ? `${Math.round(value)}%` : '—'}`
+    return `CPU ${value !== null && Number.isFinite(value) ? `${Math.round(value)}%` : '—'}`
   }
   if (id === 'cpuHistory') {
     return <Sparkline history={snapshot.cpuHistory} level={levels.cpu} />
@@ -141,7 +153,7 @@ function summaryFor (id, snapshot, levels) {
   return '—'
 }
 
-function accessibleSummaryFor (id, summary, snapshot) {
+function accessibleSummaryFor (id: string, summary: ReactNode, snapshot: MonitorSnapshot) {
   if (typeof summary === 'string' || typeof summary === 'number') {
     return String(summary)
   }
@@ -158,7 +170,15 @@ function accessibleSummaryFor (id, summary, snapshot) {
   return '—'
 }
 
-function levelForItem (id, levels, snapshot) {
+function levelForItem (id: string, levels: MonitorLevels, snapshot: MonitorSnapshot): UsageLevel {
+  if (!isMonitorItemId(id)) return 'unknown'
+  if (id === 'upload' || id === 'download') {
+    const network = groupOf(snapshot, 'network')
+    if (network.status !== 'ready') return 'unknown'
+    const primary = selectPrimaryNetwork(network.data)
+    const rate = id === 'upload' ? primary?.txRate : primary?.rxRate
+    return Number.isFinite(rate) ? 'normal' : 'unknown'
+  }
   const group = groupOf(snapshot, MONITOR_ITEM_GROUP[id])
   if (group.status !== 'ready') {
     return 'unknown'
@@ -166,17 +186,12 @@ function levelForItem (id, levels, snapshot) {
   if (id === 'cpu' || id === 'cpuHistory') return levels.cpu
   if (id === 'memory') return levels.memory
   if (id === 'disks') return combineLevel(Object.values(levels.disks))
-  if (id === 'upload' || id === 'download') {
-    const primary = selectPrimaryNetwork(group.data)
-    const rate = id === 'upload' ? primary?.txRate : primary?.rxRate
-    return Number.isFinite(rate) ? 'normal' : 'unknown'
-  }
   return group.data === null || group.data === undefined ? 'unknown' : 'normal'
 }
 
 // A watcher has no thresholds and no history: it is either producing output or
 // it is not.
-function watcherLevel (state) {
+function watcherLevel (state?: WatcherState): UsageLevel {
   if (state && state.status === 'ready') {
     return 'normal'
   }
@@ -185,7 +200,7 @@ function watcherLevel (state) {
 
 // Disks keep their own colour when they are merely "unknown" (a mount can be
 // unreadable without being an alarm), everything else uses its level as is.
-function barClassLevel (id, level) {
+function barClassLevel (id: string, level: UsageLevel) {
   if (id === 'disks' && level !== 'unknown') {
     return 'normal'
   }
@@ -195,7 +210,15 @@ function barClassLevel (id, level) {
 // Every bar item looks the same to the renderer: a level, a one-line label, the
 // summary text and the tooltip. Built-ins and watchers differ only in where
 // those come from, so the difference is settled here instead of in the JSX.
-function describeBarItem ({ item, watcher, watcherState, snapshot, levels }) {
+interface BarItem {
+  item: { id: string }
+  watcher?: Watcher
+  watcherState?: WatcherState
+  snapshot: MonitorSnapshot
+  levels: MonitorLevels
+}
+
+function describeBarItem ({ item, watcher, watcherState, snapshot, levels }: BarItem) {
   if (watcher) {
     return {
       level: watcherLevel(watcherState),
@@ -213,27 +236,28 @@ function describeBarItem ({ item, watcher, watcherState, snapshot, levels }) {
   }
 }
 
-function barMessage (text) {
+function barMessage (text: string) {
   return <div className='remote-monitor-message'>{text}</div>
 }
 
-function connectionMessageFor (status) {
+function connectionMessageFor (status: string) {
   if (status === statusMap.error) {
     return e('disconnected')
   }
   return e('loading')
 }
 
-export default auto(function RemoteMonitorBar ({ store, style }) {
+export default auto(function RemoteMonitorBar ({ store, style }: RemoteMonitorBarProps) {
   const visible = isRemoteMonitorBarVisible(store)
   const config = store.config
-  const tab = getRemoteMonitorTab(store) || {}
+  const tab = getRemoteMonitorTab(store)
+  const sessionId = tab?.id || ''
   const itemsKey = JSON.stringify(config.remoteMonitorBarItems)
   // watchers belong to the bookmark, not to the global item list: they always
   // show for their own session and are edited in the bookmark form. The filter
   // lists every one of them, so a switched-off watcher can be brought back.
-  const watchersKey = JSON.stringify(tab.watchers)
-  const allWatchers = useMemo(() => normalizeWatchers(tab.watchers), [watchersKey])
+  const watchersKey = JSON.stringify(tab?.watchers)
+  const allWatchers = useMemo(() => normalizeWatchers(tab?.watchers), [watchersKey])
   const watchers = allWatchers.filter(watcher => watcher.enabled)
   const items = useMemo(
     () => normalizeRemoteMonitorItems(config.remoteMonitorBarItems),
@@ -252,45 +276,45 @@ export default auto(function RemoteMonitorBar ({ store, style }) {
     ...watchers.map(watcher => watcher.id)
   ]
   // watchers run through their own pool: they have no parsing, levels or history
-  const watcherStates = useCustomWatchers(tab.id || '', watchers, visible && tab.status === statusMap.success)
+  const connected = visible && tab?.status === statusMap.success
+  const watcherStates = useCustomWatchers(sessionId, watchers, connected)
   const watcherDetails = useMemo(
     () => watcherDetailMap(watchers, watcherStates),
     [watchersKey, watcherStates]
   )
-  const [openId, setOpenId] = useState(null)
-  const [pinnedId, setPinnedId] = useState(null)
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [pinnedId, setPinnedId] = useState<string | null>(null)
   // a second, temporary pin: the filter checklist lives in a portal outside this
   // popover, so reaching for it counts as leaving. It must not turn into the
   // click pin, or the popover would stay open after the checklist is closed.
-  const [filterPinnedId, setFilterPinnedId] = useState(null)
+  const [filterPinnedId, setFilterPinnedId] = useState<string | null>(null)
   const [filterOpen, setFilterOpen] = useState(false)
   // Touch has no hover, so the details popover there is click-driven: a tap
   // toggles it and a tap outside closes it (store.isTouchDevice follows the
   // input the user actually uses, see main.jsx). The hover/pin bookkeeping
   // below is mouse-only.
   const touchMode = !!store.isTouchDevice
-  const connected = visible && tab.status === statusMap.success
-  const requestedItems = enabledItems.map(item => item.id)
+  const requestedItems: MonitorItemId[] = enabledItems.map(item => item.id)
   if (openId === 'cpu' || openId === 'memory') requestedItems.push('activities')
-  const { snapshot, levels } = useMonitorDetails(tab.id || '', requestedItems, connected)
+  const { snapshot, levels } = useMonitorDetails(sessionId, requestedItems, connected)
 
   useEffect(() => {
     setOpenId(null)
     setPinnedId(null)
     setFilterPinnedId(null)
-  }, [tab.id, itemsKey, watchersKey, visible])
+  }, [sessionId, itemsKey, watchersKey, visible])
 
   // keep the controls revealed while the filter popover is open, the popover
   // lives in a portal so hovering it does not keep the bar hovered
   useEffect(() => {
     setFilterOpen(false)
-  }, [tab.id, visible])
+  }, [sessionId, visible])
 
-  if (!visible) {
+  if (!visible || !tab) {
     return null
   }
 
-  function handleOpenChange (id, open) {
+  function handleOpenChange (id: string, open: boolean) {
     if (touchMode) {
       // the popover click trigger owns open/close
       if (open) {
@@ -312,7 +336,7 @@ export default auto(function RemoteMonitorBar ({ store, style }) {
     }
   }
 
-  function handleClick (id) {
+  function handleClick (id: string) {
     if (touchMode) {
       // click trigger already toggled it, don't toggle twice
       return
@@ -332,7 +356,7 @@ export default auto(function RemoteMonitorBar ({ store, style }) {
     setOpenId(null)
   }
 
-  function toggleItem (id) {
+  function toggleItem (id: string) {
     // a watcher lives on the bookmark, a built-in item in the global config
     if (watcherById.has(id)) {
       setWatcherEnabled(tab, id)
@@ -349,7 +373,7 @@ export default auto(function RemoteMonitorBar ({ store, style }) {
 
   // Three states, spelled out instead of nested in the JSX: not connected yet,
   // connected with every item filtered out, and the items themselves.
-  function renderBarItems () {
+  const renderBarItems = () => {
     if (!connected) {
       return barMessage(connectionMessageFor(tab.status))
     }
