@@ -197,6 +197,9 @@ test('closing the importing window between watcher restarts cannot leave a parti
     const closed = first.waitForEvent('close')
     await first.evaluate(() => { window.pre.runGlobalAsync('closeApp', 'exit') })
     await closed
+    // The close event can precede Chromium releasing the import's Web Lock.
+    // Interval sync uses ifAvailable and would skip that attempt.
+    await second.evaluate(() => navigator.locks.request('electerm-auto-sync', () => {}))
     expect(await upload()).toEqual([[true, 23]])
   } finally {
     await app.close()
