@@ -28,12 +28,10 @@ async function loadQuickCommandStore () {
     }
   })
   try {
-    const { default: install } = await import('../../client/store/quick-command.js')
+    const { default: quickCommand } = await import('../../client/store/quick-command.js')
     const { refs, pendingTabMoves } = await import('data:text/javascript,' + stubs.get('../components/common/ref'))
     const { offeredTabs } = await import('data:text/javascript,' + stubs.get('./transfer-list'))
-    class Store {}
-    install(Store)
-    return { store: new Store(), refs, pendingTabMoves, offeredTabs }
+    return { store: { ...quickCommand }, refs, pendingTabMoves, offeredTabs }
   } finally {
     hook.deregister()
   }

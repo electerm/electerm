@@ -5,8 +5,8 @@
 import Modal from '../components/common/modal'
 import delay from '../common/wait'
 
-export default (Store) => {
-  Store.prototype.checkForDbUpgrade = async function () {
+export default {
+  async checkForDbUpgrade () {
     const { store } = window
     if (store.isSecondInstance) {
       return false

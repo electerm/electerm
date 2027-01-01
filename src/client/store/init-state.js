@@ -90,6 +90,43 @@ export function initWindowState () {
   }
 }
 
+// addTab normalizes these fields before a tab enters the store. Protocols
+// supply additional fields, and local tabs may have no explicit type.
+/**
+ * @typedef {object} TabFields
+ * @property {string} id
+ * @property {number} batch
+ * @property {number} tabCount
+ * @property {string} [host]
+ * @property {BookmarkId} [srcId]
+ * @property {boolean} [isTransporting]
+ * @property {boolean} [isPinned]
+ * @property {boolean} [enableSsh]
+ * @property {boolean} [keepaliveEnabled]
+ * @property {string} [mcpStatus]
+ * @property {string} status
+ * @property {string} pane
+ * @property {string} [type]
+ * @property {string} [title]
+ * @property {boolean} [enableSftp]
+ * @property {boolean} [sshSftpSplitView]
+ * @property {StoreRecord[]} [quickCommands]
+ */
+
+// Keep empty lists writable for strict TypeScript consumers. Narrow the
+// remaining record types as their individual features are migrated.
+/** @typedef {Record<string, unknown>} StoreRecord */
+/** @typedef {TabFields & StoreRecord} StoreTab */
+/** @typedef {string | number} BookmarkId */
+/**
+ * @typedef {object} BookmarkGroup
+ * @property {BookmarkId} id
+ * @property {string} title
+ * @property {string} [color]
+ * @property {BookmarkId[]} bookmarkIds
+ * @property {BookmarkId[]} bookmarkGroupIds
+ */
+
 export default () => {
   return {
     ...initWindowState(),
@@ -100,45 +137,45 @@ export default () => {
     initLoadingData: false,
     loadTime: 0,
     lastDataUpdateTime: 0,
-    tabs: [],
+    tabs: /** @type {StoreTab[]} */ ([]),
     // Runtime only. A tab may move between panes or have no mounted tab header.
     tabActivity: new Map(),
     unseenTabIds: new Set(),
     ringingTabIds: new Set(),
     activeTabId: '',
-    history: [],
-    sshConfigs: [],
-    bookmarks: [],
+    history: /** @type {StoreRecord[]} */ ([]),
+    sshConfigs: /** @type {StoreRecord[]} */ ([]),
+    bookmarks: /** @type {(StoreRecord & { id: BookmarkId })[]} */ ([]),
     bookmarksMap: new Map(),
     sidebarPanelTab: 'bookmarks',
-    profiles: [],
-    bookmarkGroups: getDefaultBookmarkGroups([]),
+    profiles: /** @type {StoreRecord[]} */ ([]),
+    // The serialized placeholder is replaced with records on profile load.
+    bookmarkGroups: /** @type {(string | BookmarkGroup)[]} */ (getDefaultBookmarkGroups([])),
     _config: {},
-    terminalThemes: [],
-    themePreview: null,
-    itermThemes: exclude([]),
+    terminalThemes: /** @type {StoreRecord[]} */ ([]),
+    themePreview: /** @type {StoreRecord & { id: string } | null} */ (null),
+    itermThemes: exclude(/** @type {(StoreRecord & { id: string })[]} */ ([])),
     currentBookmarkGroupId: defaultBookmarkGroupId,
     bookmarkSelectMode: false,
-    addressBookmarks: [],
+    addressBookmarks: /** @type {StoreRecord[]} */ ([]),
     addressBookmarksLocal: window.et.isWebApp ? ls.getItemJSON(localAddrBookmarkLsKey, []) : [],
     openResolutionEdit: false,
     resolutions: ls.getItemJSON(resolutionsLsKey, []),
-    // terminalCommandHistory: [{ id, cmd, count, lastUseTime }]
     // Loaded from DB in initData
-    terminalCommandHistory: [],
+    terminalCommandHistory: /** @type {{ id: string, cmd: string, count: number, lastUseTime: string }[]} */ ([]),
 
     // workspaces
-    workspaces: [],
+    workspaces: /** @type {StoreRecord[]} */ ([]),
     workspaceSaveModalVisible: false,
 
     // init session control
-    selectedSessions: [],
+    selectedSessions: /** @type {unknown[]} */ ([]),
     sessionModalVisible: false,
 
     // batch input selected tab ids
     _batchInputSelectedTabIds: new Set(),
-    aiConfigs: [],
-    aiChatHistory: [],
+    aiConfigs: /** @type {StoreRecord[]} */ ([]),
+    aiChatHistory: /** @type {StoreRecord[]} */ ([]),
     agentRunning: false,
     // ask turns and the agent loop compact their conversation when the window
     // gets full; persisted here so the toggle survives a reload
@@ -147,15 +184,15 @@ export default () => {
     // live context accounting while an agent loop is running: the agent
     // carries tool schemas and tool results that the session history does
     // not, so it publishes its own figure here (see components/ai/agent.js)
-    aiContextInfo: null,
+    aiContextInfo: /** @type {StoreRecord | null} */ (null),
     showChatSessions: false,
 
     // sftp
-    splitPaneFocus: null,
+    splitPaneFocus: /** @type {{ id: string, pane: string } | null} */ (null),
     fileOperation: fileOperationsMap.cp, // cp or mv
     transferTab: 'transfer',
-    transferHistory: [],
-    fileTransfers: [],
+    transferHistory: /** @type {StoreRecord[]} */ ([]),
+    fileTransfers: /** @type {StoreRecord[]} */ ([]),
     transferToConfirm: {},
     resizeTrigger: 0,
     currentLayoutBatch: 0,
@@ -170,7 +207,7 @@ export default () => {
     // for settings related
     settingItem: initSettingItem([], settingMap.bookmarks),
     settingTab: settingMap.bookmarks, // setting tab
-    bookmarkId: undefined,
+    bookmarkId: /** @type {BookmarkId | undefined} */ (undefined),
     showModal: 0,
     // mobile settings view: 'menu' (left col list, default) or 'content' (right col)
     settingMobileView: 'menu',
@@ -200,19 +237,19 @@ export default () => {
     },
 
     // quick commands
-    quickCommands: [],
+    quickCommands: /** @type {StoreRecord[]} */ ([]),
     // quick commands running longer than a moment, by tab id:
     // { name, index, total, waitFor, asking, count }
     runningQuickCommands: {},
     // id of the quick command waiting in the "run in terminals" picker
     qmRunInTabsId: '',
     // the tab being recorded into a quick command: { tabId, count }
-    qmRecording: null,
+    qmRecording: /** @type {{ tabId: string, count: number } | null} */ (null),
     // recorded steps waiting in the save form
-    qmRecordedSteps: null,
+    qmRecordedSteps: /** @type {StoreRecord[] | null} */ (null),
     // prompt steps waiting for an answer:
     // { id, name, label, hidden, multi, shared, tabTitle }
-    qmPrompts: [],
+    qmPrompts: /** @type {(StoreRecord & { id: string })[]} */ ([]),
     quickCommandId: '',
     openQuickCommandBar: false,
     qmSortByFrequency: ls.getItem(qmSortByFrequencyKey) === 'yes',
@@ -222,7 +259,7 @@ export default () => {
     qmCollapsedLabels: ls.getItemJSON(qmCollapsedLabelsKey, []),
 
     // declarative auto triggers (global; bookmark/session ones live on the tab)
-    triggers: [],
+    triggers: /** @type {ReturnType<typeof import('./trigger.js').normalizeTrigger>[]} */ ([]),
     triggerSessionOpen: false,
 
     // touch-only shortcut bar (see components/terminal/shortcut-bar-entry.jsx)
@@ -237,18 +274,18 @@ export default () => {
     // info/help modal
     showInfoModal: false,
     remoteHost: {
-      verification: null,
+      verification: /** @type {StoreRecord | null} */ (null),
       trustRevision: 0,
       step: 'idle',
       otherWindow: false,
       error: '',
-      preferences: null,
-      listeningPreferences: null,
+      preferences: /** @type {StoreRecord | null} */ (null),
+      listeningPreferences: /** @type {StoreRecord | null} */ (null),
       passwordMode: 'temporary',
       savingPassword: false,
-      invitation: null
+      invitation: /** @type {StoreRecord | null} */ (null)
     },
-    remoteSessions: [],
+    remoteSessions: /** @type {StoreRecord[]} */ ([]),
     infoModalTab: infoTabs.info,
     commandLineHelp: '',
 
@@ -265,7 +302,7 @@ export default () => {
     upgradeInfo: {},
 
     // serial list related
-    serials: [],
+    serials: /** @type {StoreRecord[]} */ ([]),
     loaddingSerials: false,
 
     appPath: '',
@@ -278,7 +315,7 @@ export default () => {
     // pending bookmark export request from the AI agent: { filter, ids,
     // requestedAt }, rendered by components/bookmark-export. Null when the
     // panel is closed.
-    bookmarkExport: null,
+    bookmarkExport: /** @type {{ filter: StoreRecord, ids: BookmarkId[], requestedAt: number } | null} */ (null),
 
     // batch inputs
     batchInputs: ls.getItemJSON(batchInputLsKey, []),
@@ -298,16 +335,16 @@ export default () => {
     tabsHeight: 36,
 
     // widgets
-    widgets: [],
-    widgetInstances: [],
-    widgetTheme: null,
-    autoRunWidgets: [],
+    widgets: /** @type {StoreRecord[]} */ ([]),
+    widgetInstances: /** @type {StoreRecord[]} */ ([]),
+    widgetTheme: /** @type {StoreRecord | null} */ (null),
+    autoRunWidgets: /** @type {StoreRecord[]} */ ([]),
     // name of the installed password manager widget, '' without one (the
     // bookmark form shows "Ignore password manager" with one)
     credentialProviderName: '',
     // move item
     openMoveModal: false,
-    moveItem: null,
+    moveItem: /** @type {StoreRecord | null} */ (null),
     moveItemIsGroup: false
   }
 }

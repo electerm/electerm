@@ -22,21 +22,21 @@ function normalizeItemIcon (obj) {
   return obj
 }
 
-export default Store => {
-  Store.prototype.addItem = function (item, type) {
+export default {
+  addItem (item, type) {
     return window.store.addItems([item], type)
-  }
+  },
 
-  Store.prototype.addItems = function (objs, type) {
+  addItems (objs, type) {
     const { store } = window
     const items = store.getItems(type)
     // Infer SSH authentication on the originating write. Otherwise each
     // receiving window can save the same upgrade and start another sync.
     const rows = type === settingMap.bookmarks ? objs.map(upgradeSshBookmark) : objs
     items.push(...rows.map(normalizeItemIcon))
-  }
+  },
 
-  Store.prototype.editItem = function (id, updates, type) {
+  editItem (id, updates, type) {
     const { store } = window
     const items = store.getItems(type)
     const item = items.find(t => t.id === id)
@@ -44,9 +44,9 @@ export default Store => {
       return
     }
     Object.assign(item, normalizeItemIcon({ ...updates }))
-  }
+  },
 
-  Store.prototype.delItem = function ({ id }, type) {
+  delItem ({ id }, type) {
     const { store } = window
     const items = store.getItems(type)
     const index = items.findIndex(t => t.id === id)
@@ -54,9 +54,10 @@ export default Store => {
       return
     }
     items.splice(index, 1)
-  }
+  },
 
-  Store.prototype.delItems = action(function (ids, type) {
+  /** @type {(ids: Iterable<string | number>, type: string) => void} */
+  delItems: action(function (ids, type) {
     const { store } = window
     const items = store.getItems(type)
     const deleted = new Set(ids)
@@ -69,9 +70,9 @@ export default Store => {
         item.bookmarkGroupIds = item.bookmarkGroupIds.filter(id => !deleted.has(id))
       }
     }
-  })
+  }),
 
-  Store.prototype.onDelItem = function (item, type) {
+  onDelItem (item, type) {
     const { store } = window
     if (item.id === store.settingItem.id) {
       store.setSettingItem(getInitItem(
@@ -79,9 +80,9 @@ export default Store => {
         type
       ))
     }
-  }
+  },
 
-  Store.prototype.getSidebarList = function (type) {
+  getSidebarList (type) {
     const { store } = window
     if (type === settingMap.terminalThemes) {
       return deepCopy([
@@ -90,20 +91,20 @@ export default Store => {
       ])
     }
     return deepCopy(store.getItems(type))
-  }
+  },
 
-  Store.prototype.getItems = function (type) {
+  getItems (type) {
     if (type === 'setting') {
       return settingList()
     }
     return window.store[type]
-  }
+  },
 
-  Store.prototype.setItems = function (type, arr) {
+  setItems (type, arr) {
     window.store[type] = arr
-  }
+  },
 
-  Store.prototype.adjustOrder = function (type, fromId, toId, insertAfter = false) {
+  adjustOrder (type, fromId, toId, insertAfter = false) {
     const { store } = window
     const items = store.getItems(type)
     const fromIndex = items.findIndex(t => t.id === fromId)

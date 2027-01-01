@@ -5,9 +5,9 @@
 import { defaultTheme } from '../common/theme-defaults'
 import { resolveTheme } from '../common/resolve-theme.js'
 
-export default Store => {
+export default {
   // Always read the unmodified theme here, including when a hook is active.
-  Store.prototype.getBaseTheme = function () {
+  getBaseTheme () {
     const { store } = window
     // A preview can come from the gallery before it has a local ID. Keep it
     // out of the saved selection and the collection watched by the database.
@@ -17,14 +17,14 @@ export default Store => {
       themeConfig: { ...theme?.themeConfig },
       uiThemeConfig: { ...(theme?.uiThemeConfig || defaultTheme().uiThemeConfig) }
     }
-  }
+  },
 
-  Store.prototype.getEffectiveTheme = function () {
+  getEffectiveTheme () {
     const { store } = window
     return store.widgetTheme || resolveTheme(store.getBaseTheme())
-  }
+  },
 
-  Store.prototype.getUiThemeConfig = function () {
+  getUiThemeConfig () {
     const { store, et } = window
     const colors = store.getEffectiveTheme().uiThemeConfig
     // React mounts before initData finishes. Keep the first paint in place

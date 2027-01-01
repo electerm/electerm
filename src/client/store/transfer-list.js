@@ -15,21 +15,21 @@ export function transferTabs (item) {
   return [item.tabId, item.localTabId, item.targetTabId].filter(Boolean)
 }
 
-export default Store => {
-  Store.prototype.handleTransferTab = function (tab) {
+export default {
+  handleTransferTab (tab) {
     window.store.transferTab = tab
-  }
+  },
 
-  Store.prototype.updateTransfer = function (id, update) {
+  updateTransfer (id, update) {
     const { fileTransfers } = window.store
     const index = fileTransfers.findIndex(t => t.id === id)
     if (index < 0) {
       return
     }
     assign(fileTransfers[index], update)
-  }
+  },
 
-  Store.prototype.addTransferList = function (items) {
+  addTransferList (items) {
     const { fileTransfers, tabs } = window.store
     // An approval dialog can also finish after the tab has already left.
     const available = new Set(tabs.map(tab => tab.id))
@@ -44,25 +44,25 @@ export default Store => {
     })
     fileTransfers.push(...nextItems)
     return true
-  }
+  },
 
-  Store.prototype.pauseAll = function () {
+  pauseAll () {
     const { fileTransfers } = window.store
     const len = fileTransfers.length
     for (let i = 0; i < len; i++) {
       fileTransfers[i].pausing = true
     }
-  }
+  },
 
-  Store.prototype.resumeAll = function () {
+  resumeAll () {
     const { fileTransfers } = window.store
     const len = fileTransfers.length
     for (let i = 0; i < len; i++) {
       fileTransfers[i].pausing = false
     }
-  }
+  },
 
-  Store.prototype.cancelAll = function () {
+  cancelAll () {
     window.store.fileTransfers = []
   }
 }

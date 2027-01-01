@@ -17,7 +17,7 @@ async function loadSyncStore () {
   }
   const hook = registerHooks({
     resolve (name, context, next) {
-      if (context.parentURL?.endsWith('/client/store/sync.js')) {
+      if (/\/client\/store\/sync(-settings)?\.js$/.test(context.parentURL)) {
         if (stubs[name]) return { url: 'data:text/javascript,' + encodeURIComponent(stubs[name]), shortCircuit: true }
         if (name.startsWith('../common/') && !name.endsWith('.js')) return next(name + '.js', context)
       }
@@ -25,10 +25,8 @@ async function loadSyncStore () {
     }
   })
   try {
-    const { default: install } = await import('../../client/store/sync.js')
-    class Store {}
-    install(Store)
-    return new Store()
+    const { default: createSyncMethods } = await import('../../client/store/sync.js')
+    return createSyncMethods()
   } finally {
     hook.deregister()
   }
