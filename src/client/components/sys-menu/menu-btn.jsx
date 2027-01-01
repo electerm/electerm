@@ -26,7 +26,7 @@ import {
   CloseOutlined
 } from '@ant-design/icons'
 import logoSvg from '@electerm/electerm-resource/res/imgs/electerm.svg?raw'
-import { shortcutHandlers } from '../shortcuts/shortcut-handler.js'
+import { shortcutHandlers } from '../shortcuts/shortcut-handler.ts'
 import { terminalRemoteLabel } from '../../common/constants'
 import * as appWindow from '../../services/window.ts'
 import MenuRender from './sys-menu.jsx'

@@ -1,4 +1,3 @@
-import type { ComponentType } from 'react'
 import type { DataId } from '../../common/bookmark-types'
 import type { SettingsTabProps } from './setting-modal'
 import { auto } from 'manate/react'
@@ -6,7 +5,7 @@ import SettingsPage from './settings-page'
 import SettingAI from './setting-ai'
 import SettingCol from './col'
 import { PanelSuspense } from '../common/lazy-boundary'
-import SyncSettingEntry from '../setting-sync/setting-sync'
+import SyncSetting from '../setting-sync/setting-sync'
 import Shortcuts from '../shortcuts/shortcuts'
 import SettingPasswords from './setting-passwords'
 import RemoteSettings from '../electerm-remote/remote-settings'
@@ -61,7 +60,6 @@ export default auto(function TabSettings (props: SettingsTabProps) {
       'syncType',
       'syncServerStatus'
     ])
-    const SyncSetting: ComponentType<typeof syncProps> = SyncSettingEntry
     elem = <SyncSetting {...syncProps} />
   } else if (sid === settingRemoteId && !window.et.isWebApp) {
     elem = <RemoteSettings />

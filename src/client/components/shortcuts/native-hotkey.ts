@@ -1,9 +1,11 @@
 import { isMacJs } from '../../common/platform.ts'
-import { getKeyCharacter, normalizeShortcut } from './get-key-char.js'
+import { getKeyCharacter, normalizeShortcut } from './get-key-char.ts'
+
+export type KeyLayout = Awaited<ReturnType<typeof readNativeKeyLayout>>
 
 interface Options {
   mac?: boolean
-  layout?: ReadonlyMap<string, string>
+  layout?: KeyLayout
 }
 
 const nativeKeys: Record<string, string> = {

@@ -21,7 +21,7 @@ import Remote2RemoteHandlers from '../file-transfer/remote2remote-handlers.jsx'
 import TerminalCmdSuggestions from '../terminal/terminal-command-dropdown'
 import TransportsActionStore from '../file-transfer/transports-action-store.jsx'
 import classnames from 'classnames'
-import ShortcutControl from '../shortcuts/shortcut-control.jsx'
+import ShortcutControl from '../shortcuts/shortcut-control.tsx'
 import {
   footerHeight,
   isMac,
