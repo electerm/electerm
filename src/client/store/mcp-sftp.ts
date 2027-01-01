@@ -16,8 +16,8 @@ import type { FileSession } from '../types/socket'
 
 export interface SftpPane {
   sessionEndpoint?: FileSession
-  sftp?: SftpOperations
-  connectRemote(): Promise<SftpOperations | undefined>
+  sftp?: SftpOperations | null
+  connectRemote(): Promise<SftpOperations | null | undefined>
 }
 
 type SourceFile = NonNullable<FileTransfer['fromFile']>

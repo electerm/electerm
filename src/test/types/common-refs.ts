@@ -10,7 +10,14 @@ const tab = window.store.tabs[0]
 getTerminalRef(tab.id)?.zoom(-1)
 getSftpRef(tab.id)?.localListDebounce()
 getTabRef(tab.id)?.props.tab.id.trim()
-getTransferRef({ id: 1, transferBatch: 'batch' })?.onDecision('skip')
+const row = getTransferRef({ id: 1, transferBatch: 'batch' })
+row?.onDecision('skip')
+row?.onDecision('renameAll')
+row?.onDecision('mergeOrOverwriteAll')
+// @ts-expect-error The conflict dialog maps skipAll to skip for each row.
+row?.onDecision('skipAll')
+// @ts-expect-error Pending row policies use the same individual decision.
+if (row) row.resolvePolicy = 'skipAll'
 getFileRef(2)?.cancelClickRename()
 getTabBarRef(tab.batch)?.getSortedTabs()
 const chat = refsStatic.get('AIChat')
@@ -52,3 +59,11 @@ refsStatic.forEach(value => {
   // @ts-expect-error This map also contains primitives and JavaScript-only refs.
   if ('clearSearch' in value) value.clearSearch()
 })
+
+// @ts-expect-error Only desktop session ports can suspend a live terminal.
+getTerminalRef(tab.id)?.socket?.suspendForMove()
+const files = getSftpRef(tab.id)
+// @ts-expect-error Closing a remote session clears the client to null.
+if (files?.sftp !== undefined) files.sftp.list('/')
+// @ts-expect-error The pane can remain mounted after editors are closed.
+if (files?.remoteEditors !== undefined) files.remoteEditors.hasEdits()

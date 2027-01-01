@@ -1,7 +1,6 @@
-import { transferRefId, type FileTransfer } from '../../models/transfer.ts'
+import { transferRefId, type FileTransfer, type TransferDecision } from '../../models/transfer.ts'
 import type { DragEvent, MouseEvent } from 'react'
 import type { DataId, Identified } from '../../common/bookmark-types'
-import type { FileAction } from '../../common/constants/transfer'
 import type { ImportProgressModal } from '../../common/import-task'
 import type { ChatPanel } from '../../store/ai-chat'
 import type { StoreTab } from '../../store/init-state'
@@ -40,8 +39,8 @@ interface FileRef {
 
 interface TransferRef {
   props: { transfer: FileTransfer }
-  resolvePolicy?: FileAction
-  onDecision(policy: FileAction): void
+  resolvePolicy?: TransferDecision
+  onDecision(policy: TransferDecision): void
 }
 
 interface StaticRefs {

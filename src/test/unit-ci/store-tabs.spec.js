@@ -131,7 +131,7 @@ test('a malformed IPC jump host cannot reach the connection or history', async (
   assert.deepEqual(store.tabs[0].connectionHoppings, connectionHoppings)
 })
 
-test('tab handoff resumes the source if the serializer disappears while suspending', async t => {
+test('tab handoff keeps the source open without a desktop socket or serializer', async t => {
   const source = { id: 'shell', type: 'ssh' }
   const offer = t.mock.fn(async () => false)
   const finishMove = t.mock.fn()
@@ -170,7 +170,15 @@ test('tab handoff resumes the source if the serializer disappears while suspendi
     './tab': { canMoveDuringCommands: () => true, reopenedStatus: () => 'processing' },
     './transfer-list': { offeredTabs: new Set() }
   }, { WebSocket: { OPEN: 1 } })
+  const desktop = pane.socket
+  pane.socket = { readyState: 1 }
+  assert.equal(await move(source.id, 'no-port'), false)
+  assert.equal(finishMove.mock.callCount(), 0)
+  pane.socket = desktop
   assert.equal(await move(source.id, 'ticket'), false)
-  assert.deepEqual(offer.mock.calls.map(c => [...c.arguments]), [['offerTab', 'ticket', null]])
+  assert.deepEqual(offer.mock.calls.map(c => [...c.arguments]), [
+    ['offerTab', 'no-port', null],
+    ['offerTab', 'ticket', null]
+  ])
   assert.deepEqual(finishMove.mock.calls.map(c => [...c.arguments]), [[false]])
 })

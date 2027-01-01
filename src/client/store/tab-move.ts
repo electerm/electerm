@@ -53,7 +53,7 @@ export interface TerminalPane {
   isViewPaused(): boolean
   invalidateImagePaste?: (() => void) | null
   attachAddon?: { getMoveInputState(): MoveInput, canSuspendForMove(): boolean } | null
-  triggerManager?: { engine: { getMoveState(): TerminalSnapshot['triggers'] } }
+  triggerManager?: { engine: { getMoveState(): TerminalSnapshot['triggers'] } } | null
   keywordAddon?: { getMoveState(): TerminalSnapshot['highlights'] }
   cmdAddon?: TerminalSnapshot['tracker']
   startupQueue: TerminalSnapshot['startup'] & { running: boolean, queue: readonly unknown[] }
@@ -61,7 +61,7 @@ export interface TerminalPane {
   trzszClient?: TransferClient
   xmodemClient?: TransferClient
   sessionEndpoint?: FileSession
-  socket?: MoveSocket | null
+  socket?: MoveSocket | WebSocket | null
   fileSessionLifetime?: AbortController | null
 }
 
@@ -70,9 +70,9 @@ export interface FilePane {
   state: FtpSnapshot['files'] & { remote: FtpSnapshot['remoteFiles'] }
   editingFile: boolean
   pendingFileActions: number
-  remoteEditors?: { hasEdits(): boolean, setMoving(moving: boolean): void }
+  remoteEditors?: { hasEdits(): boolean, setMoving(moving: boolean): void } | null
   sessionEndpoint?: FileSession
-  sftp?: FtpClient
+  sftp?: FtpClient | null
   ftpBusy?: boolean | number | Promise<unknown>
   ftpLifetime?: AbortController | null
 }
@@ -237,7 +237,7 @@ export default async function moveTabToWindow (tabId: string, ticket: string | n
         message.warning('The terminal is still processing input or output. Try moving the tab again.')
         return false
       }
-      if (!ready() || !term.socket) return cancel()
+      if (!ready() || !term.socket || !('suspendForMove' in term.socket)) return cancel()
       socket = term.socket
       if (!await socket.suspendForMove() || !ready()) return cancel()
     }
