@@ -400,16 +400,7 @@ describe('the dangerous-field guard is single sourced', function () {
   })
 
   test('the client and app quick-connect parsers emit identical logic', () => {
-    const ts = require('typescript')
-    // Compare both modules through the same printer, preserving imports and exports.
-    const emit = src => ts.transpileModule(src, {
-      compilerOptions: {
-        target: ts.ScriptTarget.ESNext,
-        module: ts.ModuleKind.ESNext,
-        verbatimModuleSyntax: true,
-        removeComments: true
-      }
-    }).outputText
+    const emit = require('../common/emit-mirrored-module')
     const app = read('src/app/common/parse-quick-connect.js')
       .replace(/^const DANGEROUS_SESSION_FIELDS = require\('\.\/dangerous-session-fields'\)$/m, "import DANGEROUS_SESSION_FIELDS from './dangerous-session-fields.js'")
       .replace(/^module\.exports = \{/m, 'export {')

@@ -33,7 +33,7 @@ import { readStartupLocalCwd } from './startup-local-cwd.js'
 import { prepareStartupScripts, appendStartupScripts } from './startup-scripts.js'
 import { waitForFirstPrompt, waitForSettle } from './startup-prompt.js'
 import { writeShellIntegration } from './startup-integration.js'
-import { getPowerShellSpawnArgs } from '../../common/powershell-integration.js'
+import { getPowerShellSpawnArgs } from '../../common/powershell-integration.ts'
 import { isMac, isWin } from '../../common/platform.js'
 
 const expectTimeoutMs = 10000
@@ -211,7 +211,7 @@ export class StartupQueue {
 
   /**
    * Did the pty already load the shell integration as a spawn argument?
-   * See common/powershell-integration.js.
+   * See common/powershell-integration.ts.
    */
   isSpawnInjectedShell = (shellType) => {
     if (!this.isLocal() || shellType !== 'powershell') {

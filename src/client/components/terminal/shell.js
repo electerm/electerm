@@ -21,7 +21,7 @@
 // is the one shell where the typed form can not be hidden, #4737). It is still
 // typed here for `pwsh` running as a *local* shell on macOS/Linux, where the
 // pty is not spawnable by us.
-import { getPowerShellIntegrationScript } from '../../common/powershell-integration.js'
+import { getPowerShellIntegrationScript } from '../../common/powershell-integration.ts'
 
 /**
  * Get inline shell integration command for bash (one-liner format)

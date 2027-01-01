@@ -1,6 +1,6 @@
 /**
  * Batched startup DB read: src/app/lib/init-data.js does the reading in the
- * main process, src/client/common/init-data.js turns the rows into store
+ * main process, src/client/common/init-data.ts turns the rows into store
  * items. Both halves are pure so this can run in plain node.
  */
 
@@ -12,7 +12,7 @@ let buildInitData
 let createLoadInitData
 
 before(async () => {
-  const mod = await import('../../client/common/init-data.js')
+  const mod = await import('../../client/common/init-data.ts')
   toItems = mod.toItems
   buildInitData = mod.buildInitData
   const appMod = require('../../app/lib/init-data.js')
@@ -63,6 +63,12 @@ describe('toItems', () => {
       ['c', 'a']
     )
     assert.deepEqual(items.map(d => d.id), ['z', 'c', 'a'])
+  })
+
+  test('keeps unlisted rows stable and uses the last position of each distinct ID', () => {
+    const rows = [row('x'), row(1), row('y'), row('1'), row(0)]
+    const items = toItems(rows, [1, '1', 0, 1])
+    assert.deepEqual(items.map(d => d.id), ['x', 'y', '1', 0, 1])
   })
 
   test('keeps db order when there is no saved order', () => {
@@ -233,4 +239,11 @@ describe('createLoadInitData', () => {
       lastDataUpdateTime: 42
     })
   })
+})
+
+test('an explicit id takes precedence over the database key', () => {
+  assert.deepEqual(toItems([{ _id: 1, id: undefined }, { _id: 2, id: 'override' }], ['override']), [
+    { id: undefined },
+    { id: 'override' }
+  ])
 })
