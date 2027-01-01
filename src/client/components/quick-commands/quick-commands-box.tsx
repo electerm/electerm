@@ -8,13 +8,13 @@
  * the panel body.
  */
 
-import { useState } from 'react'
+import { useState, type ChangeEvent, type CSSProperties } from 'react'
 import { auto } from 'manate/react'
 import {
   quickCommandLabelsLsKey,
   pinnedQuickCommandBarKey
 } from '../../common/constants'
-import { sortBy, pick } from 'lodash-es'
+import { sortBy } from 'lodash-es'
 import { Button, Input, Select, Space, Flex } from 'antd'
 import * as ls from '../../common/safe-local-storage'
 import CmdItem from './quick-command-item'
@@ -29,18 +29,21 @@ import {
   VerticalAlignBottomOutlined
 } from '@ant-design/icons'
 import classNames from 'classnames'
-import onDropFunc from './on-drop'
-import { isDropAfterHalf, setDropIndicator, clearDropIndicator } from '../../common/drop-position'
+import { commandDragHandlers } from './on-drop.ts'
+import type { ClientStore } from '../../types/platform'
+import type { DataId } from '../../common/bookmark-types'
 import './qm.styl'
 
 const e = window.translate
 const addQuickCommands = 'addQuickCommands'
 const { Option } = Select
 
-export default auto(function QuickCommandsFooterBox (props) {
+type Command = ClientStore['quickCommands'][number]
+
+export default auto(function QuickCommandsFooterBox (props: { store: ClientStore, inline?: boolean }) {
   const { store, inline } = props
   const [keyword, setKeyword] = useState('')
-  const [label, setLabel] = useState(ls.getItem(quickCommandLabelsLsKey, ''))
+  const [label, setLabel] = useState<string | undefined>(ls.getItem(quickCommandLabelsLsKey))
   // read through the store so the panel re-renders on its own: it is rendered
   // in two different places (footer box and right panel), and only one of them
   // gets props from the layout
@@ -57,24 +60,8 @@ export default auto(function QuickCommandsFooterBox (props) {
     rightPanelPinned,
     rightPanelWidth,
     isMobile
-  } = pick(store, [
-    'openQuickCommandBar',
-    'pinnedQuickCommandBar',
-    'qmSortByFrequency',
-    'quickCommandsInRightPanel',
-    'inActiveTerminal',
-    'leftSidePanelWidth',
-    'leftSideBarWidth',
-    'openedSideBar',
-    'rightPanelVisible',
-    'rightPanelPinned',
-    'rightPanelWidth',
-    'isMobile'
-  ])
-  // Dormant while the panel is docked: the box would otherwise float over the
-  // terminal with nothing to show for it, and a pin left on would keep
-  // reserving the strip of height it occupies (see layout.jsx).
-  // Check before collecting tags, filtering, sorting and building rows.
+  } = store
+
   const visible = inline
     ? store.rightPanelTab === 'quickCommands'
     : !quickCommandsInRightPanel && (openQuickCommandBar || pinnedQuickCommandBar) && inActiveTerminal
@@ -89,7 +76,7 @@ export default auto(function QuickCommandsFooterBox (props) {
     window.store.pinnedQuickCommandBar = current
   }
 
-  async function handleSelect (id) {
+  function handleSelect (id: DataId) {
     const {
       store
     } = window
@@ -117,11 +104,11 @@ export default auto(function QuickCommandsFooterBox (props) {
     store.startQuickCommandRecording()
   }
 
-  function handleChange (e) {
+  function handleChange (e: ChangeEvent<globalThis.HTMLInputElement>) {
     setKeyword(e.target.value)
   }
 
-  function handleChangeLabels (v) {
+  function handleChangeLabels (v: string | undefined) {
     ls.setItem(quickCommandLabelsLsKey, v || '')
     setLabel(v)
   }
@@ -131,41 +118,6 @@ export default auto(function QuickCommandsFooterBox (props) {
   // clean up here — unlike the cmd history popover, which has to be closed.
   function handleMoveToRightPanel () {
     window.store.moveQuickCommandsToRightPanel()
-  }
-
-  function onDragOver (e) {
-    e.preventDefault()
-    const el = e.target.closest('.qm-item')
-    if (el) {
-      setDropIndicator(el, isDropAfterHalf(e, el))
-    }
-  }
-
-  function onDragStart (e) {
-    e.dataTransfer.setData('idDragged', e.target.getAttribute('data-id'))
-  }
-
-  function onDragEnter (e) {
-    e.preventDefault()
-    const el = e.target.closest('.qm-item')
-    if (el) {
-      setDropIndicator(el, isDropAfterHalf(e, el))
-    }
-  }
-
-  function onDragLeave (e) {
-    const el = e.target.closest('.qm-item')
-    if (el) {
-      clearDropIndicator(el)
-    }
-  }
-
-  function onDrop (e) {
-    const el = e.target.closest('.qm-item')
-    if (el) {
-      clearDropIndicator(el)
-    }
-    onDropFunc(e, '.qm-item')
   }
 
   function renderNoCmd () {
@@ -181,26 +133,26 @@ export default auto(function QuickCommandsFooterBox (props) {
     )
   }
 
-  function renderItem (item) {
+  function renderItem (item: Command) {
     return (
       <CmdItem
         item={item}
-        key={item.id}
+        key={typeof item.id + ':' + item.id}
         onSelect={handleSelect}
         // grouped, a drop only reorders the flat list, which does not show
         draggable={!qmSortByFrequency && !store.qmGroupByLabel}
-        handleDragOver={onDragOver}
-        handleDragStart={onDragStart}
-        handleDragEnter={onDragEnter}
-        handleDragLeave={onDragLeave}
-        handleDrop={onDrop}
+        handleDragOver={commandDragHandlers.onDragOver}
+        handleDragStart={commandDragHandlers.onDragStart}
+        handleDragEnter={commandDragHandlers.onDragEnter}
+        handleDragLeave={commandDragHandlers.onDragLeave}
+        handleDrop={commandDragHandlers.onDrop}
       />
     )
   }
 
   // under label headings, unless turned off or nothing has a label. A
   // search opens every heading so no match is hidden.
-  function renderList (list) {
+  function renderList (list: readonly Command[]) {
     if (!store.qmGroupByLabel || !hasLabels(list)) {
       return list.map(renderItem)
     }
@@ -217,7 +169,7 @@ export default auto(function QuickCommandsFooterBox (props) {
     ))
   }
 
-  function renderTag (tag) {
+  function renderTag (tag: string) {
     return (
       <Option
         value={tag}
@@ -228,10 +180,11 @@ export default auto(function QuickCommandsFooterBox (props) {
     )
   }
 
-  function filterArray (array, keyword, label) {
+  function filterArray (array: readonly Command[], keyword: string, label?: string) {
+    if (!keyword && !label) return array
     return array.filter(obj => {
       const nameMatches = !keyword ||
-        obj.name.toLowerCase().includes(keyword) ||
+        (obj.name || '').toLowerCase().includes(keyword) ||
         (obj.commands || []).some(cmd =>
           (cmd.command || cmd.key || cmd.text || '').toLowerCase().includes(keyword) ||
           (cmd.name || '').toLowerCase().includes(keyword)
@@ -336,7 +289,7 @@ export default auto(function QuickCommandsFooterBox (props) {
   // in layout.jsx, so give that width up here too — otherwise the popup's right
   // end slides under the dock. Unpinned is an overlay and reserves nothing, and
   // mobile is excluded to match layout.jsx.
-  const qmStyle = {
+  const qmStyle: CSSProperties = {
     left: w
   }
   if (rightPanelVisible && rightPanelPinned && !isMobile) {

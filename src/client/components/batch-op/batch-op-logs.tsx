@@ -1,19 +1,25 @@
-import React, { useState, useImperativeHandle, forwardRef, useEffect } from 'react'
+import { useState, useImperativeHandle, forwardRef, useEffect } from 'react'
 import { refsStatic } from '../common/ref'
+import type { BatchOpProgress } from './batch-op-runner'
 
 const STATIC_KEY = 'batch-op-logs'
 
-const BatchOpLogs = forwardRef(function BatchOpLogs (_, ref) {
-  const [logs, setLogsState] = useState(null)
+export interface BatchOpLogsHandle {
+  setLogs(progress: BatchOpProgress): void
+  reset(): void
+}
+
+const BatchOpLogs = forwardRef<BatchOpLogsHandle>(function BatchOpLogs (_, ref) {
+  const [logs, setLogsState] = useState<BatchOpProgress | null>(null)
 
   useImperativeHandle(ref, () => ({
-    setLogs: (progress) => setLogsState(progress),
+    setLogs: setLogsState,
     reset: () => setLogsState(null)
   }))
 
   useEffect(() => {
     refsStatic.add(STATIC_KEY, {
-      setLogs: (progress) => setLogsState(progress),
+      setLogs: setLogsState,
       reset: () => setLogsState(null)
     })
     return () => refsStatic.remove(STATIC_KEY)
@@ -32,7 +38,7 @@ const BatchOpLogs = forwardRef(function BatchOpLogs (_, ref) {
         <div key={i} className={`batch-op-log-entry ${step.status}`}>
           <span className='log-icon mg1r'>{statusIcon[step.status] || '○'}</span>
           <span className='log-name'>{step.name}</span>
-          {step.error && <span className='log-error mg1l color-red'>{step.error}</span>}
+          {step.status === 'error' && step.error && <span className='log-error mg1l color-red'>{step.error}</span>}
         </div>
       ))}
       {logs.status === 'running' && logs.currentStep && (

@@ -7,6 +7,7 @@ import {
   Button,
   Dropdown,
   Form,
+  type FormInstance,
   Input,
   Switch,
   Select,
@@ -21,12 +22,28 @@ import {
   triggerPresets
 } from '../terminal/automation/trigger-presets.ts'
 import uid from '../../common/uid'
+import type { Trigger } from '../../store/init-state'
+import type { TriggerInput } from '../../store/trigger'
 
 const e = window.translate
 
+export type TriggerValues = Pick<Trigger, 'name' | 'enabled' | 'mode' | 'sendEnter'> & {
+  matchType: Trigger['match']['type']
+  matchValue: string
+  caseSensitive: boolean
+  actionType: Trigger['action']['type']
+  actionValue?: string
+  cooldownMs?: TriggerInput['cooldownMs']
+}
+
+interface Props {
+  form: FormInstance<TriggerValues>
+  initial: TriggerInput
+}
+
 // Build a full trigger rule from form values. `editing` is the rule being
 // edited (or a {id:''} placeholder for a new one).
-export function buildTriggerFromFormValues (editing = {}, v) {
+export function buildTriggerFromFormValues (editing: TriggerInput = {}, v: TriggerValues) {
   return {
     ...(editing.id ? editing : {}),
     id: editing.id || uid(),
@@ -49,7 +66,7 @@ export function buildTriggerFromFormValues (editing = {}, v) {
   }
 }
 
-export default function TriggerForm ({ form, initial }) {
+export default function TriggerForm ({ form, initial }: Props) {
   const actionType = Form.useWatch('actionType', form)
   const mode = Form.useWatch('mode', form)
 
@@ -74,7 +91,7 @@ export default function TriggerForm ({ form, initial }) {
       key: String(i),
       label: p.name
     })),
-    onClick: ({ key }) => {
+    onClick: ({ key }: { key: string }) => {
       const p = triggerPresets[Number(key)]
       if (!p) {
         return

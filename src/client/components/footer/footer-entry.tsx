@@ -1,5 +1,5 @@
 import { auto } from 'manate/react'
-import type { ComponentType, CSSProperties } from 'react'
+import type { CSSProperties } from 'react'
 import {
   Select,
   Dropdown,
@@ -17,25 +17,18 @@ import TerminalViewButton from './terminal-view-button'
 import encodes, { serialEncoding, serialEncodingOptions } from '../bookmark-form/common/encodes'
 import { pendingTabMoves, getTerminalRef } from '../common/ref'
 import Qm from '../quick-commands/quick-commands-select'
-import SessionModal from '../triggers/trigger-session-modal'
+import TriggerSessionModal from '../triggers/trigger-session-modal'
 import AIIcon from '../icons/ai-icon'
 import { isAIDisabled } from '../../common/ai-feature'
 import CmdHistory from './cmd-history'
-import RunStatus from '../quick-commands/qm-run-status'
-import RunInTabs from '../quick-commands/qm-run-in-tabs'
-import RecordStatus from '../quick-commands/qm-record-status'
-import Prompt from '../quick-commands/qm-prompt'
+import QmRunStatus from '../quick-commands/qm-run-status'
+import QmRunInTabs from '../quick-commands/qm-run-in-tabs'
+import QmRecordStatus from '../quick-commands/qm-record-status'
+import QmPrompt from '../quick-commands/qm-prompt'
 
 interface FooterProps {
   store: ClientStore
 }
-
-// Manate's auto infers empty props for these JavaScript components.
-const TriggerSessionModal: ComponentType<FooterProps> = SessionModal
-const QmRunStatus: ComponentType<FooterProps> = RunStatus
-const QmRunInTabs: ComponentType<FooterProps> = RunInTabs
-const QmRecordStatus: ComponentType<FooterProps> = RecordStatus
-const QmPrompt: ComponentType<FooterProps> = Prompt
 
 const e = window.translate
 

@@ -571,3 +571,33 @@ test('uses the shipped Chinese labels for shortcut settings and the touch shortc
     await app.close()
   }
 })
+
+test('the footer can disable a trigger for just the current session', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    await activeTerminal(page)
+    await page.evaluate(() => {
+      window.store.setTriggers([{
+        name: 'Local test rule',
+        id: 'test-rule',
+        enabled: true,
+        match: { value: 'never-match-this-test-rule' },
+        action: { type: 'notify', value: 'Rule' }
+      }])
+    })
+    await page.locator('.terminal-trigger-icon').click()
+    const modal = page.getByRole('dialog').filter({ hasText: 'Local test rule' })
+    await modal.getByRole('tab', { name: /This session/ }).click()
+    const toggle = modal.getByRole('tabpanel').getByRole('switch').first()
+    await expect(toggle).toBeChecked()
+    await toggle.click()
+    await expect(toggle).not.toBeChecked()
+    expect(await page.evaluate(() => {
+      const { store } = window
+      return [store.triggers[0].enabled, store.currentTab.triggerOverrides['test-rule']]
+    })).toEqual([true, false])
+  } finally {
+    await app.close()
+  }
+})

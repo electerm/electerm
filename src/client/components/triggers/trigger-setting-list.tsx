@@ -8,21 +8,24 @@ import classnames from 'classnames'
 import highlight from '../common/highlight'
 import deepCopy from 'json-deep-copy'
 import uid from '../../common/uid'
-import TriggerTransport from './trigger-transport.jsx'
+import TriggerTransport from './trigger-transport.tsx'
+import type { MouseEvent } from 'react'
+import type { Identified } from '../../common/bookmark-types'
+import type { Trigger } from '../../store/init-state'
 
 const e = window.translate
 
-export default class TriggerSettingList extends List {
-  del = (item, e) => {
-    e.stopPropagation()
+export default class TriggerSettingList extends List<'triggers'> {
+  del = (item: Identified, e?: MouseEvent) => {
+    e?.stopPropagation()
     this.props.store.delTrigger(item)
   }
 
-  onClickItem = (item) => {
+  onClickItem = (item: Trigger) => {
     this.props.onClickItem(item)
   }
 
-  duplicateItem = (e, item) => {
+  duplicateItem = (e: MouseEvent, item: Trigger) => {
     e.stopPropagation()
     const copy = deepCopy(item)
     copy.id = uid()
@@ -30,7 +33,7 @@ export default class TriggerSettingList extends List {
     window.store.addTrigger(copy)
   }
 
-  renderDuplicateBtn = (item) => {
+  renderDuplicateBtn = (item: Trigger) => {
     if (!item.id) {
       return null
     }
@@ -42,7 +45,7 @@ export default class TriggerSettingList extends List {
     )
   }
 
-  renderItem = (item) => {
+  renderItem = (item: Trigger) => {
     if (!item) {
       return null
     }
@@ -54,9 +57,8 @@ export default class TriggerSettingList extends List {
         active: activeItemId === id
       }
     )
-    let title = name || 'Unnamed'
-    title = highlight(
-      title,
+    const title = highlight(
+      name || 'Unnamed',
       this.state.keyword
     )
     return (

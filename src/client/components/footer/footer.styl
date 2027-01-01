@@ -68,6 +68,9 @@
 .terminal-footer-triggers
   display flex
   align-items center
+  // The count overlaps the icon's center when a session has active rules.
+  .ant-badge-count
+    pointer-events none
 .batch-input-outer
   position relative
   .bi-full

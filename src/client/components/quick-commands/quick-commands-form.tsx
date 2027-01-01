@@ -7,24 +7,48 @@ import { isShortcutTaken } from '../shortcuts/shortcut-utils'
 import generate from '../../common/uid'
 import message from '../common/message'
 import { LoadingOutlined } from '@ant-design/icons'
+import type { QuickCommand } from '../../store/init-state'
+import type { ClientStore } from '../../types/platform'
 
 const e = window.translate
 
-function ShortcutField ({ commandId, value, onChange, onConfirming }) {
+interface ShortcutFieldProps {
+  commandId: QuickCommand['id']
+  value?: string
+  onChange?: (shortcut: string) => void
+  onConfirming: (confirming: boolean) => void
+}
+
+function ShortcutField ({ commandId, value, onChange, onConfirming }: ShortcutFieldProps) {
   return (
     <ShortcutEdit
       data={{ name: 'shortcut', shortcut: value }}
       isTaken={(combo, layout) => isShortcutTaken(combo, layout, { commandId })}
       onConfirming={onConfirming}
-      updateConfig={(_, shortcut) => onChange(shortcut)}
-      handleClear={() => onChange('')}
+      updateConfig={(_, shortcut) => onChange?.(shortcut)}
+      handleClear={() => onChange?.('')}
       renderClear
     />
   )
 }
 
-export default class QuickCommandFormIndex extends PureComponent {
-  state = {
+interface Props {
+  store: ClientStore
+  formData: QuickCommand
+  quickCommandTags?: readonly string[]
+  saveContainer?: globalThis.HTMLElement | null
+  onMissingAIConfig?: () => void
+  onSaved?: () => void
+}
+
+interface State {
+  ready: boolean
+  confirmingShortcut?: boolean
+}
+
+export default class QuickCommandFormIndex extends PureComponent<Props, State> {
+  timer?: ReturnType<typeof setTimeout>
+  state: State = {
     ready: false
   }
 
@@ -40,9 +64,9 @@ export default class QuickCommandFormIndex extends PureComponent {
     clearTimeout(this.timer)
   }
 
-  handleConfirming = confirmingShortcut => this.setState({ confirmingShortcut })
+  handleConfirming = (confirmingShortcut: boolean) => this.setState({ confirmingShortcut })
 
-  handleSave = async update => {
+  handleSave = async (update: QuickCommand) => {
     const { store, formData, onSaved } = this.props
     if (update.shortcut) {
       const layout = await readNativeKeyLayout()

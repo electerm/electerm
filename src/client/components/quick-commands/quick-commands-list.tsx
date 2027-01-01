@@ -9,8 +9,10 @@ import { Select, Button } from 'antd'
 import classnames from 'classnames'
 import highlight from '../common/highlight'
 import QmTransport from './quick-command-transport'
-import onDrop from './on-drop'
-import { isDropAfterHalf, setDropIndicator, clearDropIndicator } from '../../common/drop-position'
+import { commandDragHandlers } from './on-drop.ts'
+import type { MouseEvent } from 'react'
+import type { Identified } from '../../common/bookmark-types'
+import type { StoreState } from '../../store/init-state'
 import copy from 'json-deep-copy'
 import uid from '../../common/uid'
 import QmLabelGroup from './qm-label-group'
@@ -19,17 +21,19 @@ import { groupByLabel, hasLabels } from '../../common/quick-command-groups'
 const { Option } = Select
 const e = window.translate
 
-export default class QuickCommandsList extends List {
-  del = (item, e) => {
-    e.stopPropagation()
+type Command = StoreState['quickCommands'][number]
+
+export default class QuickCommandsList extends List<'quickCommands'> {
+  del = (item: Identified, e?: MouseEvent) => {
+    e?.stopPropagation()
     this.props.store.delQuickCommand(item)
   }
 
-  onClickItem = (item) => {
+  onClickItem = (item: Command) => {
     this.props.onClickItem(item)
   }
 
-  handleChangeLabel = v => {
+  handleChangeLabel = (v: string[]) => {
     this.setState({
       labels: v
     })
@@ -39,50 +43,12 @@ export default class QuickCommandsList extends List {
     return this.props.store.quickCommandTags
   }
 
-  handleDragOver = e => {
-    e.preventDefault()
-    const el = e.target.closest('.item-list-unit')
-    if (el) {
-      setDropIndicator(el, isDropAfterHalf(e, el))
-    }
-  }
-
-  handleDragStart = e => {
-    const dragElement = e.target.closest('.item-list-unit')
-    if (dragElement) {
-      e.dataTransfer.setData('idDragged', dragElement.getAttribute('data-id'))
-    }
-  }
-
-  handleDragEnter = e => {
-    e.preventDefault()
-    const el = e.target.closest('.item-list-unit')
-    if (el) {
-      setDropIndicator(el, isDropAfterHalf(e, el))
-    }
-  }
-
-  handleDragLeave = e => {
-    const el = e.target.closest('.item-list-unit')
-    if (el) {
-      clearDropIndicator(el)
-    }
-  }
-
-  handleDrop = e => {
-    const el = e.target.closest('.item-list-unit')
-    if (el) {
-      clearDropIndicator(el)
-    }
-    onDrop(e, '.item-list-unit')
-  }
-
-  duplicateItem = (e, item) => {
+  duplicateItem = (e: MouseEvent, item: Command) => {
     e.stopPropagation()
     const { store } = window
     const newCommand = copy(item)
     newCommand.id = uid()
-    const baseName = item.name.replace(/\(\d+\)$/, '')
+    const baseName = (item.name || '').replace(/\(\d+\)$/, '')
     const sameNameCount = store.currentQuickCommands.filter(
       cmd => cmd.name && cmd.name.replace(/\(\d+\)$/, '').includes(baseName)
     ).length
@@ -91,7 +57,7 @@ export default class QuickCommandsList extends List {
     store.addQuickCommand(newCommand)
   }
 
-  renderDuplicateBtn = (item) => {
+  renderDuplicateBtn = (item: Command) => {
     if (!item.id) {
       return null
     }
@@ -103,7 +69,7 @@ export default class QuickCommandsList extends List {
     )
   }
 
-  renderItem = (item, i) => {
+  renderItem = (item: Command) => {
     if (!item) {
       return null
     }
@@ -115,25 +81,18 @@ export default class QuickCommandsList extends List {
         active: activeItemId === id
       }
     )
-    let title = name
-    title = highlight(
-      title,
-      this.state.keyword
-    )
+    const title = highlight(name || '', this.state.keyword)
     return (
       <div
-        key={id}
+        key={typeof id + ':' + id}
         className={cls}
         onClick={() => this.onClickItem(item)}
         data-id={id}
         // grouped, a drop only reorders the flat list, which does not show
         draggable={!this.props.groupByLabel}
         data-touch-drag={!this.props.groupByLabel && id ? 'command' : undefined}
-        onDragOver={this.handleDragOver}
-        onDragStart={this.handleDragStart}
-        onDrop={this.handleDrop}
-        onDragEnter={this.handleDragEnter}
-        onDragLeave={this.handleDragLeave}
+        data-numeric-id={typeof id === 'number' ? true : undefined}
+        {...commandDragHandlers}
       >
         <div className='elli pd1y pd2x list-item-title' title={name}>
           {
@@ -153,7 +112,7 @@ export default class QuickCommandsList extends List {
 
   // under label headings, unless turned off or nothing has a label. A
   // search opens every heading so no match is hidden.
-  renderList = list => {
+  renderList = (list: readonly Command[]) => {
     const { groupByLabel: grouped, collapsedLabels = [] } = this.props
     if (!grouped || !hasLabels(list)) {
       return list.map(this.renderItem)
@@ -173,18 +132,14 @@ export default class QuickCommandsList extends List {
   }
 
   renderTransport = () => {
-    return (
-      <QmTransport
-        store={this.props.store}
-      />
-    )
+    return <QmTransport />
   }
 
   renderLabels = () => {
     const arr = this.getLabels()
     const props = {
       placeholder: e('labels'),
-      mode: 'multiple',
+      mode: 'multiple' as const,
       value: this.state.labels,
       onChange: this.handleChangeLabel,
       className: 'qm-list-label-select'
@@ -219,12 +174,12 @@ export default class QuickCommandsList extends List {
     )
   }
 
-  filter = list => {
+  filter = (list: readonly Command[]) => {
     const { keyword, labels } = this.state
+    const k = keyword.toLowerCase()
     const f = keyword
       ? list.filter((item) => {
         const n = (item.name || '').toLowerCase()
-        const k = keyword.toLowerCase()
 
         // Check if item has commands array
         if (item.commands && Array.isArray(item.commands)) {

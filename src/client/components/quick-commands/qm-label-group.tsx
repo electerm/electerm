@@ -2,12 +2,21 @@
  * a collapsible label heading with the quick commands under it, used by
  * the quick command panel and the settings list
  */
+import type { ReactNode } from 'react'
 import { CaretRightOutlined, TagOutlined } from '@ant-design/icons'
 import classNames from 'classnames'
 
 const e = window.translate
 
-export default function QmLabelGroup (props) {
+interface Props {
+  label: string
+  count: number
+  collapsed: boolean
+  className?: string
+  children: ReactNode
+}
+
+export default function QmLabelGroup (props: Props) {
   const { label, count, collapsed, className, children } = props
   function handleToggle () {
     window.store.toggleQmLabelCollapsed(label)

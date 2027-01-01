@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Button, Modal, Space } from 'antd'
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
 import type { QuickCommand } from '../../../store/init-state'
-import QuickCommandForm from '../../quick-commands/quick-commands-form-elem.jsx'
+import QuickCommandForm from '../../quick-commands/quick-commands-form-elem.tsx'
 import { bookmarkCommandLabel } from '../../../common/quick-command-steps.ts'
 
 const e = window.translate

@@ -15,12 +15,25 @@ import {
 } from 'antd'
 import LazyBoundary, { PanelSuspense } from '../common/lazy-boundary'
 import generate from '../../common/uid'
+import type { CommandStep } from '../../store/init-state'
+import type { ClientStore } from '../../types/platform'
 
 const QuickCommandForm = lazy(() => import('./quick-commands-form'))
 
 const e = window.translate
 
-export default function QuickCommandCreateModal (props) {
+type Props = {
+  store: ClientStore
+  name?: string
+  labels?: string[]
+  isRecorded?: boolean
+  onClose: () => void
+} & (
+  | { command: string, commands?: never }
+  | { commands: CommandStep[], command?: never }
+)
+
+export default function QuickCommandCreateModal (props: Props) {
   // `commands` (a list of steps, e.g. a recording) or one `command`
   const { store, command, commands, name, labels, isRecorded, onClose } = props
   const formData = {
