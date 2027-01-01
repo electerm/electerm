@@ -5,6 +5,7 @@ import type { Executables } from '../models/session-types'
 import type { StoreTab } from '../store/init-state'
 import type { BookmarkFormValues } from './bookmark-form'
 import type { StoreConfig } from './platform'
+import type { SendResult, SessionSocket } from './socket'
 
 export type StartupInput = string | Uint8Array<ArrayBuffer>
 
@@ -42,8 +43,8 @@ export interface StartupAddon {
   _isAuthPrompt(): boolean
   _lineHasUnsubmittedInput(): boolean
   _captureStartupInput(data: StartupInput, options: { fromTerminal: boolean }): boolean
-  _sendData(data: StartupInput, startupWrite?: boolean, fromTerminal?: boolean): void
-  sendToServer(data: StartupInput): void
+  _sendData(data: StartupInput, startupWrite?: boolean, fromTerminal?: boolean): SendResult
+  sendToServer(data: StartupInput): SendResult
 }
 
 export interface StartupHost {
@@ -57,7 +58,7 @@ export interface StartupHost {
   term?: Pick<Terminal, 'buffer'>
   startupQueue?: { running: boolean }
   state?: { sessionStopped?: boolean }
-  socket?: Pick<WebSocket, 'readyState' | 'send' | 'addEventListener' | 'removeEventListener'> | null
+  socket?: Pick<SessionSocket, 'readyState' | 'send' | 'addEventListener' | 'removeEventListener'> | null
   pid: string
   localShell?: string
   onClose?: boolean
@@ -66,7 +67,7 @@ export interface StartupHost {
   supportsLocalCwd?: boolean
   sessionEndpoint?: { supportsShellIntegration?: boolean }
   sendingBatchInput?: boolean
-  sendControl?(data: string): void
+  sendControl?(data: string): SendResult
   broadcastSocketData(data: StartupInput, targets: BroadcastTarget[]): void
   setInitialCwd?(cwd: string): void
   isLocal?(): boolean

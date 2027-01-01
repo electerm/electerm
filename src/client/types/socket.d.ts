@@ -21,11 +21,13 @@ export interface TerminalEndpoint extends FileSession {
   supportsStartupCwd?: boolean
 }
 
+export type SendResult = void | false
+
 export type SessionSocket = Pick<WebSocket,
   'close' | 'binaryType' | 'onerror' | 'onmessage' | 'onopen' | 'onclose' |
   'protocol' | 'readyState' | 'addEventListener' | 'removeEventListener' | 'url'> & {
   // A detached desktop session rejects the write. Do not broadcast it.
-  send(data: Parameters<WebSocket['send']>[0]): void | false
+  send(data: Parameters<WebSocket['send']>[0]): SendResult
 }
 
 export type GraphicsRoute = 'vnc' | 'rdp' | 'spice'

@@ -1,8 +1,9 @@
+import type { SessionSocket } from '../../types/socket'
 import type { StartupInput, StartupAddon } from '../../types/terminal-startup'
 import type { StartupInputGate } from './startup-input-gate'
 
 interface BroadcastPane {
-  socket: Pick<WebSocket, 'readyState' | 'send'>
+  socket: Pick<SessionSocket, 'readyState' | 'send'>
   sendingBatchInput?: boolean
   attachAddon?: StartupAddon | null
   startupQueue?: { inputGate?: StartupInputGate }

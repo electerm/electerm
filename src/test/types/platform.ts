@@ -1,3 +1,4 @@
+import type { StartupHost, StartupAddon } from '../../client/types/terminal-startup'
 import type { ExitAction, IpcListener } from '../../client/types/ipc'
 
 const { api, pre, et, store } = window
@@ -77,6 +78,14 @@ const session = { pid: 'tab', attachToken: 'token' }
 const socket = et.openSessionSocket?.(session, { route: 'terminals', id: 'tab', query: {}, protocols: [] })
 const dropped = socket?.send('input') === false
 dropped satisfies boolean
+
+declare const terminal: StartupHost
+declare const attach: StartupAddon
+const rejected = terminal.sendControl?.('input') === false ||
+  terminal.socket?.send('input') === false ||
+  attach._sendData('input') === false ||
+  attach.sendToServer('input') === false
+rejected satisfies boolean
 // @ts-expect-error A channel requires an identifier.
 et.openSessionSocket?.(session, { route: 'sftp' })
 // @ts-expect-error The preload requires a route, too.
