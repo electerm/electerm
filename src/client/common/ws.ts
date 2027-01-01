@@ -46,7 +46,9 @@ class Ws implements FileSocket {
     this.persist = !!persist
   }
 
-  onceIds: string[] = []
+  // A large directory can have thousands of concurrent stat requests.
+  // Removing one reply must not scan all the others.
+  onceIds = new Set<string>()
 
   s (data: object) {
     send({
@@ -69,17 +71,17 @@ class Ws implements FileSocket {
       }
       await wait(100)
     }
-    this.onceIds.push(id)
+    this.onceIds.add(id)
     onces[id] = {
       resolve: (...args: [Reply<T>]) => {
         func(...args)
         delete onces[id]
-        this.onceIds = this.onceIds.filter(d => d !== id)
+        this.onceIds.delete(id)
       },
       reject: (err) => {
         onClose && onClose(err)
         delete onces[id]
-        this.onceIds = this.onceIds.filter(d => d !== id)
+        this.onceIds.delete(id)
       }
     }
     send({
@@ -144,6 +146,7 @@ class Ws implements FileSocket {
       this.cbToId.clear()
     }
     const ids = [...this.onceIds]
+    this.onceIds.clear()
     ids.forEach(k => {
       const pending = onces[k]
       // A pending request can no longer be answered on a dead socket. Settle it
@@ -154,7 +157,6 @@ class Ws implements FileSocket {
       }
       delete onces[k]
     })
-    this.onceIds = []
   }
 
   close () {

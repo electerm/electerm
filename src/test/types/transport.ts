@@ -13,3 +13,5 @@ fs.readdir('/').then(list => list.map(name => name.trim()))
 fs.readFile?.('/notes').then(text => text.trim())
 fs.stat('/notes', (_error, stat) => stat?.isFile())
 getLatestReleaseInfo().then(info => getDownloadUrl(info?.browserDownloadUrl, 'github'))
+// @ts-expect-error The transport reserves the reply ID.
+fetch({ action: 'ssh-algorithms', id: 'caller-id' })

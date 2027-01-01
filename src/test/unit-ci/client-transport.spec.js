@@ -52,6 +52,9 @@ test('concurrent fetches share a failed worker handshake and retry on a fresh de
   assert.deepEqual(result, ['a', 'b'])
   assert.equal(window.et.openCommonChannel.mock.callCount(), 1)
   assert.equal(dispose.mock.callCount(), 2)
+  // Untyped callers must not change the id paired with the pending callback.
+  assert.equal(await fetch({ action: 'fetch', id: 'custom' }), 'fetch')
+  assert.equal(pending.has('custom'), false)
 })
 
 test('a retained worker socket can recover after a failed reconnect', { timeout: 3000 }, async () => {
@@ -85,4 +88,24 @@ test('a retained worker socket can recover after a failed reconnect', { timeout:
   deliver({ data: { id: last.id, data: { data: 'ready' } } })
   assert.equal(await last.opening, 'ready')
   assert.equal(sent.filter(msg => msg.action === 'addEventListener').length, 1)
+})
+
+test('a burst of file requests settles each id once across replies and disconnection', async () => {
+  const { default: init } = await import('../../client/common/ws.ts')
+  const id = 'burst'
+  const opening = init('common', id, undefined, true)
+  deliver({ data: { action: 'create', id, persist: true } })
+  const socket = await opening
+  const count = 2048
+  const settled = new Array(count).fill(0)
+  for (let i = 0; i < count; i++) {
+    socket.once(() => { settled[i]++ }, 'stat-' + i, () => { settled[i]-- })
+  }
+  for (let i = count - 1; i >= 0; i -= 2) {
+    deliver({ data: { id: 'stat-' + i, data: { data: true } } })
+  }
+  deliver({ data: { action: 'close', id } })
+  deliver({ data: { action: 'close', id } })
+  deliver({ data: { id: 'stat-0', data: { data: true } } })
+  assert.ok(settled.every((value, index) => value === (index % 2 ? 1 : -1)))
 })

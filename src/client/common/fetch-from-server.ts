@@ -44,6 +44,7 @@ export const initWsCommon = async () => {
 window.pre.ipcOnEvent('power-resume', initWsCommon)
 
 interface Request {
+  id?: never
   action: string
   [key: string]: unknown
 }
@@ -76,8 +77,8 @@ const wsFetch = async <T = unknown> (data: Request, options: { silent?: boolean 
       resolve(arg.data)
     }, id, reject)
     socket.s({
-      id,
-      ...data
+      ...data,
+      id
     })
   })
   try {
