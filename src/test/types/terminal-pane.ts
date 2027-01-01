@@ -23,3 +23,9 @@ pane.onData(new Uint8Array(1))
 pane.broadcastSocketData('pwd', 'all')
 // @ts-expect-error A reload works on the tab, not the session ID.
 pane.props.reloadTab(pane.pid)
+// @ts-expect-error The pane is visible to refs before the session is created.
+pane.pid.toUpperCase()
+// @ts-expect-error No exit time is known until a shell attaches.
+pane.userTypeExitAt.toFixed()
+// @ts-expect-error File-only sessions do not install the terminal sender.
+pane.sendControl('input')

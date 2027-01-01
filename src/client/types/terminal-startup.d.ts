@@ -59,7 +59,7 @@ export interface StartupHost {
   startupQueue?: { running: boolean }
   state?: { sessionStopped?: boolean }
   socket?: Pick<SessionSocket, 'readyState' | 'send' | 'addEventListener' | 'removeEventListener'> | null
-  pid: string
+  pid?: string
   localShell?: string
   onClose?: boolean
   onZmodem?: boolean

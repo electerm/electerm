@@ -103,7 +103,7 @@ export const contentMixin = {
   getTerminalBufferText () {
     const { addTimeStampToTermLog } = this.state
     const buffer = this.term?.buffer.active
-    if (!buffer) return ''
+    if (!buffer) return
     const len = buffer.length
     const rawLines = []
     for (let i = 0; i < len; i++) {

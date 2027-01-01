@@ -41,11 +41,19 @@ export const logMixin = {
 
   async onSaveTerminalLog () {
     const filePath = await this.openLogSaveDialog('saveTerminalLogToFile')
-    if (!filePath || !window.fs.writeFile) {
+    // The session may have ended during the native dialog. A missing buffer
+    // must never truncate the target, but a live empty buffer is a valid log.
+    if (!filePath || this.onClose || !this.pid || !window.fs.writeFile) return
+    const content = this.getTerminalBufferText()
+    if (content === undefined) return
+    try {
+      const written = await window.fs.writeFile(filePath, content)
+      if (!written) throw new Error('Failed to write terminal log')
+    } catch (error) {
+      window.store.onError(error)
       return
     }
-    const content = this.getTerminalBufferText()
-    await window.fs.writeFile(filePath, content).catch(window.store.onError)
+    if (this.onClose) return
     const { addTimeStampToTermLog } = this.state
     startTerminalLogFile(this.pid, filePath, addTimeStampToTermLog).catch(window.store.onError)
     const { path: logPath, name: logFileName } = getFolderFromFilePath(filePath, false)
@@ -59,7 +67,7 @@ export const logMixin = {
 
   async onRecord () {
     const filePath = await this.openLogSaveDialog('record')
-    if (!filePath) {
+    if (!filePath || this.onClose || !this.pid || !this.term) {
       return
     }
     const { addTimeStampToTermLog } = this.state
@@ -75,6 +83,7 @@ export const logMixin = {
   },
 
   onStopRecord () {
+    if (!this.pid || this.onClose) return
     const { recordingFilePath } = this.state
     toggleTerminalLog(this.pid).catch(window.store.onError)
     this.syncTermInfo({ saveTerminalLogToFile: false })

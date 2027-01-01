@@ -15,7 +15,8 @@ const accountShellCommand = 'printf "%s\\n" "$SHELL"'
 const approvalProbeTimeout = 2000
 const remoteShellProbeTimeout = 3000
 
-export async function detectRemoteShell (pid: string) {
+export async function detectRemoteShell (pid?: string) {
+  if (!pid) return ''
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     // { silent: true } so this best-effort probe does not emit a

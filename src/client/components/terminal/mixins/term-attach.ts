@@ -41,7 +41,7 @@ export const attachMixin = {
       // Reselecting the current label must preserve a partially received character.
       if (!serialEncodes.includes(encode) || encode === serialEncoding(this.props.tab.encode)) return
       // Keep the control frame ahead of the next keystroke and off broadcast.
-      if (!this.attachAddon?._sendData || this.socket?.readyState !== 1) return
+      if (!this.sendControl || !this.attachAddon?._sendData || this.socket?.readyState !== 1) return
       const sent = this.sendControl(JSON.stringify({ action: 'serial-event', cmd: 'encoding', encode }))
       if (sent === false) return
       this.props.editTab(this.props.tab.id, { encode })

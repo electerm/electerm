@@ -139,7 +139,7 @@ export const suggestionsMixin = {
    * @returns {boolean}
    */
   isUserTypeExit () {
-    return this.userTypeExit === true &&
+    return this.userTypeExit === true && this.userTypeExitAt !== undefined &&
       Date.now() - this.userTypeExitAt <= exitCloseWindow
   },
 

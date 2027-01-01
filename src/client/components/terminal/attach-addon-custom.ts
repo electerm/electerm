@@ -48,7 +48,7 @@ interface AttachPane {
   onOutputActivity?(lastFlushTime: number, lastInputTime: number, length: number): void
   notifyOnData(): void
   onTerminalWrite?(): void
-  sendControl(data: string): SendResult
+  sendControl?(data: string): SendResult
 }
 
 interface AttachTerminal extends Pick<Terminal, 'write' | 'onData' | 'onBinary' | 'onKey' | 'buffer' | 'registerMarker'> {
@@ -1168,7 +1168,7 @@ export default class AttachAddonCustom implements StartupAddon, ITerminalAddon {
   flushMoveReports (reports = this.moveReports) {
     this.moveReports = null
     // Bypass input broadcast and command history for these terminal replies.
-    if (reports) for (const data of reports) this.term?.parent?.sendControl(data)
+    if (reports) for (const data of reports) this.term?.parent?.sendControl?.(data)
   }
 
   restoreMoveInputState ({

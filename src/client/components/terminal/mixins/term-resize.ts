@@ -120,7 +120,7 @@ export const resizeMixin = {
   onResizeTerminal (size: { cols: number, rows: number }) {
     const { cols, rows } = size
     this.pausedTerm?.resize(cols, rows)
-    resizeTerm(this.pid, cols, rows)
+    if (this.pid) resizeTerm(this.pid, cols, rows)
   },
 
   zoom (v: number) {

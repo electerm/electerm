@@ -337,7 +337,7 @@ export const contextMenuMixin = {
 
   async pasteClipboardImage () {
     const { socket, term, attachAddon, typedLine, sessionEndpoint, pid, port } = this
-    if (!socket || !term || !this.cmdAddon) return
+    if (!pid || !socket || !term || !this.cmdAddon) return
     const terminalPort = socket.port
     const current = () => !this.onClose && this.socket === socket &&
       socket.readyState === WebSocket.OPEN && this.term === term
