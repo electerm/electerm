@@ -32,7 +32,7 @@ const srcExt = 'c|cc|cpp|cxx|h|hh|hpp|hxx|m|mm|go|rs|java|kt|kts|scala|ts|tsx|js
 const srcFile = '\\b[\\w./~-]+\\.(' + srcExt + ')\\b'
 const srcLoc = '\\b[\\w./~-]+\\.(' + srcExt + ')\\b(:\\d+){1,2}'
 
-interface Keyword {
+export interface Keyword {
   keyword: string
   color: string
 }

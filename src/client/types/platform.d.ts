@@ -126,6 +126,11 @@ type Defaults = typeof import('../common/default-setting').default
 
 export interface StoreConfig extends SocketConfig, Partial<Defaults> {
   zoom?: number
+  theme?: DataId
+  favoriteThemeIds?: DataId[]
+  shortcuts?: Record<string, string>
+  keywords?: import('../common/keyword-presets').Keyword[]
+  skipVersion?: string
   activeAIConfigId?: string | number
   proxy?: unknown
   language?: string
@@ -151,8 +156,8 @@ export interface PendingStoreMethods extends Omit<ThemeStore, 'terminalThemes'> 
   getUiThemeConfig(): EffectiveTheme['uiThemeConfig']
   getBookmarkGroupsTotal(): StoreState['bookmarkGroups']
   openSettingModal(): void
-  setConfig(updates: Partial<StoreConfig>): void
-  setLayout(layout: string): void
+  setConfig(updates: Partial<StoreConfig>, version?: number): void
+  setLayout(layout: string, redistribute?: boolean): void
   getSidebarList(tab: SettingName): StoreRecord[]
 }
 

@@ -19,3 +19,15 @@ store.storeAssign({ termSearchMatchCount: '3' })
 store.zoomTerminal('in')
 // @ts-expect-error Fullscreen is a flag.
 store.toggleSessFullscreen('yes')
+
+// Manate wraps these methods when constructing the managed store.
+// @ts-expect-error The store has no Lodash timer controls.
+store.onResize.cancel()
+// @ts-expect-error The bound zoom action has no flush method.
+store.zoomTerminal.flush()
+store.setConfig({ theme: 'default', favoriteThemeIds: [1, 'a'] }, 2)
+store.setConfig({ skipVersion: '8.1.0', keywords: [{ keyword: 'ok', color: 'green' }] })
+store.updateConfig({ shortcuts: { newTab_shortcut: 'ctrl+t' } })
+store.setLayout('c2', false)
+// @ts-expect-error A config write version is numeric.
+store.setConfig({}, '1')

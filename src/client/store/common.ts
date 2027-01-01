@@ -19,6 +19,35 @@ function getLangName (lang: string = window.store?.config.language || window.ini
   return window.et.langs?.find(item => item.id === lang)?.name
 }
 
+// Manate wraps store methods, so only the call signature survives.
+const onResize: () => Promise<void> | undefined = debounce(async function (): Promise<void> {
+  const { width, height } = await appWindow.getScreenSize()
+  const isMaximized = appWindow.isMaximized()
+  const w = window.innerWidth
+  const isMobile = w <= mobileBreakpoint
+  const update = {
+    height: window.innerHeight,
+    innerWidth: w,
+    screenWidth: width,
+    screenHeight: height,
+    isMaximized,
+    isMobile
+  }
+  window.store.storeAssign(update)
+  // Force single-column layout on mobile
+  if (isMobile && window.store.layout !== splitMap.c1) {
+    window.store.setLayout(splitMap.c1)
+  }
+  appWindow.setWindowSize({
+    ...update,
+    // Restore native dimensions even when the page is zoomed.
+    innerWidth: window.outerWidth,
+    height: window.outerHeight
+  })
+}, 100, {
+  leading: true
+})
+
 export default {
   storeAssign (updates: StoreUpdate) {
     assign(window.store, updates)
@@ -32,33 +61,7 @@ export default {
     window.store.setConfig(ext)
   },
 
-  onResize: debounce(async function (): Promise<void> {
-    const { width, height } = await appWindow.getScreenSize()
-    const isMaximized = appWindow.isMaximized()
-    const w = window.innerWidth
-    const isMobile = w <= mobileBreakpoint
-    const update = {
-      height: window.innerHeight,
-      innerWidth: w,
-      screenWidth: width,
-      screenHeight: height,
-      isMaximized,
-      isMobile
-    }
-    window.store.storeAssign(update)
-    // Force single-column layout on mobile
-    if (isMobile && window.store.layout !== splitMap.c1) {
-      window.store.setLayout(splitMap.c1)
-    }
-    appWindow.setWindowSize({
-      ...update,
-      // Restore native dimensions even when the page is zoomed.
-      innerWidth: window.outerWidth,
-      height: window.outerHeight
-    })
-  }, 100, {
-    leading: true
-  }),
+  onResize,
 
   toggleTerminalSearch () {
     if (!window.store.termSearchOpen && getTerminalRef(window.store.activeTabId)?.isViewPaused()) return
