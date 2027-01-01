@@ -4,7 +4,7 @@ const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
 function calendarKey (year: number, month: number, day: number, hour = 0, minute = 0) {
   if (month < 1 || month > 12 || day < 1 || hour > 23 || minute > 59) return
   const key = Date.UTC(year, month - 1, day, hour, minute)
-  if (new Date(key).getUTCDate() === day) return key
+  return new Date(key).getUTCDate() === day ? key : undefined
 }
 
 export function ftpListTimeSortKey (raw?: string | null, referenceDate?: Date) {

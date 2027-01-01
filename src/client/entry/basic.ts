@@ -29,6 +29,7 @@ async function loadWorker () {
         worker.removeEventListener('message', onInit)
         resolve(1)
       }
+      return undefined
     }
     worker.addEventListener('message', onInit)
   })

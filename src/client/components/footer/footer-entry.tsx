@@ -36,7 +36,7 @@ const encodingOptions = encodes.map(value => ({ value, label: value.toUpperCase(
 
 function pendingEncoding (tab: StoreTab) {
   const snapshot = pendingTabMoves.get(tab)?.snapshot
-  if (snapshot && 'encode' in snapshot) return snapshot.encode
+  return snapshot && 'encode' in snapshot ? snapshot.encode : undefined
 }
 
 export default auto(function FooterEntry (props: FooterProps) {

@@ -110,6 +110,7 @@ export default function QuickConnect ({ batch, inputOnly }: Props) {
     connectWithOptions(opts, batch)
     setInput({ value: '' })
     setShowInput(false)
+    return undefined
   }
 
   function renderInput () {

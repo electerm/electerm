@@ -25,7 +25,6 @@ import wsFetch from '../../../common/fetch-from-server'
 import { copy } from '../../../common/clipboard'
 import { errorText } from '../../../common/error-text'
 import type { GeneratedKey, KeyOptions } from '../../../types/filesystem'
-import type { AlgorithmChoices } from './ssh-algorithms'
 
 const FormItem = Form.Item
 const e = window.translate
@@ -106,7 +105,7 @@ export default function GenerateSshKeyModal (props: Props) {
     setLoading(false)
     // The server generates the key. Its crypto support can differ from the renderer's.
     let active = true
-    wsFetch<AlgorithmChoices>({ action: 'ssh-algorithms' }).then(
+    wsFetch({ action: 'ssh-algorithms' }).then(
       data => { if (active) setHostKeyTypes(data?.supported?.serverHostKey || []) },
       () => { if (active) setHostKeyTypes([]) }
     )

@@ -223,6 +223,7 @@ function onEvent (e: globalThis.MessageEvent<WorkerResponse>) {
     }
     delete onces[id]
   }
+  return undefined
 }
 
 window.worker?.addEventListener('message', onEvent)

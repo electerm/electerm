@@ -194,6 +194,7 @@ const HostSettings = auto(function HostSettings () {
       if (validPort) next.port = port
     }
     savePreferences(next)
+    return undefined
   }
 
   async function changePassword (value: string | null) {

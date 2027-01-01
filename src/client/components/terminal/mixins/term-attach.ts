@@ -126,6 +126,7 @@ export const attachMixin = {
     } else {
       message.warning('This shell does not support directory navigation from the file panel for this path')
     }
+    return undefined
   },
 
   initTriggerManager () {

@@ -22,7 +22,7 @@ export default memo(function TerminalViewButton ({ pane }: { pane: TerminalViewP
 
   useEffect(() => {
     setBusy(false)
-    if (pane && !paused) return observeOutputActivity(pane, setBusy)
+    return pane && !paused ? observeOutputActivity(pane, setBusy) : undefined
   }, [pane, paused])
 
   if (!paused && !busy) return null

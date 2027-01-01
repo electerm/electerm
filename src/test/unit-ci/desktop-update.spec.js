@@ -111,3 +111,39 @@ test('archive install replaces application resources and preserves adjacent user
   assert.equal(fs.readFileSync(path.join(target, 'resources/app.asar'), 'utf8'), 'new')
   assert.equal(fs.existsSync(path.join(target, 'resources/obsolete')), false)
 })
+
+test('release metadata skips malformed mirror payloads and filters unusable assets', async () => {
+  const { readRelease } = await import('../../client/common/release-info.ts')
+  for (const payload of [null, '<html>', {}, { release: { body: {} } }]) {
+    assert.equal(readRelease(payload), undefined)
+  }
+  const prefix = 'https://github.com/electerm/electerm/releases/download/v8.0.0/'
+  const asset = { name: 'electerm-8.0.0-mac-arm64.dmg', browser_download_url: prefix + 'electerm-8.0.0-mac-arm64.dmg' }
+  const invalid = [
+    '', 'not a url', 'https://example.org/app.dmg', prefix, prefix + 'other.dmg', prefix + '%zz',
+    prefix.replace('v8.0.0', '%zz') + asset.name, prefix.replace('v8.0.0', 'v7.0.0') + asset.name
+  ]
+  assert.deepEqual(readRelease({ release: { tag_name: 'v7.0.0', assets: [asset] } }).downloads, [])
+  const badMatches = invalid.map(url => ({ ...asset, browser_download_url: url }))
+  const release = { body: 'notes', published_at: '2026-01-01', assets: [null, {}, { name: 4 }, ...badMatches, asset] }
+  for (const timestamp of [
+    null, undefined, {}, 42, 'unknown', '2026-02-31', '2026-01-01T', '2026-01-01T99:99:99',
+    '2026-01-01T25:00:00', '2026-01-01T11:61:00Z', '2026-01-01T11:00:99+03:00'
+  ]) {
+    assert.equal(readRelease({ release: { ...release, published_at: timestamp } }).date, undefined)
+  }
+  for (const zone of ['Z', '+03:00']) {
+    const timestamp = '2026-01-01T12:00:00' + zone
+    const expected = require('dayjs')(timestamp).format('YYYY-MM-DD')
+    assert.equal(readRelease({ release: { published_at: timestamp } }).date, expected)
+  }
+  for (const body of [null, undefined]) {
+    assert.deepEqual(readRelease({ release: { body, assets: [asset] } }), {
+      body: '', date: undefined, downloads: [asset]
+    })
+  }
+  assert.deepEqual(readRelease({ release }), {
+    body: 'notes', date: '2026-01-01', downloads: [asset]
+  })
+  assert.deepEqual(readRelease({ release: { body: 'notes', assets: {} } }).downloads, [])
+})

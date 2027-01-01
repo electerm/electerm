@@ -392,6 +392,7 @@ export default class AttachAddonCustom implements StartupAddon, ITerminalAddon {
         if (typeof data === 'string') this.term?.parent?.startupQueue?.onStartupWrite?.(this, data)
         base._sendData(data)
       }
+      return undefined
     }
   }
 

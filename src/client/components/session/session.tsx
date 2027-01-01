@@ -504,6 +504,7 @@ export default class SessionWrapper extends Component<SessionProps, SessionState
     // one source of truth — an MCP-driven change must light the icon up.
     const enabled = term.toggleKeepalive()
     this.editTab({ keepaliveEnabled: enabled })
+    return undefined
   }
 
   handleExitGracefully = () => {

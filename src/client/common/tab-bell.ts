@@ -34,7 +34,8 @@ export const defaultTerminalBellMode = terminalBellModes.tabIcon
 // Browsers require a user gesture. Ask when the user enables desktop
 // notifications, never from the background terminal's BEL handler.
 export function requestBellPermission (mode: unknown, Notification: NotificationApi | undefined) {
-  if (mode === terminalBellModes.tabIconAndDesktop) return requestNotificationPermission(Notification)
+  if (mode !== terminalBellModes.tabIconAndDesktop) return
+  return requestNotificationPermission(Notification)
 }
 
 // Unknown or missing values fall back to the default.

@@ -184,6 +184,7 @@ export default function ThemeAiEditor (props: Props) {
     } finally {
       setLoading(false)
     }
+    return undefined
   }
 
   const textAreaProps: ComponentProps<typeof TextArea> = {

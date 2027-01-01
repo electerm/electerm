@@ -205,9 +205,8 @@ export const contextMenuMixin = {
     if (this.state.loading) {
       return
     }
-    if (behavior === rightClickBehaviors.paste && !this.state.viewPaused) {
-      return this.onPaste()
-    }
+    if (behavior !== rightClickBehaviors.paste || this.state.viewPaused) return
+    return this.onPaste()
   },
 
   /**
@@ -261,6 +260,7 @@ export const contextMenuMixin = {
       return false
     }
     this.copySelectionToClipboard()
+    return undefined
   },
 
   copySelectionToClipboard () {
@@ -469,11 +469,10 @@ export const contextMenuMixin = {
 
   copyShortcut (e: ShortcutEvent) {
     const sel = this.term?.getSelection()
-    if (sel) {
-      e.stopPropagation()
-      this.copySelectionToClipboard()
-      return false
-    }
+    if (!sel) return
+    e.stopPropagation()
+    this.copySelectionToClipboard()
+    return false
   },
 
   pasteSelectedShortcut (e: ShortcutEvent) {

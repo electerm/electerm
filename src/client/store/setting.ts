@@ -201,6 +201,7 @@ export default function createSettingMethods () {
       store.showModal = modals.setting
       // mobile always lands on the left col menu first
       store.settingMobileView = 'menu'
+      return undefined
     },
 
     backToSettingMenu () {

@@ -50,6 +50,7 @@ export default function Login () {
       return
     }
     login(pass)
+    return undefined
   }
 
   const login = async (pass: string) => {

@@ -132,6 +132,7 @@ export default function ThemeForm (props: Props) {
       themeText: tt
     })
     setTxt(tt)
+    return undefined
   }
 
   function handleAiGenerated (text: string) {

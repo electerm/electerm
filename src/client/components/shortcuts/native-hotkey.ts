@@ -26,6 +26,7 @@ export async function readNativeKeyLayout () {
     return await navigator.keyboard?.getLayoutMap()
   } catch {
     // Some embedded renderers do not expose the keyboard map.
+    return undefined
   }
 }
 
@@ -55,7 +56,7 @@ export function toAccelerator (shortcut: string, { mac = isMacJs, layout }: Opti
   const nativeKey = /^n\d$/.test(key) ? 'num' + key[1] : nativeKeys[key] || key.toUpperCase()
   const accelerator = [...parts, nativeKey].join('+')
   // A fallback spelling may register a different key on this layout.
-  if (fromAccelerator(accelerator, { mac, layout }) === shortcut) return accelerator
+  return fromAccelerator(accelerator, { mac, layout }) === shortcut ? accelerator : undefined
 }
 
 export function fromAccelerator (accelerator: unknown, { mac = isMacJs, layout }: Options = {}): string {

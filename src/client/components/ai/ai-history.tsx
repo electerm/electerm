@@ -62,11 +62,10 @@ export default function AiHistory (props: HistoryProps) {
 
   useEffect(() => {
     loadHistory()
-    if (eventName) {
-      window.addEventListener(eventName, loadHistory)
-      return () => {
-        window.removeEventListener(eventName, loadHistory)
-      }
+    if (!eventName) return
+    window.addEventListener(eventName, loadHistory)
+    return () => {
+      window.removeEventListener(eventName, loadHistory)
     }
   }, [storageKey, eventName])
 

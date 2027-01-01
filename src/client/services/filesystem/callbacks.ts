@@ -39,7 +39,7 @@ function withCallback<T> (operation: ((path: string) => Promise<T>) | undefined)
   return ((...args: [string, Callback<T>?]) => {
     if (typeof args.at(-1) !== 'function') return operation!(...args as [string])
     const cb = args.pop() as Callback<T>
-    respond(operation!(...args as [string]), cb)
+    return respond(operation!(...args as [string]), cb)
   }) as PathOperation<T>
 }
 

@@ -404,6 +404,7 @@ export default class Sftp extends Component<PaneProps, PaneState> {
     ) {
       return this.props.cwd
     }
+    return undefined
   }
 
   gotoHome = (type: Side) => this.listDirectory(type, { home: true, activate: true })
@@ -566,8 +567,9 @@ export default class Sftp extends Component<PaneProps, PaneState> {
     if (!attempted.some(file => file?.path === path)) return
     // A refresh already in flight may have captured the old name. Replace
     // that read immediately, but do not interrupt a move to another folder.
-    if (request && request.path !== path) request.refreshOnFailure = true
-    else return this.remoteList()
+    if (!request || request.path === path) return this.remoteList()
+    request.refreshOnFailure = true
+    return undefined
   }
 
   confirmDelete = (files: DirectoryFile[]) => {
@@ -607,6 +609,7 @@ export default class Sftp extends Component<PaneProps, PaneState> {
     } finally {
       this.onDelete = false
     }
+    return undefined
   }
 
   renderDelConfirmTitle (files = this.getSelectedFiles(), pureText?: boolean) {
@@ -1176,6 +1179,7 @@ export default class Sftp extends Component<PaneProps, PaneState> {
         }
       }
     }
+    return undefined
   }
 
   showDirectory = (type: Side, path: string, files: DirectoryFile[], options: DirectoryOptions, callback?: () => void) => {
@@ -1246,6 +1250,7 @@ export default class Sftp extends Component<PaneProps, PaneState> {
       this.localList()
     }
     input.click()
+    return undefined
   }
 
   parsePath = (type: Side, path: string) => expandPath(path)

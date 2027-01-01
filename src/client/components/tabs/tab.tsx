@@ -157,6 +157,7 @@ class Tab extends Component<TabProps> {
       delete tab.autoTitle
     }
     tab.title = titleTemp
+    return undefined
   }
 
   handleChange = (e: ChangeEvent<globalThis.HTMLInputElement>) => {
