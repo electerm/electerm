@@ -477,3 +477,28 @@ test('empty or malformed selections cannot transfer a status file alone or consu
   const { files } = window.upload.mock.calls[0].arguments[0].args[1]
   assert.ok(files['userConfig.json'])
 })
+
+test('changing selected tables cancels downloads without consuming the auto-sync interval', async t => {
+  const { store, snapshot, changeConfig, ipc } = await setup(t, 5)
+  store.config.syncSetting.autoSyncDirection = 'download'
+  store.setItems = t.mock.fn()
+  const response = Promise.withResolvers()
+  window.upload.mock.mockImplementationOnce(() => response.promise)
+  const run = store.runAutoSync(5)
+  await settle()
+  changeConfig()
+  snapshot.resolve({ dataSyncSelected: 'settings' })
+  await settle()
+  const files = { 'bookmarks.json': { content: '[]' } }
+  response.resolve({ files })
+  assert.equal(await run, false)
+  assert.ok(!ipc.mock.calls.some(call => call.arguments[0] === 'recordAutoSync'))
+  assert.equal(store.onError.mock.callCount(), 0)
+
+  window.upload.mock.mockImplementationOnce(async () => {
+    store.setConfig({ dataSyncSelected: 'bookmarks' })
+    return { files }
+  })
+  await assert.rejects(store.downloadSettingAction('cloud'), /Local data changed/)
+  assert.equal(store.setItems.mock.callCount(), 0)
+})

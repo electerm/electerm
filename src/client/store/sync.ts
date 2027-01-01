@@ -687,7 +687,13 @@ export default function createSyncMethods () {
     downloadSettingAction: guardTransfer(async (type, automatic) => {
       const { store } = window
       const revision = window.et?.profileRevision
+      const { dataSyncSelected } = store.config
       const selection = store.getDataSyncNames()
+      const stale = () => revision !== window.et?.profileRevision || dataSyncSelected !== store.config.dataSyncSelected
+      const cancelStaleDownload = (): Stale => {
+        if (automatic) return staleProfile
+        throw new Error('Local data changed during download. Review the changes and try again.')
+      }
       if (!hasSyncData(selection)) return false
       const token = store.getSyncToken(type)
       const gistId = store.getSyncGistId(type)
@@ -708,10 +714,10 @@ export default function createSyncMethods () {
         token,
         store.getSyncProxy(type)
       )
+      if (stale()) return cancelStaleDownload()
       if (webdav && !gist?.files) return
       // Validate the whole selection before replacing any local collection.
       // For example, groups can fail validation after bookmarks have decoded.
-      if (!equal(selection, store.getDataSyncNames())) return false
       const { names, syncConfig } = selection
       const staged = new Map<SyncName, Identified[]>()
       for (const n of names) {
@@ -734,10 +740,7 @@ export default function createSyncMethods () {
         }
         staged.set(n, arr)
       }
-      if (revision !== window.et?.profileRevision) {
-        if (automatic) return staleProfile
-        throw new Error('Local data changed during download. Review the changes and try again.')
-      }
+      if (stale()) return cancelStaleDownload()
       // Suppress the echo only while the watchers apply the downloaded rows.
       // Edits made while waiting for the provider are still local saves.
       store.isSyncDownload = true
