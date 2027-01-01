@@ -136,6 +136,7 @@ async function applyImportedConfig (
   // Only a full backup carries provider settings. Enabling auto sync from
   // a backup needs the same confirmation as turning on the switch.
   if (!fromBackup) delete clean.syncSetting
+  if (typeof clean.dataSyncSelected !== 'string') delete clean.dataSyncSelected
   const enableAutoSync = clean.syncSetting?.autoSync && !store.config.syncSetting?.autoSync
   if (enableAutoSync) clean.syncSetting = { ...clean.syncSetting, autoSync: false }
   if (names) await window.et.restoreProfile?.(names, clean)

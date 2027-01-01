@@ -151,3 +151,15 @@ test('a settings-only selection has no collection comparisons', async () => {
   const { comparison } = await store.previewServerDataWithCompare('github')
   assert.equal(comparison.length, 0)
 })
+
+test('download keeps the local table selection when the remote selection is malformed', async () => {
+  const { store, captured } = await setup()
+  store.config.dataSyncSelected = 'settings'
+  store.getDataSyncNames = () => ({ names: [], syncConfig: true })
+  store.importLegacyAIConfig = data => data
+  store.setConfig = data => Object.assign(store.config, data)
+  captured.reply.files['userConfig.json'] = { content: '{"dataSyncSelected":null,"fontSize":14}' }
+  await store.downloadSettingAction('github')
+  assert.equal(store.config.fontSize, 14)
+  assert.equal(store.config.dataSyncSelected, 'settings')
+})

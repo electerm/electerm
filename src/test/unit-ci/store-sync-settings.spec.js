@@ -74,3 +74,16 @@ test('selected groups expand into tables independently of shared preferences', a
   assert.ok(all.names.includes('profiles'))
   assert.ok(!all.names.includes('config'))
 })
+
+test('an invalid or empty selection is recoverable without enabling other tables', async t => {
+  const store = await setup(t, {})
+  for (const value of [null, 1, {}, [], '']) {
+    store.config.dataSyncSelected = value
+    assert.deepEqual(store.getDataSyncNames(), { names: [], syncConfig: false })
+    store.toggleDataSyncSelected('profiles')
+    assert.equal(store.config.dataSyncSelected, 'profiles')
+    store.toggleDataSyncSelected('profiles')
+    assert.equal(store.config.dataSyncSelected, '')
+    assert.ok(store.getDataSyncNames(true).names.includes('bookmarks'))
+  }
+})

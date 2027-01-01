@@ -63,14 +63,17 @@ export default {
     })
   },
 
+  getSyncGroups (all = false): string[] {
+    const { dataSyncSelected } = window.store.config
+    if (all || dataSyncSelected === undefined || dataSyncSelected === 'all') return Object.keys(syncDataMaps)
+    // Never widen a malformed saved selection to every table.
+    if (typeof dataSyncSelected !== 'string' || !dataSyncSelected) return []
+    return dataSyncSelected.split(',')
+  },
+
   toggleDataSyncSelected (key: SyncGroup) {
     const { store } = window
-    const {
-      dataSyncSelected = 'all'
-    } = store.config
-    let arr = dataSyncSelected && dataSyncSelected !== 'all'
-      ? dataSyncSelected.split(',')
-      : Object.keys(syncDataMaps)
+    let arr = store.getSyncGroups()
     if (arr.includes(key)) {
       arr = arr.filter(d => d !== key)
     } else {
@@ -82,14 +85,7 @@ export default {
   },
 
   getDataSyncNames (all?: boolean) {
-    const { store } = window
-    const {
-      dataSyncSelected = 'all'
-    } = store.config
-    const syncAll = all || dataSyncSelected === 'all'
-    const keys = syncAll
-      ? Object.keys(syncDataMaps)
-      : dataSyncSelected.split(',')
+    const keys = window.store.getSyncGroups(all)
     const names = keys
       .filter((key): key is Exclude<SyncGroup, 'settings'> => key !== 'settings' && Object.hasOwn(syncDataMaps, key))
       .flatMap(key => syncDataMaps[key])
