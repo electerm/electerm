@@ -57,3 +57,17 @@ test('passed and left time pad minutes and seconds with zeros', async (t) => {
     assert.equal(computeLeftTime(ms, ms * 2, now - ms).leftTime, expected)
   }
 })
+
+test('per-job progress leaves unknown folder totals open until a known total arrives', async t => {
+  const { transferProgress } = await import('../../client/components/file-transfer/transfer-speed-format.js')
+  t.mock.timers.enable({ apis: ['Date'], now: 2000 })
+  const partial = transferProgress({ transferred: 500, total: null }, 4096, 1000)
+  assert.equal(partial.percent, null)
+  assert.equal(partial.leftTime, null)
+  assert.equal(partial.totalBytes, null)
+  const known = transferProgress({ transferred: 500, total: 1000 }, 4096, 1000)
+  assert.equal(known.percent, 50)
+  assert.equal(known.leftTimeInt, 1000)
+  assert.equal(transferProgress(0, 0, 1000).percent, 100)
+  assert.equal(transferProgress(101, 100, 1000).percent, 100)
+})

@@ -6,8 +6,8 @@ const { build } = require('rolldown')
 let code
 before(async () => {
   const input = require.resolve('../../client/components/file-transfer/transfer.jsx')
-  // Keep the transfer identity and the path helpers that name the copy.
-  const real = /file-read|resolve|uid|sanitize-filename|models\/transfer\.js/
+  // Exercise the real channel, FTP batching and destination path helpers.
+  const real = /ftp-folder|transfer-actions|constants\/transfer|build-const|safe-join|file-read|resolve|uid|sanitize-filename|models\/transfer\.js/
   const { output } = await build({ input, external: id => id !== input && !real.test(id), write: false, output: { format: 'cjs' } })
   code = output[0].code
 })
@@ -17,10 +17,11 @@ function createJob (transfer, sep = '/') {
   const module = {}
   const copied = []
   const cp = async (from, to) => copied.push(to)
+  const sftp = { cp }
   const stubs = {
     react: require('react'),
     nanoid: { nanoid: () => 'ID' },
-    '../common/ref': { getSftpRef: () => ({ sftp: { cp } }), refsTransfers: { add () {} } },
+    '../common/ref': { getSftpRef: () => ({ sftp }), refsTransfers: { add () {}, remove () {} } },
     '../../common/constants': {
       typeMap: { local: 'local', remote: 'remote' },
       fileOperationsMap: { cp: 'cp' },
@@ -31,7 +32,7 @@ function createJob (transfer, sep = '/') {
   const Transfer = module.exports
   const job = new Transfer({ transfer: { tabId: 'tab', ...transfer } })
   job.update = job.onEnd = job.startTransfer = () => {}
-  return { job, copied }
+  return { job, copied, sftp }
 }
 
 // copy an entry and paste it into the folder it is in
@@ -68,6 +69,54 @@ test('an FTP folder job stays active after one file fails until its siblings fin
   finish()
   assert.equal(await result, 'failed download')
   assert.deepEqual(started, ['failed', 'pending'])
+})
+
+test('a late channel respects a pause or unmount after resolving a conflict', async t => {
+  for (const unmount of [false, true]) {
+    const { job, sftp } = createJob({
+      typeFrom: 'local',
+      typeTo: 'remote',
+      fromPath: '/src/a',
+      toPath: '/dest/a',
+      fromFile: { mode: 0o600 },
+      toFile: { mode: 0o644 }
+    })
+    job.onDecision('rename')
+    const gate = Promise.withResolvers()
+    const transport = { pause: t.mock.fn(), destroy: t.mock.fn() }
+    sftp.upload = ({ localPath, remotePath, options }) => {
+      assert.equal(localPath, '/src/a')
+      assert.equal(remotePath, '/dest/a(rename-ID)')
+      assert.equal(options.mode, 0o644)
+      return gate.promise
+    }
+    const opening = job.transferFile()
+    if (unmount) job.componentWillUnmount()
+    else job.pause()
+    gate.resolve(transport)
+    await opening
+    assert.equal(transport.pause.mock.callCount(), unmount ? 0 : 1)
+    assert.equal(transport.destroy.mock.callCount(), unmount ? 1 : 0)
+  }
+})
+
+test('a renamed FTP folder uses checked destinations and cancels before the next batch', async () => {
+  const { job } = createJob({
+    typeFrom: 'remote', typeTo: 'local', fromPath: '/src', toPath: '/dest', toFile: { isDirectory: true }
+  })
+  job.onDecision('rename')
+  const paths = []
+  job.mkdir = async transfer => {
+    paths.push(transfer.toPath)
+    return true
+  }
+  job.list = async () => [{ name: 'file?', size: 1 }, { name: 'large', size: 5000000 }, { name: 'folder', isDirectory: true }]
+  job.transferFileAsSubTransfer = async transfer => {
+    paths.push(transfer.fromPath, transfer.toPath)
+    job.componentWillUnmount()
+  }
+  await job.transferFolderRecursive()
+  assert.deepEqual(paths, ['/dest(rename-ID)', '/src/file?', '/dest(rename-ID)/file_'])
 })
 
 test('a pasted copy of .bashrc or .env keeps its name and leading dot', async () => {
