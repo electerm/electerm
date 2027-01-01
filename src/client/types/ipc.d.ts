@@ -119,6 +119,24 @@ type AIReply =
   | { error?: never, isStream: false, response: unknown, usage?: unknown }
 
 interface AsyncCommands {
+  watchFile(path: string): unknown
+  unwatchFile(path: string): unknown
+  openFileWithEditor(path: string, command: string): unknown
+  checkProtocolRegistration(): Record<string, boolean>
+  registerDeepLink(force?: boolean): { registered: false, reason: string } | { registered: true, protocols: Record<string, { success: boolean }> }
+  unregisterDeepLink(): Record<string, boolean>
+  explorerContextMenu(action: 'status' | 'install' | 'uninstall'): { installed: boolean, present: boolean } | null
+  getElectermCommandStatus(): {
+    installed: boolean
+    inPath: boolean
+    binDir: string
+    stale?: boolean
+    blocked?: boolean
+    unpackaged: boolean
+  }
+  installElectermCommand(): { ok: boolean, message?: string }
+  uninstallElectermCommand(): { ok: boolean, message?: string }
+  setPassword(password: string): boolean
   autoSyncDue(interval: number): boolean
   recordAutoSync(): void
   init(): StartupGlobals

@@ -1,4 +1,4 @@
-import { readNativeKeyLayout } from '../shortcuts/native-hotkey.js'
+import { readNativeKeyLayout } from '../shortcuts/native-hotkey.ts'
 import { captureConstraints, isQuality, videoQualityControl } from './video-quality.js'
 import * as remoteDesktop from '../../services/remote-desktop.ts'
 
