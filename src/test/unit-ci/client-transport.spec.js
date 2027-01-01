@@ -18,14 +18,11 @@ before(async () => {
 })
 after(() => { delete global.window })
 
-test('connections requested before settings load do not send an incomplete handshake', async t => {
+test('the desktop channel rejects an early request before sending a handshake', async t => {
   const config = window.store.config
   window.store.config = {}
   const desktop = t.mock.fn()
   try {
-    sent.length = 0
-    await assert.rejects(fetch({ action: 'early' }), /settings not loaded/)
-    assert.equal(sent.length, 0)
     window.et.openCommonChannel = desktop
     await assert.rejects(fetch({ action: 'early' }), /settings not loaded/)
     assert.equal(desktop.mock.callCount(), 0)

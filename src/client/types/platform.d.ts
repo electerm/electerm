@@ -132,6 +132,8 @@ export interface StoreConfig extends SocketConfig {
   syncSetting?: { githubGistId?: string, giteeGistId?: string }
 }
 
+type EffectiveTheme = ReturnType<typeof import('../common/resolve-theme').resolveTheme>
+
 // Keep the contracts used by typed callers while the corresponding method
 // groups are still implemented in JavaScript.
 export interface PendingStoreMethods extends BookmarkSessionActions, Omit<ThemeStore, 'terminalThemes'> {
@@ -143,8 +145,8 @@ export interface PendingStoreMethods extends BookmarkSessionActions, Omit<ThemeS
   onError(error: unknown): void
   triggerResize(): void
   zoom(level?: number, plus?: boolean, zoomOnly?: boolean): void
-  getThemeConfig(): Record<string, string>
-  getUiThemeConfig(): Record<string, string>
+  getThemeConfig(): EffectiveTheme['themeConfig']
+  getUiThemeConfig(): EffectiveTheme['uiThemeConfig']
   getSidebarList(tab: SettingName): StoreRecord[]
 }
 

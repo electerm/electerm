@@ -246,7 +246,7 @@ class Store {
       : staticNewItemTabs.has(settingTab)
         ? arr // Don't add initItem for these tabs, they will be handled separately
         : [
-            deepCopy(initItem),
+            deepCopy(initItem) as typeof initItem,
             ...arr
           ]
   }
@@ -279,7 +279,7 @@ class Store {
         activeMatchColorOverviewRuler: theme.selectionBackground,
         matchBackground: theme.background,
         matchOverviewRuler: theme.yellow,
-        matchBorder: getReverseColor(theme.background)
+        matchBorder: getReverseColor(theme.background ?? '')
       }
     }
   }

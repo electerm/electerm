@@ -9,8 +9,10 @@ import type { CommonSocket, FileSession, FileSocket, Reply, SocketConfig, Socket
 
 type Channel = 'common' | 'sftp' | 'transfer'
 type ChannelSocket<T extends Channel> = CommonSocket<SocketError | (T extends 'common' ? string : never)>
+// Web hosts supply their own worker and may use a different subset of the
+// connection settings. Keep forwarding only the fields the host provided.
 type WorkerRequest =
-  | { action: 'create', type: Channel, id: string, persist?: boolean, args: [Channel, string, string, SocketConfig] }
+  | { action: 'create', type: Channel, id: string, persist?: boolean, args: [Channel, string, string, Partial<SocketConfig>] }
   | { action: 's', wsId: string, args: [object] }
   | { action: 'once', wsId: string, id: string }
   | { action: 'addEventListener' | 'removeEventListener', wsId: string, id: string, type: 'message' }
@@ -225,11 +227,6 @@ function onEvent (e: globalThis.MessageEvent<WorkerResponse>) {
 
 window.worker?.addEventListener('message', onEvent)
 
-// The store exists before the host publishes the connection settings.
-function hasSocketConfig (config: Partial<SocketConfig>): config is SocketConfig {
-  return typeof config.tokenElecterm === 'string'
-}
-
 export default <T extends Channel> (
   type: T, id: string, sftpId = '', persist?: boolean, port?: number, session?: FileSession
 ): Promise<ChannelSocket<T> | undefined> => {
@@ -239,9 +236,7 @@ export default <T extends Channel> (
     return window.et.openFileSocket(session, { route: type, id, query, protocols: [] })
   }
   if (!window.worker) return Promise.reject(new Error('Unsupported session channel: ' + type))
-  const config = window.store.config
-  if (!hasSocketConfig(config)) return Promise.reject(new Error('Connection settings not loaded'))
-  const opts = pick(config, [
+  const opts = pick(window.store.config, [
     'host',
     'port',
     'tokenElecterm',

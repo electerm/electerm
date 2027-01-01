@@ -29,3 +29,8 @@ managed.width = 400
 window.store.tabs.push({ id: 2 })
 // @ts-expect-error The settings panel uses the registered settings tabs.
 store.settingTab = 'missing'
+// @ts-expect-error Cloning a settings draft must not erase its type.
+store.settingSidebarList[0]?.typographicalError().toUpperCase()
+// @ts-expect-error Only palettes with an explicit override include this key.
+store.getUiThemeConfig()['terminal-background'].trim()
+store.getThemeConfig().background?.trim()
