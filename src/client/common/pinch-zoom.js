@@ -1,3 +1,5 @@
+import * as appWindow from '../services/window.js'
+
 const pinchThreshold = 8
 const wheelIdleMs = 200
 export const pinchStartEvent = 'electerm-pinch-start'
@@ -8,7 +10,7 @@ function distance ([a, b]) {
 }
 
 export function installPinchZoom () {
-  const { store, pre } = window
+  const { store } = window
   const controller = new AbortController()
   const capture = { capture: true, signal: controller.signal }
   let ctrlDown = false
@@ -20,7 +22,7 @@ export function installPinchZoom () {
   function commit () {
     clearTimeout(timer)
     timer = null
-    store.zoom(Math.round(pre.getZoomFactor() * 100) / 100)
+    store.zoom(Math.round(appWindow.getZoomFactor() * 100) / 100)
   }
 
   function wheel (e) {
@@ -33,7 +35,7 @@ export function installPinchZoom () {
     e.stopImmediatePropagation()
     // Undo the current page zoom on CSS pixels before decoding Chromium's
     // -100 * log(scale). Otherwise equal pinches in and out drift apart.
-    const zoom = pre.getZoomFactor()
+    const zoom = appWindow.getZoomFactor()
     store.zoom(zoom * Math.exp(-e.deltaY * zoom / 100), false, true)
     clearTimeout(timer)
     timer = setTimeout(commit, wheelIdleMs)
@@ -47,7 +49,7 @@ export function installPinchZoom () {
     if (Array.from(e.touches).some(t => t.target?.closest?.('.vnc-session-mount'))) return
     const span = distance(e.touches)
     if (span < pinchThreshold) return
-    pinch = { span, zoom: pre.getZoomFactor(), active: false }
+    pinch = { span, zoom: appWindow.getZoomFactor(), active: false }
     window.addEventListener('touchmove', move, { capture: true, passive: false })
   }
 

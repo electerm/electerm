@@ -11,20 +11,21 @@ import {
   minZoom
 } from '../common/constants'
 import { isAIDisabled } from '../common/ai-feature'
+import * as appWindow from '../services/window.js'
 
 const e = window.translate
 
 export default {
   zoom (level = 1, plus = false, zoomOnly) {
     let nl = plus
-      ? window.pre.getZoomFactor() + level
+      ? appWindow.getZoomFactor() + level
       : level
     if (nl > maxZoom) {
       nl = maxZoom
     } else if (nl < minZoom) {
       nl = minZoom
     }
-    window.pre.setZoomFactor(nl)
+    appWindow.setZoomFactor(nl)
     if (zoomOnly) {
       return
     }
@@ -97,10 +98,10 @@ export default {
   },
 
   doExit () {
-    window.pre.runGlobalAsync('closeApp', 'exit')
+    appWindow.requestExit()
   },
 
   doRestart () {
-    window.pre.runGlobalAsync('restart', 'restart')
+    appWindow.restart()
   }
 }

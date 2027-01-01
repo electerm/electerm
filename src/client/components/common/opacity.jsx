@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import * as appWindow from '../../services/window.js'
 
 const opacityDomId = 'opacity-style'
 
@@ -29,9 +30,9 @@ export default function Opacity ({ opacity, background }) {
     // Update style content based on opacity value
     if (currentOpacity === 1) {
       styleElement.innerHTML = ''
-      window.pre.runGlobalAsync('setBackgroundColor', background)
+      appWindow.setBackgroundColor(background)
     } else {
-      window.pre.runGlobalAsync('setBackgroundColor', null)
+      appWindow.setBackgroundColor(null)
       styleElement.innerHTML = `
         html {
           background: transparent !important;

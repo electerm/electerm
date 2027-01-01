@@ -25,6 +25,7 @@ import {
   iconFileExtensions,
   normalizeIcon
 } from '../../common/icon-value'
+import { hasOpenDialog, openDialog } from '../../services/dialogs.js'
 import './icon-picker.styl'
 
 const e = window.translate
@@ -38,8 +39,7 @@ function searchIcons (keyword) {
 }
 
 async function pickLocalIcon () {
-  const openDialog = window.api && window.api.openDialog
-  if (!openDialog) {
+  if (!hasOpenDialog()) {
     return null
   }
   const files = await openDialog({
@@ -65,7 +65,7 @@ export default function IconPicker ({ icon, onChange }) {
   const [url, setUrl] = useState('')
   const [downloading, setDownloading] = useState(false)
   const icons = useMemo(() => searchIcons(keyword), [keyword])
-  const canPickFile = Boolean(window.api && window.api.openDialog)
+  const canPickFile = hasOpenDialog()
   const current = normalizeIcon(icon)
 
   const apply = value => {

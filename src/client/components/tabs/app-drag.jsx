@@ -1,3 +1,5 @@
+import * as appWindow from '../../services/window.js'
+
 export default function AppDrag (props) {
   function canOperate (e) {
     const {
@@ -18,9 +20,9 @@ export default function AppDrag (props) {
       isMaximized
     } = window.store
     if (isMaximized) {
-      window.pre.runGlobalAsync('unmaximize')
+      appWindow.unmaximize()
     } else {
-      window.pre.runGlobalAsync('maximize')
+      appWindow.maximize()
     }
   }
 

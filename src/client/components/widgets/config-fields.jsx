@@ -14,6 +14,7 @@
 import React from 'react'
 import { Form, Input, InputNumber, Select, Button, Space } from 'antd'
 import { formItemLayout } from '../../common/form-layout'
+import { openDialog } from '../../services/dialogs.js'
 import SwitchLabel from '../common/switch'
 import { nanoid } from 'nanoid'
 
@@ -139,7 +140,7 @@ export function renderConfigItem (config, form) {
                   extensions: filter.extensions.map(String)
                 }))
               }
-              const files = await window.api.openDialog(opts)
+              const files = await openDialog(opts)
               if (files && files[0]) {
                 form.setFieldValue(name, files[0])
               }

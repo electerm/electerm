@@ -5,6 +5,7 @@
 
 import { PureComponent } from 'react'
 import { getLocalFileInfo } from '../sftp/file-read'
+import { openDialog } from '../../services/dialogs.js'
 
 /**
  * Open a single file select dialog
@@ -20,7 +21,7 @@ export const openFileSelect = async () => {
     'dontAddToRecent'
   ]
   const title = window.translate('chooseFile')
-  const files = await window.api.openDialog({
+  const files = await openDialog({
     title,
     message: title,
     properties

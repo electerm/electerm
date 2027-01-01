@@ -8,12 +8,10 @@ const { join } = require('node:path')
 const { fsExport } = require('../../app/lib/fs')
 
 let FileTransferManager
-let picker
 
 before(async () => {
   global.window = {
     et: { isWin: true },
-    api: { openDialog: opts => picker(opts) },
     localStorage: { getItem: () => '', setItem: () => {} },
     translate: key => key,
     ironRdp: {
@@ -41,7 +39,7 @@ async function setup (t, ready = true) {
     encodeUint8Array: bytes => Buffer.from(bytes).toString('base64')
   }
   window.pre = { writeClipboard: t.mock.fn() }
-  picker = t.mock.fn(async () => [folder])
+  window.api = { openDialog: t.mock.fn(async () => [folder]) }
   const calls = []
   const session = { invokeExtension: ext => calls.push(ext) }
   const manager = new FileTransferManager(() => session, () => {}, null, () => '')
@@ -338,8 +336,8 @@ test('one folder selection saves a batch in chunks, preserving existing files an
     respond(req, req.flags === 1 ? sizeOf(data.length) : data.subarray(position, position + Math.min(size, 100000)))
   }
   await Promise.all([manager.downloadFiles(), manager.downloadFiles()])
-  assert.equal(picker.mock.callCount(), 1)
-  assert.equal(picker.mock.calls[0].arguments[0].noBrowserTransfer, true)
+  assert.equal(window.api.openDialog.mock.callCount(), 1)
+  assert.equal(window.api.openDialog.mock.calls[0].arguments[0].noBrowserTransfer, true)
   assert.ok(requests.every(req => req.clip_data_id === 21 && req.size < contents.length))
   assert.deepEqual(requests.filter(req => req.flags === 1).map(req => req.file_index), [1, 2, 3])
   assert.equal(await fs.readFile(join(folder, 'report.txt'), 'utf8'), 'existing')
@@ -389,10 +387,10 @@ test('Windows retries retain the copy number and extension after sanitizing', as
 test('declining the picker or replacing the clipboard during selection never starts a download', async t => {
   const { manager, peer, calls } = await setup(t)
   peer.files_available_callback([{ name: 'old' }], 1)
-  picker = async () => undefined
+  window.api.openDialog = async () => undefined
   await manager.downloadFiles()
   assert.equal(manager.pending, true)
-  picker = async () => {
+  window.api.openDialog = async () => {
     peer.files_available_callback([{ name: 'new' }], 2)
     return ['unused']
   }
@@ -464,7 +462,7 @@ test('cancelling during publication keeps the committed file and stops the batch
     await fsExport.publishFile(...args)
   }
   await manager.downloadFiles()
-  assert.equal(picker.mock.callCount(), 1)
+  assert.equal(window.api.openDialog.mock.callCount(), 1)
   assert.deepEqual(await fs.readdir(folder), ['first'])
   assert.deepEqual(manager.downloads.map(f => f.status), ['done', 'ready'])
 })

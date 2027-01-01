@@ -5,6 +5,7 @@ import { Badge, Button, Input, InputNumber, Radio, Select, Space, Switch } from 
 import { CopyOutlined, PlayCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
 import { copy } from '../../common/clipboard'
 import { maskIPv4 } from '../../common/is-ip.js'
+import * as remoteDesktop from '../../services/remote-desktop.js'
 import { electermRemoteWikiLink, terminalRemoteLabel } from '../../common/constants'
 import HelpIcon from '../common/help-icon'
 import { SettingsHeader, SettingsSection } from '../setting-panel/settings-layout'
@@ -27,7 +28,7 @@ function InternetInvitation ({ invitation, server, hideIP }) {
     let disposed = false
     const timer = setTimeout(async () => {
       try {
-        const link = await window.pre.runGlobalAsync('remoteDesktop', 'staticLink', null, server)
+        const link = await remoteDesktop.staticLink(server)
         if (!disposed) setPreview({ server, link })
       } catch (err) {
         if (!disposed) setPreview({ server, error: err.message })
@@ -67,7 +68,7 @@ function TemporaryPassword ({ endpoint }) {
     async function load (rotate) {
       setCurrent(null)
       try {
-        const value = await window.pre.runGlobalAsync('remoteDesktop', 'temporaryPassword', null, rotate)
+        const value = await remoteDesktop.temporaryPassword(rotate)
         if (disposed) return
         setCurrent(value)
         setError('')
@@ -121,7 +122,7 @@ export default auto(function RemoteSettings () {
       <SettingsSection>
         <div className='preferences-row'>
           <strong role='status'>{hostStatusLabel(step)} · in another window</strong>
-          <Button onClick={() => window.pre.runGlobalAsync('remoteDesktop', 'showHost')}>Show host window</Button>
+          <Button onClick={() => remoteDesktop.showHost()}>Show host window</Button>
         </div>
       </SettingsSection>
       <ActiveSessions />
@@ -164,7 +165,7 @@ const HostSettings = auto(function HostSettings () {
 
   useEffect(() => {
     let disposed = false
-    window.pre.runGlobalAsync('remoteDesktop', 'addresses').then(list => {
+    remoteDesktop.addresses().then(list => {
       if (disposed) return
       setAddresses(list)
       setAddressError(list.length ? '' : e('remoteLanRequired'))

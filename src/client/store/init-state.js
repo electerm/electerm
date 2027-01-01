@@ -37,6 +37,7 @@ import * as ls from '../common/safe-local-storage'
 import { exclude } from 'manate'
 import initSettingItem from '../common/init-setting-item'
 import { loadLayoutSplits } from './layout'
+import * as appWindow from '../services/window.js'
 
 const e = window.translate
 
@@ -323,7 +324,7 @@ export default () => {
     // ui
     innerWidth: window.innerWidth,
     height: 500,
-    isMaximized: window.pre.runSync('isMaximized'),
+    isMaximized: appWindow.isMaximized(),
     hasNodePty: window.pre.runSync('nodePtyCheck'),
     isMobile: window.innerWidth <= mobileBreakpoint,
     // reflects the input device actually in use, not screen capability — a

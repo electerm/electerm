@@ -14,6 +14,7 @@ import {
 } from 'antd'
 import { FileAddOutlined } from '@ant-design/icons'
 import fs from '../../../common/fs'
+import { openDialog } from '../../../services/dialogs.js'
 import { tailFormItemLayout } from '../../../common/form-layout'
 import { parseVv, describeVv } from '../../../common/parse-vv'
 
@@ -35,12 +36,10 @@ function vvLabel () {
 
 /**
  * Open the native file dialog, filtered to .vv files.
- * window.api.openDialog is dialog.showOpenDialogSync in the main process
- * (see src/app/lib/ipc.js), so the full Electron options object is accepted.
  * @returns {Promise<string|null>} selected path, or null when cancelled
  */
 async function pickVvFile () {
-  const files = await window.api.openDialog({
+  const files = await openDialog({
     title: 'Choose a .vv connection file',
     message: 'Choose a .vv connection file',
     properties: [

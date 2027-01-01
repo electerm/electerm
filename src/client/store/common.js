@@ -5,6 +5,7 @@ import { mobileBreakpoint, splitMap } from '../common/constants/layout.js'
 import { settingSyncId } from '../common/constants/settings.js'
 import { refs, refsStatic } from '../components/common/ref'
 import { requireTermOfUse } from '../common/term-of-use'
+import * as appWindow from '../services/window.js'
 
 const e = window.translate
 const { assign } = Object
@@ -24,8 +25,8 @@ export default {
 
   /** @type {() => Promise<void> | undefined} */
   onResize: debounce(async function () {
-    const { width, height } = await window.pre.runGlobalAsync('getScreenSize')
-    const isMaximized = window.pre.runSync('isMaximized')
+    const { width, height } = await appWindow.getScreenSize()
+    const isMaximized = appWindow.isMaximized()
     const w = window.innerWidth
     const isMobile = w <= mobileBreakpoint
     const update = {
@@ -41,7 +42,7 @@ export default {
     if (isMobile && window.store.layout !== splitMap.c1) {
       window.store.setLayout(splitMap.c1)
     }
-    window.pre.runGlobalAsync('setWindowSize', {
+    appWindow.setWindowSize({
       ...update,
       // Restore native dimensions even when the page is zoomed.
       innerWidth: window.outerWidth,
@@ -111,11 +112,11 @@ export default {
     let mod = null
     mod = Modal.confirm({
       onCancel: () => {
-        window.pre.runGlobalAsync('setCloseAction', 'closeApp')
+        appWindow.cancelExit()
         mod.destroy()
       },
       onOk: () => {
-        window.pre.runGlobalAsync(name)
+        appWindow.confirmExit(name)
       },
       title: e('quit'),
       okText: e('ok'),

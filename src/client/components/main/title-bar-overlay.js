@@ -6,6 +6,7 @@
  */
 
 import { useEffect } from 'react'
+import * as appWindow from '../../services/window.js'
 
 export default function TitleBarOverlay ({ themeConfig }) {
   const { 'main-dark': color, text: symbolColor } = themeConfig
@@ -14,7 +15,7 @@ export default function TitleBarOverlay ({ themeConfig }) {
     // setTitleBarOverlay throws if the overlay is off or the color does not
     // parse; neither can happen from here, but the rejection would otherwise
     // surface as an unhandled promise rejection
-    window.pre.runGlobalAsync('setTitleBarOverlay', { color, symbolColor })
+    appWindow.setTitleBarOverlay({ color, symbolColor })
       .catch(() => {})
   }, [color, symbolColor])
 

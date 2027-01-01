@@ -1,5 +1,6 @@
 import { readNativeKeyLayout } from '../shortcuts/native-hotkey.js'
 import { captureConstraints, isQuality, videoQualityControl } from './video-quality.js'
+import * as remoteDesktop from '../../services/remote-desktop.js'
 
 // Keep live peer handles outside the UI store. A reconnect in the same tab
 // has a new id, so a stale disconnect action cannot close its replacement.
@@ -31,7 +32,7 @@ async function description (pc, trickle) {
 export function remotePeer (update, video, tabId) {
   const id = window.crypto.randomUUID()
   const pc = new window.RTCPeerConnection({ iceServers: [] })
-  const call = (action, data) => window.pre.runGlobalAsync('remoteDesktop', action, id, data)
+  const peer = remoteDesktop.peer(id)
   let stream, channel, timer, address, unwatchLayout
   let relayLimit
   let closed = false
@@ -40,7 +41,7 @@ export function remotePeer (update, video, tabId) {
   let received = false
   const localCandidates = []
   const remoteCandidates = []
-  const unsubscribe = window.api.onRemoteDesktop(({ id: target, type, value, stopped }) => {
+  const unsubscribe = remoteDesktop.onRemoteDesktop(({ id: target, type, value, stopped }) => {
     if (target !== id || closed) return
     // A broker can report a rejected TURN candidate from either endpoint.
     // Like local ICE errors, it only matters if no working route opens.
@@ -88,17 +89,17 @@ export function remotePeer (update, video, tabId) {
     pc.onicecandidate = ({ candidate }) => {
       if (closed || !candidate) return
       const value = candidate.toJSON()
-      if (sent) call('candidate', value).catch(fail)
+      if (sent) peer.candidate(value).catch(fail)
       else localCandidates.push(value)
     }
   }
 
-  async function sendDescription (type) {
+  async function sendDescription (sendSdp) {
     const sdp = await description(pc, internet)
     if (closed) return
-    await call(type, sdp)
+    await sendSdp(sdp)
     sent = true
-    for (const candidate of localCandidates.splice(0)) await call('candidate', candidate)
+    for (const candidate of localCandidates.splice(0)) await peer.candidate(candidate)
   }
 
   async function receiveDescription (type, sdp) {
@@ -110,7 +111,7 @@ export function remotePeer (update, video, tabId) {
   async function offer (iceServers) {
     try {
       configure(iceServers)
-      await sendDescription('offer')
+      await sendDescription(peer.offer)
     } catch (err) { fail(err) }
   }
 
@@ -123,7 +124,7 @@ export function remotePeer (update, video, tabId) {
     unsubscribe()
     unwatchLayout?.()
     clearTimeout(timer)
-    call('stop', { retry: !video && !!reason && !stopped && !reason.limit }).catch(() => {})
+    peer.stop({ retry: !video && !!reason && !stopped && !reason.limit }).catch(() => {})
     stream?.getTracks().forEach(track => track.stop())
     pc.close()
     if (video) video.srcObject = null
@@ -170,7 +171,7 @@ export function remotePeer (update, video, tabId) {
         if (!isQuality(message.value)) return
         if (video) update('quality', message.value)
         else setQuality(message.value)
-      } else if (!video) call('input', message).catch(fail)
+      } else if (!video) peer.input(message).catch(fail)
     }
     channel.onopen = () => {
       if (closed || activePeers.has(id)) return
@@ -178,7 +179,7 @@ export function remotePeer (update, video, tabId) {
       activePeers.set(id, close)
       window.store.remoteSessions.push({ id, incoming: !video, address, tabId, connectedAt: Date.now() })
       clearTimeout(timer)
-      if (internet || !video) call('active').catch(fail)
+      if (internet || !video) peer.active().catch(fail)
       update('connected')
     }
   }
@@ -191,11 +192,11 @@ export function remotePeer (update, video, tabId) {
       bind(pc.createDataChannel('input'))
       if (room) {
         internet = true
-        await call('connect', { server: address, room, password, remoteFingerprint })
+        await peer.connect({ server: address, room, password, remoteFingerprint })
         return
       }
       const sdp = await description(pc)
-      if (!closed) await call('connect', { host, port, sdp, password })
+      if (!closed) await peer.connect({ host, port, sdp, password })
     } catch (err) { fail(err) }
   }
 
@@ -223,7 +224,7 @@ export function remotePeer (update, video, tabId) {
         const request = ++latest
         const next = await readNativeKeyLayout()
         if (!closed && request === latest && next) {
-          await call('layout', Object.fromEntries(next)).catch(fail)
+          await peer.layout(Object.fromEntries(next)).catch(fail)
         }
       }
       const keyboard = navigator.keyboard
@@ -242,19 +243,19 @@ export function remotePeer (update, video, tabId) {
         if (channel || data.label !== 'input') return data.close()
         bind(data, setQuality)
       }
-      await sendDescription('answer')
+      await sendDescription(peer.answer)
     } catch (err) { fail(err) }
   }
 
   return {
     id,
-    setFocus: active => call('focus', active).catch(fail),
+    setFocus: active => peer.focus(active).catch(fail),
     listen (options) {
       internet = options.server !== undefined
-      return call('listen', options).catch(fail)
+      return peer.listen(options).catch(fail)
     },
     connect,
-    trust: fingerprint => call('trustServer', fingerprint).catch(fail),
+    trust: fingerprint => peer.trustServer(fingerprint).catch(fail),
     send,
     close
   }
