@@ -10,12 +10,18 @@ import {
 } from 'antd'
 import { formItemLayout, tailFormItemLayout } from '../../common/form-layout'
 import Password from '../common/password'
+import type { Credentials } from '../../common/credential-provider-utils'
 
 const FormItem = Form.Item
 const e = window.translate
 
-export default function RdpCredForm (props) {
-  const [form] = Form.useForm()
+interface Props {
+  initialValues?: Credentials
+  handleFinish(values: Credentials): void
+}
+
+export default function RdpCredForm (props: Props) {
+  const [form] = Form.useForm<Credentials>()
 
   return (
     <Form

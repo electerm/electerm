@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, type ClipboardEvent, type DragEvent } from 'react'
 import { Button } from 'antd'
 import {
   CheckCircleOutlined,
@@ -11,17 +11,37 @@ import {
 import { filesize } from 'filesize'
 import ShowItem from '../common/show-item'
 import { isMac } from '../../common/platform'
+import type { TransferRow, TransferState } from './file-transfer'
 
 const t = window.translate
 
-function FileList ({ files, onDownload, downloading }) {
+type Download = (index?: number) => void
+
+interface FileListProps {
+  files: TransferRow[]
+  onDownload?: Download
+  downloading?: boolean
+}
+
+interface PanelProps {
+  transfer: TransferState | null
+  onFiles(files: globalThis.FileList): void
+  onDrop(event: DragEvent | ClipboardEvent): void
+  onPasteRemote(): void
+  onDownload: Download
+  onCancel(): void
+  onClear(): void
+  onClose(): void
+}
+
+function FileList ({ files, onDownload, downloading }: FileListProps) {
   return (
     <div className='rdp-file-list'>
       {files.map((file, index) => {
         const { name, size, status, savedPath, bytes } = file
         const done = status === 'done'
         const unsupported = status === 'unsupported'
-        const canDownload = onDownload && !unsupported && !done
+        const canDownload = !!onDownload && !unsupported && !done
         return (
           <div key={index} className='rdp-file-row'>
             {done ? <CheckCircleOutlined className='rdp-file-done' /> : <FileOutlined />}
@@ -56,8 +76,8 @@ function FileList ({ files, onDownload, downloading }) {
 
 export default function FileTransferPanel ({
   transfer, onFiles, onDrop, onPasteRemote, onDownload, onCancel, onClear, onClose
-}) {
-  const picker = useRef(null)
+}: PanelProps) {
+  const picker = useRef<globalThis.HTMLInputElement>(null)
   const { uploads = [], downloads = [], downloading } = transfer || {}
   const available = downloads.filter(f => f.status === 'ready' || f.status === 'error')
   const pending = uploads.some(f => f.status === 'ready' || f.status === 'active')
@@ -92,7 +112,7 @@ export default function FileTransferPanel ({
           multiple
           ref={picker}
           onChange={event => {
-            onFiles(event.target.files)
+            if (event.target.files) onFiles(event.target.files)
             event.target.value = ''
           }}
         />
@@ -102,7 +122,7 @@ export default function FileTransferPanel ({
             size='small'
             autoFocus
             disabled={downloading}
-            onClick={() => picker.current.click()}
+            onClick={() => picker.current?.click()}
           >
             {t('chooseFile')}
           </Button>

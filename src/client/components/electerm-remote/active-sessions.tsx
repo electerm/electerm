@@ -10,7 +10,7 @@ const e = window.translate
 export default auto(function ActiveSessions () {
   const { remoteSessions, tabs, config } = window.store
   const title = e('sessions')
-  const display = text => config.hideIP ? maskIPv4(text) : text
+  const display = (text?: string) => config.hideIP ? maskIPv4(text) : text
   return (
     <SettingsSection id='remote-sessions' title={`${title} (${remoteSessions.length})`}>
       {remoteSessions.length === 0

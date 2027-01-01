@@ -1,10 +1,9 @@
-export default [
-  {
-    id: 'res-auto',
-    width: 'auto',
-    height: 'auto',
-    readonly: true
-  },
+import type { RemoteSessionProps } from '../../types/remote-session'
+
+export type Resolution = RemoteSessionProps['resolutions'][number]
+export type Dimensions = Pick<Resolution, 'width' | 'height'>
+
+export const fixedResolutions: (Resolution & { readonly: true })[] = [
   {
     id: 'res-1024x768',
     width: 1024,
@@ -113,4 +112,14 @@ export default [
     height: 4320,
     readonly: true
   }
+]
+
+export default [
+  {
+    id: 'res-auto',
+    width: 'auto',
+    height: 'auto',
+    readonly: true
+  } as const,
+  ...fixedResolutions
 ]

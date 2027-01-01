@@ -1,20 +1,56 @@
 import { readNativeKeyLayout } from '../shortcuts/native-hotkey.ts'
-import { captureConstraints, isQuality, videoQualityControl } from './video-quality.js'
+import { captureConstraints, isQuality, videoQualityControl, type Quality } from './video-quality.ts'
+import { errorText } from '../../common/error-text.ts'
 import * as remoteDesktop from '../../services/remote-desktop.ts'
+import type { ListenOptions, PasswordMode, RemoteInput, RemoteInvitation, RemoteLimit, TrustedServer } from '../../types/remote-desktop'
+
+type CloseReason = string | RemoteLimit
+type Disconnect = (reason: string) => void
+type ControlMessage = RemoteInput | { type: 'quality', value: Quality }
+
+export type PeerUpdate =
+  | [step: 'connecting' | 'connected']
+  | [step: 'closed', reason: CloseReason, stopped: boolean]
+  | [step: 'quality', value: Quality]
+  | [step: 'verifyServer', identity: TrustedServer]
+  | [step: 'notice', notice: RemoteLimit]
+  | [step: 'paired', value: undefined]
+  | [step: 'invitation', invitation: RemoteInvitation]
+  | [step: 'listening', mode: PasswordMode]
+
+// The data channel is untyped. The desktop checks key names and coordinate
+// ranges before applying input.
+function isControlMessage (message: unknown): message is ControlMessage {
+  if (!message || typeof message !== 'object' || !('type' in message)) return false
+  if (message.type === 'quality') return 'value' in message && isQuality(message.value)
+  if (message.type === 'release') return true
+  if (message.type === 'key') {
+    return 'code' in message && typeof message.code === 'string' && 'down' in message && typeof message.down === 'boolean'
+  }
+  if (!('x' in message) || typeof message.x !== 'number' || !('y' in message) || typeof message.y !== 'number') return false
+  if (message.type === 'button') {
+    return 'button' in message && typeof message.button === 'number' && 'down' in message && typeof message.down === 'boolean' &&
+      (!('clicks' in message) || typeof message.clicks === 'number')
+  }
+  if (message.type === 'wheel') {
+    return 'dx' in message && typeof message.dx === 'number' && 'dy' in message && typeof message.dy === 'number'
+  }
+  return message.type === 'move'
+}
 
 // Keep live peer handles outside the UI store. A reconnect in the same tab
 // has a new id, so a stale disconnect action cannot close its replacement.
-const activePeers = new Map()
+const activePeers = new Map<string, Disconnect>()
 
-export function disconnectSession (id, reason) {
+export function disconnectSession (id: string, reason: string) {
   activePeers.get(id)?.(reason)
 }
 
 // LAN uses one offer/answer. Internet peers send ICE candidates as they arrive.
-async function description (pc, trickle) {
+async function description (pc: globalThis.RTCPeerConnection, trickle = false) {
   await pc.setLocalDescription()
   if (!trickle && pc.iceGatheringState !== 'complete') {
-    await new Promise(resolve => {
+    await new Promise<void>(resolve => {
       const finish = () => {
         clearTimeout(timer)
         pc.onicegatheringstatechange = null
@@ -26,21 +62,25 @@ async function description (pc, trickle) {
       }
     })
   }
-  return pc.localDescription.sdp
+  return pc.localDescription!.sdp
 }
 
-export function remotePeer (update, video, tabId) {
+export function remotePeer (update: (...event: PeerUpdate) => void, video?: globalThis.HTMLVideoElement, tabId?: string) {
   const id = window.crypto.randomUUID()
   const pc = new window.RTCPeerConnection({ iceServers: [] })
   const peer = remoteDesktop.peer(id)
-  let stream, channel, timer, address, unwatchLayout
-  let relayLimit
+  let stream: globalThis.MediaStream | undefined
+  let channel: globalThis.RTCDataChannel | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let address: string | undefined
+  let unwatchLayout: (() => void) | undefined
+  let relayLimit: 'allocations' | 'relayCapacity' | undefined
   let closed = false
   let internet = false
   let sent = false
   let received = false
-  const localCandidates = []
-  const remoteCandidates = []
+  const localCandidates: globalThis.RTCIceCandidateInit[] = []
+  const remoteCandidates: globalThis.RTCIceCandidateInit[] = []
   const unsubscribe = remoteDesktop.onRemoteDesktop(({ id: target, type, value, stopped }) => {
     if (target !== id || closed) return
     // A broker can report a rejected TURN candidate from either endpoint.
@@ -50,11 +90,13 @@ export function remotePeer (update, video, tabId) {
       return
     }
     if (type === 'closed') {
-      if (!stopped && value?.limit === 'setup' && relayLimit && !activePeers.has(id)) {
+      if (!value || typeof value === 'string') return close(value, stopped)
+      // Localize common session events and preserve diagnostic text from the OS.
+      if ('messageKey' in value) return close(window.translate(value.messageKey), stopped)
+      if (!stopped && value.limit === 'setup' && relayLimit && !activePeers.has(id)) {
         return close({ limit: relayLimit })
       }
-      // Localize common session events and preserve diagnostic text from the OS.
-      return close(value?.messageKey ? window.translate(value.messageKey) : value, stopped)
+      return close(value, stopped)
     }
     if (type === 'offerNeeded') return offer(value)
     if (type === 'candidate') {
@@ -75,10 +117,14 @@ export function remotePeer (update, video, tabId) {
     if (type === 'answer') {
       connecting()
       receiveDescription(type, value).catch(fail)
-    } else update(type, value)
+    } else if (type === 'verifyServer') update(type, value)
+    else if (type === 'notice') update(type, value)
+    else if (type === 'paired') update(type, value)
+    else if (type === 'invitation') update(type, value)
+    else if (type === 'listening') update(type, value)
   })
 
-  function configure (iceServers) {
+  function configure (iceServers?: globalThis.RTCIceServer[]) {
     // Browsers may try multiple TURN URLs even when a direct route works.
     // Only surface an allocation error if setup actually fails.
     pc.onicecandidateerror = ({ errorCode }) => {
@@ -94,7 +140,7 @@ export function remotePeer (update, video, tabId) {
     }
   }
 
-  async function sendDescription (sendSdp) {
+  async function sendDescription (sendSdp: (sdp: string) => Promise<void>) {
     const sdp = await description(pc, internet)
     if (closed) return
     await sendSdp(sdp)
@@ -102,20 +148,20 @@ export function remotePeer (update, video, tabId) {
     for (const candidate of localCandidates.splice(0)) await peer.candidate(candidate)
   }
 
-  async function receiveDescription (type, sdp) {
+  async function receiveDescription (type: 'offer' | 'answer', sdp: string) {
     await pc.setRemoteDescription({ type, sdp })
     received = true
     for (const candidate of remoteCandidates.splice(0)) await pc.addIceCandidate(candidate)
   }
 
-  async function offer (iceServers) {
+  async function offer (iceServers: globalThis.RTCIceServer[]) {
     try {
       configure(iceServers)
       await sendDescription(peer.offer)
     } catch (err) { fail(err) }
   }
 
-  function close (reason, stopped = false) {
+  function close (reason?: CloseReason, stopped = false) {
     if (closed) return
     closed = true
     if (activePeers.delete(id)) {
@@ -124,15 +170,15 @@ export function remotePeer (update, video, tabId) {
     unsubscribe()
     unwatchLayout?.()
     clearTimeout(timer)
-    peer.stop({ retry: !video && !!reason && !stopped && !reason.limit }).catch(() => {})
+    peer.stop({ retry: !video && !!reason && !stopped && typeof reason === 'string' }).catch(() => {})
     stream?.getTracks().forEach(track => track.stop())
     pc.close()
     if (video) video.srcObject = null
     if (reason) update('closed', reason, stopped)
   }
 
-  function fail (err) {
-    close(err.message.replace(/^Error invoking remote method 'async': Error: /, ''))
+  function fail (err: unknown) {
+    close(errorText(err).replace(/^Error invoking remote method 'async': Error: /, ''))
   }
 
   function connecting () {
@@ -140,7 +186,7 @@ export function remotePeer (update, video, tabId) {
     timer = setTimeout(() => setupFailed(window.translate('remoteTimedOut')), 20000)
   }
 
-  function setupFailed (reason) {
+  function setupFailed (reason: string) {
     if (internet && relayLimit) return close({ limit: relayLimit })
     if (internet && reason === window.translate('remoteTimedOut')) return close({ limit: 'setup', amount: 20 })
     // Report transport states only. SDP and candidate details can expose LAN addresses.
@@ -160,17 +206,17 @@ export function remotePeer (update, video, tabId) {
     if (state !== 'disconnected') setupFailed(window.translate('connectionEnded'))
   }
 
-  function bind (data, setQuality) {
+  function bind (data: globalThis.RTCDataChannel, setQuality?: ReturnType<typeof videoQualityControl>) {
     channel = data
     channel.onclose = () => close('Control channel closed.')
     channel.onmessage = ({ data }) => {
       if (closed || typeof data !== 'string' || data.length > 512) return
-      let message
+      let message: unknown
       try { message = JSON.parse(data) } catch { return }
-      if (message?.type === 'quality') {
-        if (!isQuality(message.value)) return
+      if (!isControlMessage(message)) return
+      if (message.type === 'quality') {
         if (video) update('quality', message.value)
-        else setQuality(message.value)
+        else setQuality?.(message.value)
       } else if (!video) peer.input(message).catch(fail)
     }
     channel.onopen = () => {
@@ -184,29 +230,32 @@ export function remotePeer (update, video, tabId) {
     }
   }
 
-  async function connect (host, port, password, room, remoteFingerprint) {
+  async function connect (host: string, port: number | string, password: string, room?: string, remoteFingerprint?: string) {
     address = `${host}:${port}`
     try {
       pc.addTransceiver('video', { direction: 'recvonly' })
-      pc.ontrack = ({ streams }) => { video.srcObject = streams[0] }
+      pc.ontrack = ({ streams }) => { if (video) video.srcObject = streams[0] }
       bind(pc.createDataChannel('input'))
       if (room) {
         internet = true
         await peer.connect({ server: address, room, password, remoteFingerprint })
         return
       }
+      // LAN listeners require numeric ports. Never coerce a saved string
+      // into a different destination, or rewrite a server address above.
+      if (typeof port !== 'number') throw new Error('Use a private IPv4 address and a port between 1 and 65535.')
       const sdp = await description(pc)
       if (!closed) await peer.connect({ host, port, sdp, password })
     } catch (err) { fail(err) }
   }
 
-  function send (message) {
+  function send (message: ControlMessage) {
     if (closed || channel?.readyState !== 'open') return
     if (message.type === 'move' && channel.bufferedAmount > 4096) return
     channel.send(JSON.stringify(message))
   }
 
-  async function share (sdp, iceServers) {
+  async function share (sdp: string, iceServers?: globalThis.RTCIceServer[]) {
     try {
       if (internet) configure(iceServers)
       stream = await navigator.mediaDevices.getDisplayMedia({
@@ -249,13 +298,13 @@ export function remotePeer (update, video, tabId) {
 
   return {
     id,
-    setFocus: active => peer.focus(active).catch(fail),
-    listen (options) {
+    setFocus: (active: boolean) => peer.focus(active).catch(fail),
+    listen (options: ListenOptions) {
       internet = options.server !== undefined
       return peer.listen(options).catch(fail)
     },
     connect,
-    trust: fingerprint => peer.trustServer(fingerprint).catch(fail),
+    trust: (fingerprint: string) => peer.trustServer(fingerprint).catch(fail),
     send,
     close
   }

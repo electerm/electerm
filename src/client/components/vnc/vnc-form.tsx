@@ -8,15 +8,21 @@ import {
   Button
 } from 'antd'
 import { formItemLayout, tailFormItemLayout } from '../../common/form-layout'
+import type { Credentials } from '@novnc/novnc'
 import Password from '../common/password'
 
 const FormItem = Form.Item
 const e = window.translate
 
-export default function VncForm (props) {
-  const [form] = Form.useForm()
+interface Props {
+  types: readonly string[]
+  handleFinish(credentials: Credentials): void
+}
 
-  const initialValues = props.types.reduce((acc, cur) => {
+export default function VncForm (props: Props) {
+  const [form] = Form.useForm<Credentials>()
+
+  const initialValues = props.types.reduce<Credentials>((acc, cur) => {
     acc[cur] = ''
     return acc
   }, {})
@@ -32,9 +38,8 @@ export default function VncForm (props) {
           label={e(type)}
           name={type}
           key={type}
-          autoFocus={index === 0}
         >
-          <Elem />
+          <Elem autoFocus={index === 0} />
         </FormItem>
       )
     })

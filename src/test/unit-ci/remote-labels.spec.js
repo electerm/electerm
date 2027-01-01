@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const locales = require('@electerm/electerm-locales')
 
 test('Remote combines reusable terms with existing labels and keeps limits out of translations', async t => {
-  const { passwordLabel, hostActionLabel, hostStatusLabel, characterRange } = await import('../../client/components/electerm-remote/labels.js')
+  const { passwordLabel, hostActionLabel, hostStatusLabel, characterRange } = await import('../../client/components/electerm-remote/labels.ts')
   const capitalize = text => text.charAt(0).toUpperCase() + text.slice(1)
   const use = language => {
     const { lang } = locales[language]

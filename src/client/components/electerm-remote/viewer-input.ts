@@ -1,25 +1,31 @@
 import { containRect, eventToRemotePos } from '../common/remote-pointer.ts'
 import { swapCtrlCmdCode } from '../common/swap-ctrl-cmd.ts'
 import { isMac } from '../../common/platform.ts'
+import type { RemoteInput } from '../../types/remote-desktop'
 
 const modifiers = [
   ['ctrlKey', 'ControlLeft', 'ControlRight'],
   ['metaKey', 'MetaLeft', 'MetaRight'],
   ['shiftKey', 'ShiftLeft', 'ShiftRight'],
   ['altKey', 'AltLeft', 'AltRight']
-]
+] as const
 
-export function bindViewerInput (video, { send, setFocus }, swapCtrlCmd = false) {
+interface ViewerInput {
+  send(message: RemoteInput): void
+  setFocus(active: boolean): void
+}
+
+export function bindViewerInput (video: globalThis.HTMLVideoElement, { send, setFocus }: ViewerInput, swapCtrlCmd = false) {
   const listeners = new window.AbortController()
   const { signal } = listeners
-  let frame
-  let pending
-  const buttons = new Set()
-  const commandKeys = new Set()
-  const heldModifiers = new Set()
+  let frame: number | null = null
+  let pending: Extract<RemoteInput, { type: 'move' }> | null = null
+  const buttons = new Set<number>()
+  const commandKeys = new Set<string>()
+  const heldModifiers = new Set<string>()
   let focused = false
 
-  function focus (active) {
+  function focus (active: boolean) {
     if (focused === active) return
     focused = active
     setFocus(active)
@@ -39,11 +45,11 @@ export function bindViewerInput (video, { send, setFocus }, swapCtrlCmd = false)
     release()
   }
 
-  function sendKey (code, down) {
+  function sendKey (code: string, down: boolean) {
     send({ type: 'key', code: swapCtrlCmd ? swapCtrlCmdCode(code) : code, down })
   }
 
-  function setModifier (code, down) {
+  function setModifier (code: string, down: boolean) {
     if (heldModifiers.has(code) === down) return
     if (down) heldModifiers.add(code)
     else heldModifiers.delete(code)
@@ -58,7 +64,7 @@ export function bindViewerInput (video, { send, setFocus }, swapCtrlCmd = false)
 
   // A modifier can already be held when the video gains focus, or its
   // keyup can be lost. Reconcile the physical keys before mapping them.
-  function syncModifiers (event) {
+  function syncModifiers (event: globalThis.KeyboardEvent | MouseEvent) {
     for (const [flag, left, right] of modifiers) {
       if (event[flag] === false) {
         setModifier(left, false)
@@ -71,7 +77,7 @@ export function bindViewerInput (video, { send, setFocus }, swapCtrlCmd = false)
 
   // Handle keys before Electerm's document-level shortcut listener. Never
   // take keys from the local UI just because this tab is connected.
-  function key (event) {
+  function key (event: globalThis.KeyboardEvent) {
     if (event.target !== video) return
     event.preventDefault()
     event.stopPropagation()
@@ -92,7 +98,7 @@ export function bindViewerInput (video, { send, setFocus }, swapCtrlCmd = false)
     else if (event.metaKey) commandKeys.add(code)
   }
 
-  function pointer (event) {
+  function pointer (event: MouseEvent | globalThis.WheelEvent) {
     const { videoWidth: w, videoHeight: h } = video
     const rect = containRect(video, w, h)
     if (!rect || w < 2 || h < 2) return
@@ -116,7 +122,7 @@ export function bindViewerInput (video, { send, setFocus }, swapCtrlCmd = false)
       return
     }
     pending = null
-    if (event.type === 'wheel') {
+    if (event.type === 'wheel' && 'deltaY' in event) {
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? h : 1
       return send({ type: 'wheel', dx: event.deltaX * unit, dy: event.deltaY * unit, x, y })
     }
@@ -136,7 +142,7 @@ export function bindViewerInput (video, { send, setFocus }, swapCtrlCmd = false)
   // Pointer capture keeps drags on the surface. Use mouse transitions for
   // button chords (pointerup only fires on the last release) and click count.
   video.addEventListener('pointerdown', ev => video.setPointerCapture(ev.pointerId), { signal })
-  for (const type of ['mousedown', 'pointermove', 'mouseup', 'wheel']) {
+  for (const type of ['mousedown', 'pointermove', 'mouseup', 'wheel'] as const) {
     video.addEventListener(type, pointer, { signal, passive: false })
   }
   window.addEventListener('blur', blur, { signal })
@@ -146,7 +152,7 @@ export function bindViewerInput (video, { send, setFocus }, swapCtrlCmd = false)
   window.addEventListener('keydown', key, { signal, capture: true })
   window.addEventListener('keyup', key, { signal, capture: true })
   return () => {
-    window.cancelAnimationFrame(frame)
+    if (frame !== null) window.cancelAnimationFrame(frame)
     listeners.abort()
     blur()
   }

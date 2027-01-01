@@ -1,17 +1,19 @@
-import { limitNotice, serverLink } from './limits.js'
+import { limitNotice, serverLink } from './limits.ts'
 import { useEffect, useState } from 'react'
 import { auto } from 'manate/react'
 import { Badge, Button, Input, InputNumber, Radio, Select, Space, Switch } from 'antd'
 import { CopyOutlined, PlayCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
 import { copy } from '../../common/clipboard'
 import { maskIPv4 } from '../../common/is-ip.ts'
+import { errorText } from '../../common/error-text.ts'
 import * as remoteDesktop from '../../services/remote-desktop.ts'
+import type { HostPreferences, RemoteDesktopReplies, RemoteInvitation } from '../../types/remote-desktop'
 import { electermRemoteWikiLink, terminalRemoteLabel } from '../../common/constants'
 import HelpIcon from '../common/help-icon'
 import { SettingsHeader, SettingsSection } from '../setting-panel/settings-layout'
 import { TrustedServers, VerifyServer } from './server-trust'
 import ActiveSessions from './active-sessions'
-import RemoteQuickConnect, { CopyField } from './remote-quick-connect'
+import RemoteQuickConnect, { CopyField, type LanEndpoint } from './remote-quick-connect'
 import { internetServer, savePreferences, setPassword, startHost, stopHost, trustHostServer } from './host'
 import { characterRange, hostActionLabel, hostStatusLabel, passwordLabel } from './labels'
 import './remote.styl'
@@ -21,8 +23,14 @@ const officialServer = 'remote.electerm.org'
 const minPasswordLength = 12
 const maxPasswordLength = 256
 
-function InternetInvitation ({ invitation, server, hideIP }) {
-  const [preview, setPreview] = useState(null)
+interface InvitationProps {
+  invitation: RemoteInvitation | null
+  server: string
+  hideIP?: boolean
+}
+
+function InternetInvitation ({ invitation, server, hideIP }: InvitationProps) {
+  const [preview, setPreview] = useState<{ server: string, link?: string | null, error?: string } | null>(null)
   useEffect(() => {
     if (invitation || !server) return
     let disposed = false
@@ -31,7 +39,7 @@ function InternetInvitation ({ invitation, server, hideIP }) {
         const link = await remoteDesktop.staticLink(server)
         if (!disposed) setPreview({ server, link })
       } catch (err) {
-        if (!disposed) setPreview({ server, error: err.message })
+        if (!disposed) setPreview({ server, error: errorText(err) })
       }
     }, 200)
     return () => {
@@ -39,7 +47,7 @@ function InternetInvitation ({ invitation, server, hideIP }) {
       clearTimeout(timer)
     }
   }, [server, invitation])
-  const current = preview?.server === server && preview
+  const current = preview?.server === server ? preview : null
   const link = invitation?.link || current?.link
   if (!link) return current?.error ? <span role='alert' className='settings-error'>{current.error}</span> : null
   const reusable = invitation?.mode !== 'temporary'
@@ -58,14 +66,14 @@ function InternetInvitation ({ invitation, server, hideIP }) {
   )
 }
 
-function TemporaryPassword ({ endpoint }) {
-  const [current, setCurrent] = useState(null)
+function TemporaryPassword ({ endpoint }: { endpoint?: LanEndpoint }) {
+  const [current, setCurrent] = useState<RemoteDesktopReplies['temporaryPassword'] | null>(null)
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
   useEffect(() => {
     let disposed = false
-    let timer
-    async function load (rotate) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    async function load (rotate: boolean) {
       setCurrent(null)
       try {
         const value = await remoteDesktop.temporaryPassword(rotate)
@@ -76,7 +84,7 @@ function TemporaryPassword ({ endpoint }) {
       } catch (err) {
         if (!disposed) {
           setCurrent(null)
-          setError(err.message)
+          setError(errorText(err))
         }
       }
     }
@@ -100,7 +108,7 @@ function TemporaryPassword ({ endpoint }) {
         />
         <Button
           icon={<CopyOutlined />} title={copyLabel} aria-label={copyLabel}
-          disabled={!current} onClick={() => copy(current.password)}
+          disabled={!current} onClick={() => current && copy(current.password)}
         />
         <Button
           icon={<ReloadOutlined />} title={refreshLabel} aria-label={refreshLabel}
@@ -133,13 +141,14 @@ export default auto(function RemoteSettings () {
 const HostSettings = auto(function HostSettings () {
   const { preferences: saved, listeningPreferences, step, error, passwordMode, savingPassword, invitation, verification, trustRevision } = window.store.remoteHost
   const preferences = listeningPreferences || saved
-  const { network = 'lan', customServer = '' } = preferences || {}
+  const network = preferences?.network || 'lan'
+  const customServer = preferences?.customServer || ''
   const internet = network !== 'lan'
   const hasPassword = passwordMode !== 'temporary'
   const [password, setDraft] = useState('')
-  const [addresses, setAddresses] = useState(null)
+  const [addresses, setAddresses] = useState<string[] | null>(null)
   const [addressError, setAddressError] = useState('')
-  const [draftPort, setDraftPort] = useState()
+  const [draftPort, setDraftPort] = useState<number | null>()
   const [refresh, setRefresh] = useState(0)
   const idle = step === 'idle' || step === 'error'
   const connected = step === 'connected'
@@ -147,16 +156,16 @@ const HostSettings = auto(function HostSettings () {
   const { hideIP } = window.store.config
   const displayHost = hideIP ? maskIPv4(host) : host
   const port = draftPort === undefined ? preferences?.port : draftPort
-  const validPort = Number.isInteger(port) && port > 0 && port <= 65535
+  const validPort = typeof port === 'number' && Number.isInteger(port) && port > 0 && port <= 65535
   const server = internetServer(network, customServer)
-  const valid = internet ? !!server : addresses?.includes(host) && validPort
-  const startupChanged = listeningPreferences && (
-    network !== saved?.network ||
+  const endpoint = !internet && host && displayHost && addresses?.includes(host) && validPort ? { host, port, displayHost } : undefined
+  const valid = internet ? !!server : !!endpoint
+  const startupChanged = !!listeningPreferences && (
+    !saved || network !== saved.network ||
     (internet ? server !== internetServer(saved.network, saved.customServer) : host !== saved.host || port !== saved.port)
   )
   const invalidServer = network === 'custom' && customServer && !server
   const hidden = connected || step === 'connecting'
-  const endpoint = valid && !savingPassword && { host, port, displayHost }
   const autoLabel = e('remoteListenOnStart')
   const staticLabel = passwordLabel('static')
   const hostLabel = `${e('host')} (IPv4)`
@@ -169,16 +178,17 @@ const HostSettings = auto(function HostSettings () {
       if (disposed) return
       setAddresses(list)
       setAddressError(list.length ? '' : e('remoteLanRequired'))
-    }).catch(err => {
-      if (!disposed) setAddressError(err.message)
+    }).catch((err: unknown) => {
+      if (!disposed) setAddressError(errorText(err))
     })
     return () => { disposed = true }
   }, [refresh])
 
-  function save (change = {}) {
-    if (listeningPreferences) return savePreferences({ ...saved, ...change })
+  function save (change: Partial<HostPreferences> = {}) {
+    if (!saved) return
+    const next = { ...saved, ...change }
+    if (listeningPreferences) return savePreferences(next)
     // The port may have been edited while the old interface was unavailable.
-    const next = { ...preferences, ...change }
     if (next.network === 'lan') {
       next.host = change.host || host || ''
       if (validPort) next.port = port
@@ -186,7 +196,7 @@ const HostSettings = auto(function HostSettings () {
     savePreferences(next)
   }
 
-  async function changePassword (value) {
+  async function changePassword (value: string | null) {
     if (await setPassword(value, passwordMode === 'both')) {
       setDraft('')
     }
@@ -225,7 +235,7 @@ const HostSettings = auto(function HostSettings () {
               onChange={ev => save({ customServer: ev.target.value })}
             />
           )}
-          {internet && !diagnostic?.limit && (
+          {internet && typeof diagnostic === 'string' && (
             <Space>
               {network === 'official' && <span>5 min<HelpIcon link={electermRemoteWikiLink} /></span>}
               {serverLink()}
@@ -251,7 +261,7 @@ const HostSettings = auto(function HostSettings () {
         )}
         {diagnostic && (
           <div role='alert' className='preferences-row settings-error'>
-            {diagnostic?.limit ? limitNotice(diagnostic) : hideIP ? maskIPv4(diagnostic) : diagnostic}
+            {typeof diagnostic === 'string' ? hideIP ? maskIPv4(diagnostic) : diagnostic : limitNotice(diagnostic)}
           </div>
         )}
         <div className='preferences-row'>
@@ -288,7 +298,7 @@ const HostSettings = auto(function HostSettings () {
                 <Radio value='both'>{staticLabel} + {passwordLabel('temporary')}</Radio>
               </Radio.Group>
             )}
-            {!internet && passwordMode !== 'static' && <TemporaryPassword endpoint={endpoint} />}
+            {!internet && passwordMode !== 'static' && <TemporaryPassword endpoint={savingPassword ? undefined : endpoint} />}
           </div>
           {idle && (
             <div className='preferences-row stacked'>
@@ -342,7 +352,7 @@ const HostSettings = auto(function HostSettings () {
               <InputNumber
                 id='remote-port' min={1} max={65535} precision={0}
                 disabled={!idle || !preferences} value={port} onChange={setDraftPort}
-                onBlur={() => { if (host && validPort && port !== preferences.port) save() }}
+                onBlur={() => { if (host && validPort && port !== preferences?.port) save() }}
               />
             </div>
           </div>

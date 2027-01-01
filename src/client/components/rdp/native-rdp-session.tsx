@@ -1,20 +1,21 @@
 import { Component } from 'manate/react/class-components'
 import { Button, Space } from 'antd'
 import { statusMap } from '../../common/constants'
-import { openNativeRdp } from './native-rdp.js'
+import { openNativeRdp } from './native-rdp.ts'
+import type { RemoteSessionProps } from '../../types/remote-session'
 
 const e = window.translate
 
-const launchStatusText = {
+const launchStatusText: Partial<Record<string, string>> = {
   [statusMap.success]: e('openedWithExternalRdp'),
   [statusMap.processing]: e('openedWithExternalRdp') + '...',
   [statusMap.error]: 'Could not open the external RDP client'
 }
 
 // Track launches by tab ID across remounts while Windows is starting.
-const launchingTabs = new Set()
+const launchingTabs = new Set<string>()
 
-export default class NativeRdpSession extends Component {
+export default class NativeRdpSession extends Component<Pick<RemoteSessionProps, 'tab' | 'editTab'>> {
   componentDidMount () {
     // Fresh tabs start in processing. Reloaded and duplicated tabs start idle.
     if (this.props.tab.status === statusMap.processing) {

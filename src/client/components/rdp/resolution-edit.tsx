@@ -1,12 +1,12 @@
-// import { memo } from 'react'
 import ResolutionForm from './resolution-form'
+import type { Dimensions, Resolution } from './resolutions'
 import {
   Modal
 } from 'antd'
 import uid from '../../common/uid'
 
-export default function Resolutions (props) {
-  function remove (id) {
+export default function Resolutions (props: { resolutions: readonly Resolution[] }) {
+  function remove (id: string) {
     const { resolutions } = window.store
     const index = resolutions.findIndex(d => d.id === id)
     if (index < 0) {
@@ -15,7 +15,7 @@ export default function Resolutions (props) {
     resolutions.splice(index, 1)
   }
 
-  function submit (data) {
+  function submit (data: Dimensions) {
     const { resolutions } = window.store
     resolutions.push({
       ...data,

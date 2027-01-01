@@ -1,9 +1,16 @@
-import { PureComponent, createRef } from 'react'
+import { PureComponent, createRef, type ClipboardEvent, type DragEvent } from 'react'
+import type { ClipboardData, Session } from 'ironrdp-wasm'
+import type { IronRdp } from '../../types/rdp'
+import type { RemoteControlOptions, RemoteSessionProps } from '../../types/remote-session'
+import type { FileSession } from '../../types/socket'
+import type { Endpoint } from '../../models/profile'
+import type { ConnectionStatus } from '../../common/constants/connection'
 import { createTerm } from '../terminal/terminal-apis'
 import { graphicsSessionOptions } from '../../models/session.ts'
 import { graphicsTarget } from '../terminal/terminal-transport.js'
 import { pick } from 'lodash-es'
 import { handleErr } from '../../common/fetch'
+import { errorText } from '../../common/error-text'
 import {
   statusMap
 } from '../../common/constants'
@@ -19,9 +26,9 @@ import {
 import * as ls from '../../common/safe-local-storage'
 import { isMac } from '../../common/platform'
 import { getScancode } from './code-scan'
-import { getRDCleanPathDetails, rdCleanPathText, negotiationText } from './rdp-errors'
+import { getRDCleanPathDetails, isIronError, rdCleanPathText, negotiationText } from './rdp-errors'
 import { logonSettings } from './rdp-logon'
-import resolutions from './resolutions'
+import { fixedResolutions, type Resolution } from './resolutions'
 import { readClipboardAsync } from '../../common/clipboard'
 import RemoteFloatControl from '../common/remote-float-control'
 import RemoteSessionShell from '../common/remote-session-shell'
@@ -31,14 +38,23 @@ import HelpIcon from '../common/help-icon'
 import Modal from '../common/modal'
 import RdpCredForm from './rdp-cred-form'
 import { credentialsFromProvider, connectedToProvider } from '../../common/credential-provider.tsx'
-import { credentialOptions } from '../../common/credential-provider-utils.ts'
-import { FileTransferManager, createFileLogger } from './file-transfer'
+import { credentialOptions, type Credentials } from '../../common/credential-provider-utils.ts'
+import { FileTransferManager, createFileLogger, type TransferState } from './file-transfer'
 import { notification } from '../common/notification'
 import message from '../common/message'
 import FileTransferPanel from './file-transfer-panel'
 import './rdp.styl'
 
 const { Option } = Select
+
+interface RdpState extends Resolution {
+  loading: boolean
+  scaleViewport: boolean
+  swapCtrlCmd: boolean
+  transferOpen: boolean
+  transfer: TransferState | null
+  showCredPrompt: boolean
+}
 
 // Whether the server paints the mouse cursor into the bitmap stream.
 // false: the cursor is drawn locally (a CSS cursor on the canvas), so it moves
@@ -49,10 +65,17 @@ const { Option } = Select
 const ENABLE_SERVER_POINTER = false
 
 // remembered per host, like the resolution and scale-viewport switches
-const swapCtrlCmdLsKey = host => `rdp-swap-ctrl-cmd-${host}`
+const swapCtrlCmdLsKey = (host?: string) => `rdp-swap-ctrl-cmd-${host}`
+
+function isResolution (value: unknown): value is Resolution {
+  return !!value && typeof value === 'object' &&
+    'id' in value && typeof value.id === 'string' &&
+    'width' in value && typeof value.width === 'number' &&
+    'height' in value && typeof value.height === 'number'
+}
 
 async function loadWasmModule () {
-  if (window.ironRdp) return
+  if (window.ironRdp) return window.ironRdp
   console.debug('[RDP-CLIENT] Loading IronRDP WASM module...')
   const mod = await import('ironrdp-wasm')
   window.ironRdp = {
@@ -68,22 +91,36 @@ async function loadWasmModule () {
   await window.ironRdp.wasmInit()
   window.ironRdp.wasmSetup('info')
   console.debug('[RDP-CLIENT] IronRDP WASM module loaded and initialized')
+  return window.ironRdp
 }
 
-export default class RdpSession extends PureComponent {
-  constructor (props) {
+export default class RdpSession extends PureComponent<RemoteSessionProps, RdpState> {
+  canvasRef = createRef<globalThis.HTMLCanvasElement>()
+  declare channelLifetime?: AbortController
+  declare tab?: Endpoint
+  declare credentials?: Awaited<ReturnType<typeof credentialsFromProvider>>
+  declare pid?: FileSession['pid']
+  declare nla?: boolean
+  // Input handlers only use the module after the session has connected.
+  declare ironRdp: IronRdp
+  declare session: Session | null
+  declare fileTransfer: FileTransferManager | null
+  declare log: ReturnType<typeof createFileLogger>
+  declare _menuShortcutsIgnored: boolean
+  declare _inputHandlersSetup?: boolean
+
+  constructor (props: RemoteSessionProps) {
     const id = `rdp-reso-${props.tab.host}`
-    const resObj = ls.getItemJSON(id, resolutions[1])
+    const resObj = ls.getItemJSON(id)
     const scaleViewportId = `rdp-scale-view-${props.tab.host}`
-    const scaleViewport = ls.getItemJSON(scaleViewportId, false)
-    const swapCtrlCmd = ls.getItemJSON(swapCtrlCmdLsKey(props.tab.host), false)
+    const scaleViewport = !!ls.getItemJSON(scaleViewportId, false)
+    const swapCtrlCmd = !!ls.getItemJSON(swapCtrlCmdLsKey(props.tab.host), false)
     super(props)
-    this.canvasRef = createRef()
     this.state = {
       loading: false,
       scaleViewport,
       swapCtrlCmd,
-      ...resObj,
+      ...(isResolution(resObj) ? resObj : fixedResolutions[0]),
       transferOpen: false,
       transfer: null,
       showCredPrompt: false
@@ -111,7 +148,7 @@ export default class RdpSession extends PureComponent {
       try {
         this.session.shutdown()
       } catch (e) {
-        this.log(`session.shutdown() error: ${e.message}`, 'error')
+        this.log(`session.shutdown() error: ${errorText(e)}`, 'error')
       }
       this.session = null
     }
@@ -129,14 +166,14 @@ export default class RdpSession extends PureComponent {
     return !!this.props.fullscreen || !!this.state.scaleViewport
   }
 
-  setStatus = status => {
+  setStatus = (status: ConnectionStatus) => {
     const id = this.props.tab?.id
     this.props.editTab(id, {
       status
     })
   }
 
-  buildWsUrl = (port, type = 'rdp', extra = '') => {
+  buildWsUrl = (port: number | undefined, type = 'rdp', extra = '') => {
     const { host, tokenElecterm } = this.props.config
     const { id } = this.props.tab
     if (window.et.buildWsUrl) {
@@ -152,10 +189,7 @@ export default class RdpSession extends PureComponent {
     return `ws://${host}:${port}/${type}/${id}?token=${tokenElecterm}${extra}`
   }
 
-  /**
-   * @param {object} [credOverride] user name and password from the form
-   */
-  remoteInit = async (credOverride) => {
+  remoteInit = async (credOverride?: Credentials) => {
     const lifetime = this.channelLifetime = new AbortController()
     this.setStatus(statusMap.processing)
     this.setState({
@@ -168,7 +202,7 @@ export default class RdpSession extends PureComponent {
       ...credOverride
     }
     // a bookmark that asks a password manager for its password, when it has
-    // none saved (without NLA only the user name is used, see rdp-logon.js)
+    // none saved (without NLA only the user name is used, see rdp-logon.ts)
     if (!credOverride) {
       this.credentials = await credentialsFromProvider(tab)
       Object.assign(tab, credentialOptions(this.credentials, 'rdp'))
@@ -186,10 +220,10 @@ export default class RdpSession extends PureComponent {
     const opts = graphicsSessionOptions(tab, config, id)
 
     if (lifetime.signal.aborted) return
-    const r = await createTerm(opts, lifetime.signal)
-      .catch(err => {
-        const text = err.message
-        handleErr({ message: text })
+    const r: FileSession | undefined = await createTerm(opts, lifetime.signal)
+      .catch((err: unknown) => {
+        handleErr({ message: errorText(err) })
+        return undefined
       })
     if (lifetime.signal.aborted) return
     if (!r) {
@@ -206,18 +240,18 @@ export default class RdpSession extends PureComponent {
     const { width, height } = this.state
 
     try {
-      await loadWasmModule()
+      this.ironRdp = await loadWasmModule()
     } catch (e) {
       if (lifetime.signal.aborted) return
       lifetime.abort()
-      this.log(`Failed to load WASM module: ${e.message}`, 'error')
+      this.log(`Failed to load WASM module: ${errorText(e)}`, 'error')
       this.setState({ loading: false })
       this.setStatus(statusMap.error)
       return
     }
 
     if (lifetime.signal.aborted) return
-    const proxyAddress = graphicsTarget(r, 'rdp', { width, height },
+    const proxyAddress: string = graphicsTarget(r, 'rdp', { width, height },
       () => this.buildWsUrl(port, 'rdp', `&width=${width}&height=${height}`))
     const mode = logonSettings(tab)
 
@@ -236,16 +270,16 @@ export default class RdpSession extends PureComponent {
       const username = tab.username || ''
       const { password } = mode
 
-      const desktopSize = new window.ironRdp.DesktopSize(width, height)
+      const desktopSize = new this.ironRdp.DesktopSize(width, height)
       // NLA only when the bookmark asks for it; without it the server is not
-      // authenticated, so logonSettings drops the password (rdp-logon.js)
+      // authenticated, so logonSettings drops the password (rdp-logon.ts)
       this.nla = mode.nla
-      const enableCredsspExt = new window.ironRdp.Extension('enable_credssp', mode.nla)
+      const enableCredsspExt = new this.ironRdp.Extension('enable_credssp', mode.nla)
       // Unknown extensions are ignored by older wasm builds, so this is safe to
       // pass unconditionally.
-      const pointerExt = new window.ironRdp.Extension('enable_server_pointer', ENABLE_SERVER_POINTER)
+      const pointerExt = new this.ironRdp.Extension('enable_server_pointer', ENABLE_SERVER_POINTER)
 
-      const builder = new window.ironRdp.SessionBuilder()
+      const builder = new this.ironRdp.SessionBuilder()
       builder.username(username)
       builder.password(password)
       if (tab.domain) {
@@ -271,11 +305,11 @@ export default class RdpSession extends PureComponent {
         builder.extension(ext)
       })
 
-      builder.remoteClipboardChangedCallback((clipboardData) => {
+      builder.remoteClipboardChangedCallback((clipboardData: ClipboardData) => {
         try {
-          if (!lifetime.signal.aborted) this.fileTransfer.remoteClipboardChanged(clipboardData)
+          if (!lifetime.signal.aborted) this.fileTransfer?.remoteClipboardChanged(clipboardData)
         } catch (e) {
-          this.log(`Clipboard error: ${e.message}`, 'error')
+          this.log(`Clipboard error: ${errorText(e)}`, 'error')
         }
       })
 
@@ -284,7 +318,7 @@ export default class RdpSession extends PureComponent {
       })
 
       builder.setCursorStyleCallbackContext(canvas)
-      builder.setCursorStyleCallback(function (style) {
+      builder.setCursorStyleCallback(function (style: string) {
         canvas.style.cursor = style || 'default'
       })
 
@@ -319,7 +353,7 @@ export default class RdpSession extends PureComponent {
         if (lifetime.signal.aborted) return
         this.log(`Session ended: ${info.reason()}`, 'info')
         this.onSessionEnd()
-      }).catch((e) => {
+      }).catch((e: unknown) => {
         if (lifetime.signal.aborted) return
         this.showError(e)
         this.onSessionEnd()
@@ -337,8 +371,8 @@ export default class RdpSession extends PureComponent {
     }
   }
 
-  formatError = (e) => {
-    if (e && typeof e === 'object' && '__wbg_ptr' in e) {
+  formatError = (e: unknown) => {
+    if (isIronError(e) && '__wbg_ptr' in e) {
       try {
         const kindNames = {
           0: 'General',
@@ -349,17 +383,17 @@ export default class RdpSession extends PureComponent {
           5: 'ProxyConnect',
           6: 'NegotiationFailure'
         }
-        const kind = e.kind ? e.kind() : 'Unknown'
-        const bt = e.backtrace ? e.backtrace() : ''
+        const kind = e.kind()
+        const bt = e.backtrace?.() || ''
         return `[${kindNames[kind] || kind}] ${bt}`
       } catch (_) { }
     }
-    return e?.message || e?.toString() || String(e)
+    return errorText(e)
   }
 
   // WrongPassword(1) / LogonFailure(2)
-  isAuthError = (err) => {
-    if (err && typeof err === 'object' && '__wbg_ptr' in err && err.kind) {
+  isAuthError = (err: unknown) => {
+    if (isIronError(err) && '__wbg_ptr' in err) {
       try {
         const kind = err.kind()
         return kind === 1 || kind === 2
@@ -369,7 +403,7 @@ export default class RdpSession extends PureComponent {
   }
 
   // map known IronErrorKind codes to a user-friendly message
-  errText = (err) => {
+  errText = (err: unknown) => {
     if (this.isAuthError(err)) {
       return window.translate('loginFail') + ` (${this.formatError(err)})`
     }
@@ -381,7 +415,7 @@ export default class RdpSession extends PureComponent {
 
   // stays until closed: a connect can fail after a 20s timeout, when
   // nobody looks at a toast any more
-  showError = (err) => {
+  showError = (err: unknown) => {
     const text = this.errText(err)
     this.log(`Connection failed: ${this.formatError(err)}`, 'error')
     notification.error({
@@ -391,7 +425,7 @@ export default class RdpSession extends PureComponent {
     })
   }
 
-  onCredSubmit = (res) => {
+  onCredSubmit = (res: Credentials) => {
     this.setState({
       showCredPrompt: false
     })
@@ -434,8 +468,8 @@ export default class RdpSession extends PureComponent {
   }
 
   syncLocalToRemote = (initial = false) => {
-    return this.fileTransfer?.syncClipboard(initial).catch(e => {
-      this.log(`Local clipboard sync error: ${e.message}`, 'error')
+    return this.fileTransfer?.syncClipboard(initial).catch((e: unknown) => {
+      this.log(`Local clipboard sync error: ${errorText(e)}`, 'error')
     })
   }
 
@@ -458,12 +492,12 @@ export default class RdpSession extends PureComponent {
       const scancode = this.getScancode(e.code)
       if (scancode === null) return
       try {
-        const event = window.ironRdp.DeviceEvent.keyPressed(scancode)
-        const tx = new window.ironRdp.InputTransaction()
+        const event = this.ironRdp.DeviceEvent.keyPressed(scancode)
+        const tx = new this.ironRdp.InputTransaction()
         tx.addEvent(event)
         this.session.applyInputs(tx)
       } catch (err) {
-        this.log(`Key press error: ${err.message}`, 'error')
+        this.log(`Key press error: ${errorText(err)}`, 'error')
       }
     })
 
@@ -474,12 +508,12 @@ export default class RdpSession extends PureComponent {
       const scancode = this.getScancode(e.code)
       if (scancode === null) return
       try {
-        const event = window.ironRdp.DeviceEvent.keyReleased(scancode)
-        const tx = new window.ironRdp.InputTransaction()
+        const event = this.ironRdp.DeviceEvent.keyReleased(scancode)
+        const tx = new this.ironRdp.InputTransaction()
         tx.addEvent(event)
         this.session.applyInputs(tx)
       } catch (err) {
-        this.log(`Key release error: ${err.message}`, 'error')
+        this.log(`Key release error: ${errorText(err)}`, 'error')
       }
     })
 
@@ -487,8 +521,8 @@ export default class RdpSession extends PureComponent {
     // rate mouse otherwise produces far more input transactions than the
     // session loop can drain, and every one of them competes with the frames
     // coming back from the server.
-    let pendingMousePos = null
-    let mouseRafId = null
+    let pendingMousePos: ReturnType<typeof eventToRemotePos> | null = null
+    let mouseRafId: number | null = null
 
     const flushMouseMove = () => {
       mouseRafId = null
@@ -496,8 +530,8 @@ export default class RdpSession extends PureComponent {
       pendingMousePos = null
       if (!pos || !this.session) return
       try {
-        const event = window.ironRdp.DeviceEvent.mouseMove(pos.x, pos.y)
-        const tx = new window.ironRdp.InputTransaction()
+        const event = this.ironRdp.DeviceEvent.mouseMove(pos.x, pos.y)
+        const tx = new this.ironRdp.InputTransaction()
         tx.addEvent(event)
         this.session.applyInputs(tx)
       } catch (err) {
@@ -517,7 +551,7 @@ export default class RdpSession extends PureComponent {
     canvas.addEventListener('mousemove', (e) => {
       if (!this.session) return
       // the canvas is rendered with object-fit: contain, so the pointer has
-      // to be mapped through the real surface rect (see remote-pointer.js)
+      // to be mapped through the real surface rect (see remote-pointer.ts)
       pendingMousePos = eventToRemotePos(
         e,
         canvas,
@@ -535,12 +569,12 @@ export default class RdpSession extends PureComponent {
       flushMouseMoveNow()
       if (!this.session) return
       try {
-        const event = window.ironRdp.DeviceEvent.mouseButtonPressed(e.button)
-        const tx = new window.ironRdp.InputTransaction()
+        const event = this.ironRdp.DeviceEvent.mouseButtonPressed(e.button)
+        const tx = new this.ironRdp.InputTransaction()
         tx.addEvent(event)
         this.session.applyInputs(tx)
       } catch (err) {
-        this.log(`Mouse down error: ${err.message}`, 'error')
+        this.log(`Mouse down error: ${errorText(err)}`, 'error')
       }
     })
 
@@ -549,12 +583,12 @@ export default class RdpSession extends PureComponent {
       flushMouseMoveNow()
       if (!this.session) return
       try {
-        const event = window.ironRdp.DeviceEvent.mouseButtonReleased(e.button)
-        const tx = new window.ironRdp.InputTransaction()
+        const event = this.ironRdp.DeviceEvent.mouseButtonReleased(e.button)
+        const tx = new this.ironRdp.InputTransaction()
         tx.addEvent(event)
         this.session.applyInputs(tx)
       } catch (err) {
-        this.log(`Mouse up error: ${err.message}`, 'error')
+        this.log(`Mouse up error: ${errorText(err)}`, 'error')
       }
     })
 
@@ -564,20 +598,20 @@ export default class RdpSession extends PureComponent {
       try {
         if (e.deltaY !== 0) {
           const amount = e.deltaY > 0 ? -1 : 1
-          const event = window.ironRdp.DeviceEvent.wheelRotations(true, amount, 1)
-          const tx = new window.ironRdp.InputTransaction()
+          const event = this.ironRdp.DeviceEvent.wheelRotations(true, amount, 1)
+          const tx = new this.ironRdp.InputTransaction()
           tx.addEvent(event)
           this.session.applyInputs(tx)
         }
         if (e.deltaX !== 0) {
           const amount = e.deltaX > 0 ? -1 : 1
-          const event = window.ironRdp.DeviceEvent.wheelRotations(false, amount, 1)
-          const tx = new window.ironRdp.InputTransaction()
+          const event = this.ironRdp.DeviceEvent.wheelRotations(false, amount, 1)
+          const tx = new this.ironRdp.InputTransaction()
           tx.addEvent(event)
           this.session.applyInputs(tx)
         }
       } catch (err) {
-        this.log(`Wheel error: ${err.message}`, 'error')
+        this.log(`Wheel error: ${errorText(err)}`, 'error')
       }
     }, { passive: false })
 
@@ -593,7 +627,7 @@ export default class RdpSession extends PureComponent {
     })
   }
 
-  getScancode = (code) => {
+  getScancode = (code: string) => {
     const sc = getScancode(code, this.state.swapCtrlCmd)
     return sc !== undefined ? sc : null
   }
@@ -603,7 +637,7 @@ export default class RdpSession extends PureComponent {
   // local Edit menu instead of reaching the remote as Ctrl+C/V/A/Z/X. While -
   // and only while - the swapped canvas holds focus, tell the main process to
   // stop honouring the app menu's shortcuts.
-  setMenuShortcutsIgnored = (active) => {
+  setMenuShortcutsIgnored = (active: boolean) => {
     if (active === this._menuShortcutsIgnored) return
     this._menuShortcutsIgnored = active
     try {
@@ -622,7 +656,7 @@ export default class RdpSession extends PureComponent {
     )
   }
 
-  handleSwapCtrlCmdChange = (v) => {
+  handleSwapCtrlCmdChange = (v: boolean) => {
     ls.setItemJSON(swapCtrlCmdLsKey(this.props.tab.host), v)
     this.setState({ swapCtrlCmd: v }, () => {
       // clicking the switch took focus away from the canvas; give it back so
@@ -652,18 +686,19 @@ export default class RdpSession extends PureComponent {
   getAllRes = () => {
     return [
       ...this.props.resolutions,
-      ...resolutions.slice(1)
+      ...fixedResolutions
     ]
   }
 
-  handleResChange = (v) => {
+  handleResChange = (v: string) => {
     const res = this.getAllRes().find(d => d.id === v)
+    if (!res) return
     const id = `rdp-reso-${this.props.tab.host}`
     ls.setItemJSON(id, res)
     this.setState(res, this.handleReInit)
   }
 
-  handleScaleViewChange = (v) => {
+  handleScaleViewChange = (v: boolean) => {
     const scaleViewportId = `rdp-scale-view-${this.props.tab.host}`
     ls.setItemJSON(scaleViewportId, v)
     this.setState({
@@ -675,7 +710,7 @@ export default class RdpSession extends PureComponent {
     return null
   }
 
-  getControlProps = (options = {}) => {
+  getControlProps = (options: RemoteControlOptions = {}) => {
     const {
       fixedPosition = true,
       showExitFullscreen = true,
@@ -685,26 +720,23 @@ export default class RdpSession extends PureComponent {
     return {
       isFullScreen: this.props.fullscreen,
       onSendCtrlAltDel: this.handleSendCtrlAltDel,
-      onFileTransfer: fixedPosition && this.session ? this.handleToggleTransfer : null,
-      screens: [],
-      currentScreen: null,
-      onSelectScreen: () => { },
+      onFileTransfer: fixedPosition && this.session ? this.handleToggleTransfer : undefined,
       fixedPosition,
       showExitFullscreen,
       className
     }
   }
 
-  sendShortcut = (codes) => {
+  sendShortcut = (codes: readonly number[]) => {
     if (!this.session) return
     try {
-      const { DeviceEvent, InputTransaction } = window.ironRdp
+      const { DeviceEvent, InputTransaction } = this.ironRdp
       const tx = new InputTransaction()
       for (const code of codes) tx.addEvent(DeviceEvent.keyPressed(code))
       for (const code of [...codes].reverse()) tx.addEvent(DeviceEvent.keyReleased(code))
       this.session.applyInputs(tx)
     } catch (err) {
-      this.log(`Failed to send shortcut: ${err.message}`, 'error')
+      this.log(`Failed to send shortcut: ${errorText(err)}`, 'error')
     }
   }
 
@@ -721,7 +753,7 @@ export default class RdpSession extends PureComponent {
     })
   }
 
-  handleStageFiles = (files) => {
+  handleStageFiles = (files: globalThis.FileList) => {
     try {
       if (this.fileTransfer?.uploadFiles(Array.from(files))) {
         this.setState({ transferOpen: true }, () => this.canvasRef.current?.focus())
@@ -731,9 +763,9 @@ export default class RdpSession extends PureComponent {
     }
   }
 
-  handleFileDrop = (event) => {
+  handleFileDrop = (event: DragEvent | ClipboardEvent) => {
     event.preventDefault()
-    const data = event.dataTransfer || event.clipboardData
+    const data = 'dataTransfer' in event ? event.dataTransfer : event.clipboardData
     if (!data.files.length) {
       message.info('Copy files in your file manager, then paste them here.')
       return
@@ -749,7 +781,7 @@ export default class RdpSession extends PureComponent {
     this.handleStageFiles(data.files)
   }
 
-  handlePasteEvent = async (event) => {
+  handlePasteEvent = async (event: ClipboardEvent) => {
     event.preventDefault()
     const transfer = this.fileTransfer
     if (transfer?.uploads.some(file => file.status === 'offering')) return
@@ -765,9 +797,9 @@ export default class RdpSession extends PureComponent {
     }
   }
 
-  handleDownload = async (index) => {
+  handleDownload = async (index?: number) => {
     try {
-      await this.fileTransfer.downloadFiles(index)
+      await this.fileTransfer?.downloadFiles(index)
     } catch (err) {
       message.error(this.formatError(err))
     }
@@ -782,8 +814,8 @@ export default class RdpSession extends PureComponent {
         onDrop={this.handleFileDrop}
         onPasteRemote={this.handlePasteOnRemote}
         onDownload={this.handleDownload}
-        onCancel={() => this.fileTransfer.cancelDownload()}
-        onClear={() => this.fileTransfer.clear()}
+        onCancel={() => this.fileTransfer?.cancelDownload()}
+        onClear={() => this.fileTransfer?.clear()}
         onClose={this.handleToggleTransfer}
       />
     )

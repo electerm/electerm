@@ -5,19 +5,31 @@
  * rdp service did not.
  */
 
+import type { IronError } from 'ironrdp-wasm'
+
+interface Details {
+  http?: number
+  wsa?: number
+  tls?: number
+}
+
+type IronFailure = Pick<IronError, 'kind'> & Partial<Pick<IronError, 'backtrace' | 'rdcleanpathDetails'>>
+
+export function isIronError (err: unknown): err is IronFailure {
+  return !!err && typeof err === 'object' && 'kind' in err && typeof err.kind === 'function'
+}
+
 // IronError kinds
 const kindRDCleanPath = 4
 const kindNegotiationFailure = 6
 
 /**
  * the server and the bookmark disagree on NLA
- * @param {object} err IronError
- * @param {boolean} nla the bookmark asked for NLA
- * @return {string} empty: not a negotiation failure
+ * Returns an empty string for unrelated failures.
  */
-export function negotiationText (err, nla) {
+export function negotiationText (err: unknown, nla: boolean) {
   try {
-    if (!err || typeof err.kind !== 'function' || err.kind() !== kindNegotiationFailure) {
+    if (!isIronError(err) || err.kind() !== kindNegotiationFailure) {
       return ''
     }
   } catch (e) {
@@ -29,16 +41,12 @@ export function negotiationText (err, nla) {
       'or allow remote connections without network level authentication on the server'
 }
 
-/**
- * @param {object} err IronError from ironrdp-wasm
- * @return {{http?: number, wsa?: number, tls?: number} | null}
- */
-export function getRDCleanPathDetails (err) {
+export function getRDCleanPathDetails (err: unknown): Details | null {
   try {
-    if (!err || typeof err.kind !== 'function' || err.kind() !== kindRDCleanPath) {
+    if (!isIronError(err) || err.kind() !== kindRDCleanPath) {
       return null
     }
-    const d = err.rdcleanpathDetails && err.rdcleanpathDetails()
+    const d = err.rdcleanpathDetails?.()
     if (!d) {
       return null
     }
@@ -52,13 +60,8 @@ export function getRDCleanPathDetails (err) {
   }
 }
 
-/**
- * @param {{http?: number, wsa?: number, tls?: number} | null} d
- * @param {string} host
- * @param {number} port
- * @return {string} empty: nothing known, show the raw error
- */
-export function rdCleanPathText (d, host, port) {
+// An empty result tells the caller to show the raw error.
+export function rdCleanPathText (d: Details | null, host: string | undefined, port: number | string) {
   if (!d) {
     return ''
   }

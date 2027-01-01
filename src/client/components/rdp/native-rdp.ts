@@ -10,6 +10,8 @@
  */
 import { terminalRdpType } from '../../common/constants/connection.ts'
 import { canUseNativeRdp } from '../../common/platform.ts'
+import { errorText } from '../../common/error-text.ts'
+import type { Endpoint } from '../../models/profile'
 import message from '../common/message'
 
 export { canUseNativeRdp }
@@ -17,10 +19,8 @@ export { canUseNativeRdp }
 /**
  * Is this tab a bookmark that asks for the local client on a platform that has
  * one?
- * @param {object} tab
- * @returns {boolean}
  */
-export function isNativeRdpTab (tab) {
+export function isNativeRdpTab (tab?: Endpoint | null) {
   return !!tab &&
     tab.type === terminalRdpType &&
     !!tab.nativeRdp &&
@@ -31,21 +31,17 @@ export function isNativeRdpTab (tab) {
  * Electron wraps a rejected main-process call as
  * "Error invoking remote method 'async': Error: <the real message>", which is
  * noise in a toast. The webapp never gets here (see canUseNativeRdp).
- * @param {*} err
- * @returns {string}
  */
-function errorText (err) {
-  const raw = String((err && err.message) || err || 'unknown error')
+function launchErrorText (err: unknown) {
+  const raw = errorText(err || 'unknown error')
   const match = raw.match(/Error invoking remote method '[^']*': (?:Error: )?([\s\S]*)$/)
   return (match ? match[1] : raw).trim()
 }
 
 /**
  * Start the local client and report whether its process launched.
- * @param {object} tab
- * @returns {Promise<boolean>}
  */
-export async function openNativeRdp (tab) {
+export async function openNativeRdp (tab: Endpoint) {
   if (!window.pre || typeof window.pre.runGlobalAsync !== 'function') {
     // same guard host-check.jsx uses: 'not available in this version'
     message.error('the local RDP client is not available in this build')
@@ -77,7 +73,7 @@ export async function openNativeRdp (tab) {
     }
     return true
   } catch (err) {
-    message.error(`cannot open ${host} with the local RDP client: ${errorText(err)}`)
+    message.error(`cannot open ${host} with the local RDP client: ${launchErrorText(err)}`)
     return false
   }
 }

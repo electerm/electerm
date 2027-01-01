@@ -31,9 +31,16 @@ export interface Endpoint extends SessionFields, Record<string, unknown> {
   identitiesOnly?: boolean
   discoverSshKeysWithPassword?: boolean
   usePasswordManager?: boolean
+  domain?: string
+  nla?: boolean
   nativeRdp?: boolean
   viewOnly?: boolean
   qualityLevel?: number
+  compressionLevel?: number
+  clipViewport?: boolean
+  scaleViewport?: boolean
+  shared?: boolean
+  showDotCursor?: boolean
   connectionHoppings?: readonly Endpoint[]
 }
 

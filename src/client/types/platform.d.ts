@@ -1,3 +1,4 @@
+import type { RemoteDesktopEvent } from './remote-desktop'
 import type { DesktopStartup, StartupGlobals } from './startup'
 import type { DbName } from '../common/db-names'
 import type { ProfileConfigChange, ProfileName } from './profile-sync'
@@ -36,12 +37,7 @@ export interface SaveDialogResult {
   filePath: string
 }
 
-export interface RemoteDesktopEvent {
-  type: string
-  id?: string
-  value?: unknown
-  stopped?: boolean
-}
+export type { RemoteDesktopEvent } from './remote-desktop'
 
 export interface WebviewAuthRequest {
   realm?: string
@@ -108,6 +104,7 @@ export interface ClientEnvironment extends IconPaths {
   sessionLogPath?: string
   tabCount: number
   basePath?: string
+  buildWsUrl?(host: string | undefined, port: number | undefined, token: string | undefined, id: string, type?: string, extra?: string): string
   url?(path: string): string
   syncTypes?: readonly string[]
   disableUpgradeCheck?: boolean

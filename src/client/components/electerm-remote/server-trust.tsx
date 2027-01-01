@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { Button, Popconfirm, Space } from 'antd'
 import { SafetyCertificateOutlined } from '@ant-design/icons'
 import { maskIPv4 } from '../../common/is-ip.ts'
+import { errorText } from '../../common/error-text.ts'
 import * as remoteDesktop from '../../services/remote-desktop.ts'
+import type { TrustedServer } from '../../types/remote-desktop'
 import { SettingsSection } from '../setting-panel/settings-layout'
 import message from '../common/message'
 
@@ -27,7 +29,7 @@ function labels () {
       }
 }
 
-function Identity ({ server, fingerprint, hideIP }) {
+function Identity ({ server, fingerprint, hideIP }: TrustedServer & { hideIP?: boolean }) {
   return (
     <div className='remote-session-info'>
       <strong>{hideIP ? maskIPv4(server) : server}</strong>
@@ -36,7 +38,14 @@ function Identity ({ server, fingerprint, hideIP }) {
   )
 }
 
-export function VerifyServer ({ identity, hideIP, onTrust, onCancel }) {
+interface VerifyProps {
+  identity: TrustedServer
+  hideIP?: boolean
+  onTrust(fingerprint: string): void
+  onCancel(): void
+}
+
+export function VerifyServer ({ identity, hideIP, onTrust, onCancel }: VerifyProps) {
   const text = labels()
   return (
     <div className='remote-verify' role='group' aria-label={text.title}>
@@ -51,13 +60,13 @@ export function VerifyServer ({ identity, hideIP, onTrust, onCancel }) {
   )
 }
 
-export function TrustedServers ({ revision, hideIP }) {
-  const [servers, setServers] = useState([])
+export function TrustedServers ({ revision, hideIP }: { revision: number, hideIP?: boolean }) {
+  const [servers, setServers] = useState<TrustedServer[]>([])
   useEffect(() => {
     let stale = false
     remoteDesktop.trustedServers().then(items => {
       if (!stale) setServers(items)
-    }).catch(err => message.error(err.message))
+    }).catch((err: unknown) => message.error(errorText(err)))
     return () => { stale = true }
   }, [revision])
   if (!servers.length) return null
@@ -69,7 +78,7 @@ export function TrustedServers ({ revision, hideIP }) {
           <Identity {...item} hideIP={hideIP} />
           <Popconfirm
             title={text.confirm} okText={text.forget}
-            onConfirm={() => remoteDesktop.forgetServer(item).catch(err => message.error(err.message))}
+            onConfirm={() => remoteDesktop.forgetServer(item).catch((err: unknown) => message.error(errorText(err)))}
           >
             <Button danger>{text.forget}</Button>
           </Popconfirm>
