@@ -9,15 +9,28 @@
  * taken as the message.
  */
 
-const CONN_STATE = {
-  ok: true,
-  fail: false,
-  info: null
+interface LogEntry {
+  ts: number
+  level: string
+  msg: string
 }
 
-export function parseWidgetLog (text) {
-  const logs = []
-  const events = []
+interface ConnectionEvent {
+  ts: number
+  ok: boolean | null
+  type: string
+  from: string
+  msg: string
+}
+
+const CONN_STATE = new Map([
+  ['ok', true],
+  ['fail', false]
+])
+
+export function parseWidgetLog (text: string) {
+  const logs: LogEntry[] = []
+  const events: ConnectionEvent[] = []
   for (const line of String(text || '').split('\n')) {
     if (!line) {
       continue
@@ -36,9 +49,7 @@ export function parseWidgetLog (text) {
       }
       events.push({
         ts,
-        ok: Object.prototype.hasOwnProperty.call(CONN_STATE, parts[2])
-          ? CONN_STATE[parts[2]]
-          : null,
+        ok: CONN_STATE.get(parts[2]) ?? null,
         type: parts[3],
         from: parts[4] === '-' ? '' : parts[4],
         msg: parts.slice(5).join('|')
