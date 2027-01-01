@@ -57,7 +57,7 @@ export type BookmarkDefaults = {
 
 export interface BookmarkInitProps {
   formData?: BookmarkFormValues
-  bookmarkGroups?: readonly StoredBookmarkGroup[]
+  bookmarkGroups?: readonly (StoredBookmarkGroup | string)[]
   currentBookmarkGroupId?: DataId
   store?: { config?: { terminalType?: string } }
 }

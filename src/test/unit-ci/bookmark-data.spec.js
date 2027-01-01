@@ -23,6 +23,17 @@ test('profile differences are detached copies in input order and keep numeric an
   assert.deepEqual(compare(before, undefined), { updated: [], added: [], removed: [] })
 })
 
+test('bookmark form lookup skips the serialized startup placeholder', async () => {
+  const { default: findGroup } = await import('../../client/common/find-bookmark-group-id.ts')
+  const { getColorFromCategory, getIconFromCategory } = await import('../../client/common/get-category-color.ts')
+  const pending = JSON.stringify({ id: 'default', bookmarkIds: [] })
+  assert.equal(findGroup([pending], 'saved'), 'default')
+  const groups = [pending, { id: 7, bookmarkIds: ['saved'], color: '#123456', icon: 'icon:ubuntu' }]
+  assert.equal(findGroup(groups, 'saved'), 7)
+  assert.equal(getColorFromCategory(groups, 7), '#123456')
+  assert.equal(getIconFromCategory(groups, 7), 'icon:ubuntu')
+})
+
 test('group lookup and export match exact IDs, preserve ancestors and keep only selected memberships', async () => {
   const { default: findGroup } = await import('../../client/common/find-bookmark-group-id.ts')
   const { filterBookmarksForExport, buildBookmarkExportPayload } = await import('../../client/common/bookmark-export-filter.ts')

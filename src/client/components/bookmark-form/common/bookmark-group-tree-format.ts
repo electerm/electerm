@@ -25,12 +25,26 @@ export function loadedBookmarkGroups<T extends BookmarkGroup> (groups: readonly 
     : groups.filter(group => typeof group !== 'string')
 }
 
-export default function formatBookmarkGroups<T extends BookmarkGroup, WithMap extends boolean = false> (
-  bookmarkGroups: readonly (T | string)[] = [],
-  disabledId: DataId | null = '',
-  returnMap?: WithMap,
-  currentParentId: DataId | null = ''
-) {
+type Groups<T extends BookmarkGroup> = readonly (T | string)[]
+type GroupId = DataId | null
+
+/* eslint-disable no-redeclare -- TypeScript overloads for the optional lookup map. */
+function formatBookmarkGroups<T extends BookmarkGroup> (
+  groups?: Groups<T>, disabledId?: GroupId, returnMap?: false, currentParentId?: GroupId
+): GroupNode[]
+function formatBookmarkGroups<T extends BookmarkGroup> (
+  groups: Groups<T> | undefined, disabledId: GroupId | undefined, returnMap: true, currentParentId?: GroupId
+): TreeWithMap<T>
+function formatBookmarkGroups<T extends BookmarkGroup> (
+  groups?: Groups<T>, disabledId?: GroupId, returnMap?: boolean, currentParentId?: GroupId
+): GroupNode[] | TreeWithMap<T>
+function formatBookmarkGroups<T extends BookmarkGroup> (
+  /* eslint-enable no-redeclare */
+  bookmarkGroups: Groups<T> = [],
+  disabledId: GroupId = '',
+  returnMap?: boolean,
+  currentParentId: GroupId = ''
+): GroupNode[] | TreeWithMap<T> {
   const groups = loadedBookmarkGroups(bookmarkGroups)
   // every group is listed, empty ones included: this tree picks a *target*
   // group, so a group holding no bookmarks is a perfectly good answer
@@ -48,6 +62,7 @@ export default function formatBookmarkGroups<T extends BookmarkGroup, WithMap ex
       return node
     }
   })
-  const result: GroupNode[] | TreeWithMap<T> = returnMap ? [tree, buildMap(groups)] : tree
-  return result as WithMap extends true ? TreeWithMap<T> : GroupNode[]
+  return returnMap ? [tree, buildMap(groups)] : tree
 }
+
+export default formatBookmarkGroups

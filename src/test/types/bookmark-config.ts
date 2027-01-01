@@ -8,6 +8,7 @@ import sessions from '../../client/components/bookmark-form/config/session-confi
 declare const protocol: ConnectionType
 declare const form: FormInstance<BookmarkFormValues>
 const config: BookmarkConfig = sessions[protocol]
+sessions.ssh.initValues({ bookmarkGroups: window.store.bookmarkGroups })
 const initial = config.initValues({
   formData: { id: 5, host: 'box', importedOption: true },
   bookmarkGroups: [{ id: 2, bookmarkIds: [5] }],

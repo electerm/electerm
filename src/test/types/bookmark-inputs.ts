@@ -25,6 +25,9 @@ byId.get(7)?.color satisfies 'red' | undefined
 byId.get('7')
 // @ts-expect-error A tree alone has no lookup method.
 formatBookmarkGroups(groups).get(7)
+declare const maybeMap: true | undefined
+// @ts-expect-error A missing flag returns only the tree.
+formatBookmarkGroups(groups, '', maybeMap)[1].get(7)
 
 AICategorySelect({ bookmarkGroups, value: 7, onChange: id => form.setFieldsValue({ category: id }) })
 BookmarkCategorySelect({ form, bookmarkGroups })
