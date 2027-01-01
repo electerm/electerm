@@ -60,3 +60,12 @@ test('two startup snapshots migrate the same AI accounts and chat history only o
   await window.store.migrateAIConfigs(second)
   assert.equal(ipc.mock.callCount(), calls)
 })
+
+test('an unnamed imported AI configuration keeps its numeric id and has a searchable label', async () => {
+  const { normalizeImportIds } = await import('../../client/common/validate-import-ids.ts')
+  const { getAIConfigName } = await import('../../client/common/ai-feature.ts')
+  const [config] = normalizeImportIds([{ id: 9 }], 'aiConfigs')
+  assert.equal(getAIConfigName(config).toLowerCase(), '9')
+  assert.equal(config.id, 9)
+  assert.equal(getAIConfigName({ ...config, modelAI: 'Model' }), 'Model')
+})

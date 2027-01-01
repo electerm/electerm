@@ -1,4 +1,5 @@
 import { requestNotificationPermission } from './desktop-notification.ts'
+import type { DataId } from './bookmark-types'
 
 // Widget offers are sanitized by the main process before reaching the UI.
 interface WidgetAIConfig {
@@ -11,7 +12,7 @@ interface WidgetAIConfig {
   proxyAI?: string
 }
 
-type AIConfig = Partial<WidgetAIConfig> & { id?: string }
+type AIConfig = Partial<WidgetAIConfig> & { id?: DataId }
 
 export function requestAgentNotificationPermission (mode: string | null | undefined) {
   if (mode === 'agent' && window.store.config.agentCompletionNotification !== false) {
@@ -35,7 +36,7 @@ export function getAIConfigsLabel () {
 }
 
 export function getAIConfigName (config: AIConfig) {
-  return config.nameAI || config.modelAI || config.baseURLAI || config.id || ''
+  return config.nameAI || config.modelAI || config.baseURLAI || String(config.id || '')
 }
 
 export function matchesWidgetAIConfig (config: AIConfig, offer: WidgetAIConfig) {

@@ -32,6 +32,7 @@ bellNotifyAllowed(1)
 
 requestAgentNotificationPermission(null)
 getAIConfigName({ id: 'saved' }).trim()
+getAIConfigName({ id: 9 }).toLowerCase()
 matchesWidgetAIConfig({}, { baseURLAI: 'https://example.org' }) satisfies boolean
 // @ts-expect-error Widget offers require an endpoint.
 matchesWidgetAIConfig({}, { modelAI: 'custom' })
