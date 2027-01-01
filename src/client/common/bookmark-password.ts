@@ -13,13 +13,13 @@ interface Connection extends Endpoint {
 }
 
 type Bookmark = Connection & Identified
-interface Login {
+type Login = {
   username: string
   password: string
   discoverSshKeysWithPassword?: boolean
 }
 
-export interface BookmarkSessionActions {
+interface BookmarkSessionActions {
   applyProfile(hop: Endpoint): Endpoint
   addItem(bookmark: Bookmark, collection: 'bookmarks'): void
   editItem(id: DataId, answer: Login, collection: 'bookmarks'): void

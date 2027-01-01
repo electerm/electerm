@@ -34,3 +34,14 @@ store.settingSidebarList[0]?.typographicalError().toUpperCase()
 // @ts-expect-error Only palettes with an explicit override include this key.
 store.getUiThemeConfig()['terminal-background'].trim()
 store.getThemeConfig().background?.trim()
+
+managed.updateTab('tab1', { oscTitle: 'example' })
+store.addItem({ id: 'test', name: 'test' }, 'workspaces')
+store.editItem('id', { name: 'test' }, 'aiConfigs')
+store.editItem(1, { title: 'New name' }, 'bookmarks')
+// @ts-expect-error Updates to tab status must be strings.
+managed.updateTab('tab1', { status: 1 })
+// @ts-expect-error Only named item collections accept changes.
+store.addItem({ id: 'no' }, 'invalid')
+// @ts-expect-error A theme requires a name and both palettes.
+store.addItem({ id: 'theme' }, 'terminalThemes')

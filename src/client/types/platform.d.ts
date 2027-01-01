@@ -1,9 +1,10 @@
 import type { ThemeStore } from '../common/online-themes'
-import type { BookmarkSessionActions } from '../common/bookmark-password'
+import type { DataId } from '../common/bookmark-types'
+import type { Endpoint } from '../models/profile'
 import type { CommonSocket, FileSession, FileSocket, SocketConfig } from './socket'
 import type { IpcBridge, PackageInfo, PlatformConstants, StartupTheme, SyncHelpers } from './ipc'
-import type { StoreRecord } from '../store/init-state'
-import type { SettingName } from '../common/db-names'
+import type { StoreRecord, StoreState, StoreTab } from '../store/init-state'
+import type { DbName, SettingName } from '../common/db-names'
 
 interface DialogOptions {
   title?: string
@@ -132,11 +133,17 @@ export interface StoreConfig extends SocketConfig {
   syncSetting?: { githubGistId?: string, giteeGistId?: string }
 }
 
+type ItemCollection = DbName | Exclude<SettingName, 'setting'>
+type ItemRow<K extends ItemCollection> = Extract<StoreState[K][number], object>
 type EffectiveTheme = ReturnType<typeof import('../common/resolve-theme').resolveTheme>
 
 // Keep the contracts used by typed callers while the corresponding method
 // groups are still implemented in JavaScript.
-export interface PendingStoreMethods extends BookmarkSessionActions, Omit<ThemeStore, 'terminalThemes'> {
+export interface PendingStoreMethods extends Omit<ThemeStore, 'terminalThemes'> {
+  applyProfile(hop: Endpoint): Endpoint
+  addItem<K extends ItemCollection>(item: ItemRow<K>, collection: K): void
+  editItem<K extends ItemCollection>(id: DataId, changes: Partial<ItemRow<K>>, collection: K): void
+  updateTab(id: DataId, changes: Partial<StoreTab>): void
   listWidgets(): Promise<import('../common/credential-provider-utils').ProviderWidget[]>
   getTerminalThemes(): readonly import('../common/terminal-theme').TerminalTheme[]
   newAIConfig(): NewAIConfig
