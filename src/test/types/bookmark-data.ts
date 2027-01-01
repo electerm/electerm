@@ -63,3 +63,11 @@ const counts = filterBookmarksForExport(roundTrip.bookmarks, roundTrip.bookmarkG
 counts.ssh?.toFixed()
 // @ts-expect-error No count is recorded for unmatched types.
 counts.ftp.toFixed()
+
+const subset = buildConst(['ssh', 'ftp'].slice(1))
+subset.ftp?.toUpperCase()
+// @ts-expect-error A runtime list may omit this name.
+subset.ssh.toUpperCase()
+const dynamic = buildConst([String('ssh')])
+// @ts-expect-error Even a fixed-length list may contain a dynamic string.
+dynamic.ftp.toUpperCase()
