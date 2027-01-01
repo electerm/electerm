@@ -1,5 +1,5 @@
 import { isEqual, pick } from 'lodash-es'
-import getProxy from './get-proxy.js'
+import getProxy from './get-proxy.ts'
 import { resolveLaunchFile } from './resolve.js'
 import { hasSshIdentity, inferSshAuthType } from './parse-quick-connect.js'
 

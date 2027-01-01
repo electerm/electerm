@@ -9,7 +9,7 @@ before(async () => {
   const mod = await import('../../client/common/bookmark-uncategorized.js')
   collectUncategorizedBookmarks = mod.collectUncategorizedBookmarks
   uncategorizedBookmarkGroupPrefix = mod.uncategorizedBookmarkGroupPrefix
-  const tree = await import('../../client/common/bookmark-group-tree.js')
+  const tree = await import('../../client/common/bookmark-group-tree.ts')
   getRootBookmarkGroups = tree.getRootBookmarkGroups
 })
 

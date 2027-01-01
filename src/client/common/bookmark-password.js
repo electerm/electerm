@@ -1,7 +1,7 @@
 import { nanoid } from 'nanoid'
 import { usesSshProfile } from './ssh-auth-fields.js'
-import getProxy from './get-proxy.js'
-import getSourceBookmark from './get-source-bookmark.js'
+import getProxy from './get-proxy.ts'
+import getSourceBookmark from './get-source-bookmark.ts'
 
 // Only checked answers are held, for the lifetime of this create-session call.
 // The SSH worker returns the ID of the prompt that authenticated the account.

@@ -1,0 +1,47 @@
+// Compile-only assertions for collection keys and caller-owned data.
+import { buildConst } from '../../client/common/build-const.ts'
+import buildMap from '../../client/common/build-map.ts'
+import compare from '../../client/common/data-compare.ts'
+import { buildBookmarkExportPayload } from '../../client/common/bookmark-export-filter.ts'
+import { mapBookmarkGroupTree } from '../../client/common/bookmark-group-tree.ts'
+import getSourceBookmark from '../../client/common/get-source-bookmark.ts'
+import { normalizeImportIds } from '../../client/common/validate-import-ids.ts'
+
+const names = buildConst(['ssh', 'ftp'])
+names.ssh satisfies 'ssh'
+// @ts-expect-error Only the supplied names are present.
+names.local.toUpperCase()
+
+const bookmarks = [{ id: 1, host: 'server' }]
+const byId = buildMap(bookmarks)
+byId.get(1)?.host.toUpperCase()
+// @ts-expect-error A numeric map does not contain string keys.
+byId.get('1')
+buildMap([{ host: 'server' }], 'host').get('server')?.host.toUpperCase()
+// @ts-expect-error The default map key requires an id.
+buildMap([{ host: 'server' }])
+// @ts-expect-error A custom map key must exist on each item.
+buildMap(bookmarks, 'missing')
+
+getSourceBookmark({ from: 'bookmarks', srcId: 1 }, { bookmarksMap: byId })?.host.toUpperCase()
+const changes = compare(bookmarks, [{ id: 1, url: 'example.org' }])
+changes.removed[0].host.toUpperCase()
+changes.updated[0].url.toUpperCase()
+// @ts-expect-error Updated rows have the incoming shape.
+changes.updated[0].host.toUpperCase()
+
+const rows = normalizeImportIds([{ _id: 1, host: 'server' }], 'bookmarks')
+rows[0].host.toUpperCase()
+rows[0].id satisfies string | number
+// @ts-expect-error Legacy IDs are removed from the normalized rows.
+rows[0]._id.toString()
+
+const groups = [{ id: 'a', bookmarkIds: [1], color: 'blue' }]
+const exported = buildBookmarkExportPayload(bookmarks, groups, [1])
+exported.bookmarks[0].host.toUpperCase()
+exported.bookmarkGroups[0].color.toUpperCase()
+const tree = mapBookmarkGroupTree(groups, {
+  mapBookmark: id => ({ id }),
+  mapGroup: (group, children) => children.length ? { color: group.color, children } : null
+})
+tree[0].color.toUpperCase()

@@ -441,8 +441,8 @@ describe('legacy ssh algorithms — real OpenSSH rig (docker)', () => {
 
   test('a round-tripped bookmark controls all four negotiated algorithms and opens a shell', async t => {
     if (!ports) return t.skip('docker rig not available')
-    const { buildBookmarkExportPayload } = await import('../../client/common/bookmark-export-filter.js')
-    const { default: parseBookmarkImport } = await import('../../client/common/parse-bookmark-import.js')
+    const { buildBookmarkExportPayload } = await import('../../client/common/bookmark-export-filter.ts')
+    const { default: parseBookmarkImport } = await import('../../client/common/parse-bookmark-import.ts')
     const algorithms = {
       kex: ['diffie-hellman-group14-sha1', 'curve25519-sha256'],
       serverHostKey: ['ssh-rsa', 'rsa-sha2-512'],

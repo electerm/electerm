@@ -1,4 +1,4 @@
-import { buildConst } from '../build-const.js'
+import { buildConst } from '../build-const.ts'
 
 export const maxEditFileSize = 1024 * 3000
 export const sftpRetryInterval = 3000

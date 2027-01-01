@@ -1,13 +1,14 @@
 /**
  * Compare two arrays of objects and return differences
- * @param {Array} oldArr - Original array of objects
- * @param {Array} newArr - New array of objects to compare against
- * @returns {Object} Object containing arrays of items to update, add, and remove
  */
 
 import deepCopy from 'json-deep-copy'
+import type { Identified } from './bookmark-types'
 
-export default function compare (oldArr, newArr) {
+export default function compare<Old extends Identified, New extends Identified> (
+  oldArr?: readonly Old[] | null,
+  newArr?: readonly New[] | null
+): { updated: New[], added: New[], removed: Old[] } {
   if (!oldArr || !newArr) {
     return {
       updated: [],
@@ -23,9 +24,9 @@ export default function compare (oldArr, newArr) {
     newArr.map(item => [item.id, item])
   )
 
-  const updated = []
-  const added = []
-  const removed = []
+  const updated: New[] = []
+  const added: New[] = []
+  const removed: Old[] = []
 
   // Find items to update or add
   for (const item of newArr) {

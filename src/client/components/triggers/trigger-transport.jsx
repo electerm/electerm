@@ -5,7 +5,7 @@ import BookmarkTransport from '../tree-list/bookmark-transport'
 import download from '../../common/download'
 import time from '../../common/time'
 import { runImportTask } from '../../common/import-task'
-import { normalizeImportIds } from '../../common/validate-import-ids.js'
+import { normalizeImportIds } from '../../common/validate-import-ids.ts'
 import { normalizeTrigger } from '../../store/trigger'
 import { validateTriggers } from '../terminal/automation/trigger-engine'
 

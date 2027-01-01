@@ -9,15 +9,16 @@
  * shape, so a nested group can never be rendered both as a root and as a child.
  */
 
-import buildMap from './build-map.js'
+import buildMap from './build-map.ts'
+import type { BookmarkGroup, DataId, Identified } from './bookmark-types'
 
 // is `group` part of a cycle (a group reachable from itself by following child
 // references)? Used only to pick where to break a cycle that has no root.
-function isOnCycle (group, byId) {
-  const seen = new Set()
+function isOnCycle (group: BookmarkGroup, byId: ReadonlyMap<DataId, BookmarkGroup>) {
+  const seen = new Set<DataId>()
   const stack = [...(group.bookmarkGroupIds || [])]
   while (stack.length) {
-    const id = stack.pop()
+    const id = stack.pop()!
     if (id === group.id) {
       return true
     }
@@ -42,10 +43,13 @@ function isOnCycle (group, byId) {
  * `alwaysRootIds` names groups that stay at the top level even when something
  * references them (the `default` group).
  */
-export function getRootBookmarkGroups (bookmarkGroups = [], alwaysRootIds = []) {
+export function getRootBookmarkGroups<T extends BookmarkGroup> (
+  bookmarkGroups: readonly T[] = [],
+  alwaysRootIds: readonly DataId[] = []
+) {
   const always = new Set(alwaysRootIds)
   const byId = buildMap(bookmarkGroups)
-  const childIds = new Set()
+  const childIds = new Set<DataId>()
   for (const group of bookmarkGroups) {
     for (const id of group.bookmarkGroupIds || []) {
       childIds.add(id)
@@ -56,9 +60,9 @@ export function getRootBookmarkGroups (bookmarkGroups = [], alwaysRootIds = []) 
     always.has(group.id) || !childIds.has(group.id)
   )
 
-  const reachable = new Set()
-  const markReachable = root => {
-    const stack = [root]
+  const reachable = new Set<DataId>()
+  const markReachable = (root: T) => {
+    const stack: (T | undefined)[] = [root]
     while (stack.length) {
       const group = stack.pop()
       if (!group || reachable.has(group.id)) continue
@@ -75,7 +79,7 @@ export function getRootBookmarkGroups (bookmarkGroups = [], alwaysRootIds = []) 
   let pending = bookmarkGroups.filter(group => !reachable.has(group.id))
   while (pending.length) {
     const pendingIds = new Set(pending.map(group => group.id))
-    const inner = new Set()
+    const inner = new Set<DataId>()
     for (const group of pending) {
       for (const id of group.bookmarkGroupIds || []) {
         if (pendingIds.has(id)) {
@@ -98,6 +102,20 @@ export function getRootBookmarkGroups (bookmarkGroups = [], alwaysRootIds = []) 
   return roots
 }
 
+type Mapped<Node> = Node | null | undefined | false
+
+interface TreeMapper<T, Child, Node> {
+  mapGroup: (group: T, children: Child[]) => Mapped<Node>
+  mapBookmark?: (id: DataId, index: number, ids: readonly DataId[]) => Mapped<NoInfer<Child>>
+  alwaysRootIds?: readonly DataId[]
+}
+
+interface Frame<T, Node> {
+  group: T | undefined
+  output: Node[]
+  children?: Node[]
+}
+
 /**
  * Walk the group tree, building each consumer's own node shape.
  *
@@ -109,20 +127,21 @@ export function getRootBookmarkGroups (bookmarkGroups = [], alwaysRootIds = []) 
  * Every group is placed exactly once, so the nodes are safe to use as React and
  * antd keys.
  */
-export function mapBookmarkGroupTree (
-  bookmarkGroups = [],
-  { mapGroup, mapBookmark, alwaysRootIds = [] } = {}
+export function mapBookmarkGroupTree<T extends BookmarkGroup, Child, Node extends Child = Child> (
+  ...[bookmarkGroups = [], options]: [] | [readonly T[] | undefined, TreeMapper<T, Child, Node>]
 ) {
+  const { mapGroup, mapBookmark, alwaysRootIds = [] } = options || {}
   const byId = buildMap(bookmarkGroups)
-  const placed = new Set()
+  const placed = new Set<DataId>()
   const always = new Set(alwaysRootIds)
-  const result = []
+  const result: Node[] = []
   // Even collapsed branches participate in placement. Use an explicit stack
   // so a deep import cannot exhaust the call stack while opening the sidebar.
-  const stack = getRootBookmarkGroups(bookmarkGroups, alwaysRootIds)
+  const stack: Frame<T, Child>[] = getRootBookmarkGroups(bookmarkGroups, alwaysRootIds)
     .map(group => ({ group, output: result })).reverse()
   while (stack.length) {
-    const { group, output, children } = stack.pop()
+    const { group, output, children } = stack.pop()!
+    if (!group) continue
     if (children) {
       // Returning from the children: append bookmark leaves, then map the parent.
       if (mapBookmark) {
@@ -130,13 +149,13 @@ export function mapBookmarkGroupTree (
           if (leaf) children.push(leaf)
         }
       }
-      const node = mapGroup(group, children)
+      const node = mapGroup!(group, children)
       if (node) output.push(node)
       continue
     }
-    if (!group || placed.has(group.id)) continue
+    if (placed.has(group.id)) continue
     placed.add(group.id)
-    const childNodes = []
+    const childNodes: Child[] = []
     stack.push({ group, output, children: childNodes })
     const ids = group.bookmarkGroupIds || []
     for (let i = ids.length - 1; i >= 0; i--) {
@@ -151,9 +170,17 @@ export function mapBookmarkGroupTree (
  * let a cycle lead back to an ancestor and open its other branches too.
  * Collect only within the selection, keeping the first occurrence of each id.
  */
-export function getGroupBookmarkIds (bookmarkGroups = [], selected, alwaysRootIds = []) {
-  let subtree
-  mapBookmarkGroupTree(bookmarkGroups, {
+export function getGroupBookmarkIds<T extends BookmarkGroup, Selected extends Identified> (
+  bookmarkGroups: readonly T[] = [],
+  selected?: Selected | null,
+  alwaysRootIds: readonly DataId[] = []
+) {
+  interface Subtree {
+    group: T
+    children: Subtree[]
+  }
+  let subtree: Subtree | undefined
+  mapBookmarkGroupTree<T, Subtree>(bookmarkGroups, {
     alwaysRootIds,
     mapGroup (group, children) {
       const node = { group, children }
@@ -161,10 +188,10 @@ export function getGroupBookmarkIds (bookmarkGroups = [], selected, alwaysRootId
       return node
     }
   })
-  const ids = new Set()
-  const stack = subtree ? [subtree] : []
+  const ids = new Set<DataId>()
+  const stack: Subtree[] = subtree ? [subtree] : []
   while (stack.length) {
-    const { group, children } = stack.pop()
+    const { group, children } = stack.pop()!
     for (const id of group.bookmarkIds || []) ids.add(id)
     for (let i = children.length - 1; i >= 0; i--) stack.push(children[i])
   }
@@ -175,7 +202,7 @@ export function getGroupBookmarkIds (bookmarkGroups = [], selected, alwaysRootId
  * The group that owns `groupId`, or undefined when it is a root. Replaces the
  * old "is this group a level 2?" checks, which misread level-less imports.
  */
-export function findBookmarkGroupParent (bookmarkGroups = [], groupId) {
+export function findBookmarkGroupParent<T extends BookmarkGroup> (bookmarkGroups: readonly T[] = [], groupId: DataId) {
   return bookmarkGroups.find(group =>
     (group.bookmarkGroupIds || []).includes(groupId)
   )

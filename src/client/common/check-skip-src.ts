@@ -4,7 +4,7 @@
 
 import { srcsSkipUpgradeCheck } from './constants'
 
-export const checkSkipSrc = (installSrc) => {
+export const checkSkipSrc = (installSrc?: string | null) => {
   if (!installSrc) return false
   return srcsSkipUpgradeCheck.some(skipSrc => {
     if (skipSrc === 'skip-upgrade-check') {

@@ -5,7 +5,7 @@ let getSourceBookmark
 let countBookmarkTabs
 
 before(async () => {
-  const mod = await import('../../client/common/get-source-bookmark.js')
+  const mod = await import('../../client/common/get-source-bookmark.ts')
   getSourceBookmark = mod.default
   countBookmarkTabs = mod.countBookmarkTabs
 })

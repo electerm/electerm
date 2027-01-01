@@ -1,7 +1,7 @@
 // bookmark select tree (copied from legacy)
 import createTitle from '../../../common/create-title'
-import buildMap from '../../../common/build-map.js'
-import { mapBookmarkGroupTree } from '../../../common/bookmark-group-tree.js'
+import buildMap from '../../../common/build-map.ts'
+import { mapBookmarkGroupTree } from '../../../common/bookmark-group-tree.ts'
 import { TreeSelect } from 'antd'
 
 const e = window.translate

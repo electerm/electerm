@@ -2,8 +2,8 @@
  * create bookmark group tree data
  */
 
-import buildMap from '../../../common/build-map.js'
-import { mapBookmarkGroupTree } from '../../../common/bookmark-group-tree.js'
+import buildMap from '../../../common/build-map.ts'
+import { mapBookmarkGroupTree } from '../../../common/bookmark-group-tree.ts'
 
 export default (bookmarkGroups = [], disabledId = '', returnMap = false, currentParentId = '') => {
   const btree = buildMap(bookmarkGroups)

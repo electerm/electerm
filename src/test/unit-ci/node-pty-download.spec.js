@@ -9,7 +9,7 @@ test('every locale includes both parts of the local terminal notification', () =
 })
 
 test('local terminal warnings open the matching electerm.org download tab', async () => {
-  const { nodePtyDownload } = await import('../../client/common/node-pty-download.js')
+  const { nodePtyDownload } = await import('../../client/common/node-pty-download.ts')
   for (const [src, tab] of [
     ['linux-x64.tar.gz', 'linux-x86_64_legacy'],
     ['linux-amd64.deb', 'linux-x86_64_legacy'],
@@ -35,7 +35,7 @@ test('local terminal warnings open the matching electerm.org download tab', asyn
 })
 
 test('use the downloads section when there is no matching compatibility tab', async () => {
-  const { nodePtyDownload } = await import('../../client/common/node-pty-download.js')
+  const { nodePtyDownload } = await import('../../client/common/node-pty-download.ts')
   for (const src of [
     'linux-x64-legacy.tar.gz', 'linux-riscv64.deb', 'linux-ppc64le.tar.gz',
     'win7.tar.gz', 'win-arm64-installer.exe',

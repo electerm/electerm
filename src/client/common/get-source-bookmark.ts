@@ -7,7 +7,22 @@
  *
  * Dependency-free on purpose: `npm run test-unit-ci` loads this file directly.
  */
-export default function getSourceBookmark (item, store) {
+import type { DataId, Identified } from './bookmark-types'
+
+interface Source {
+  from?: string
+  srcId?: DataId | null
+}
+
+interface BookmarkStore<T> {
+  bookmarksMap?: ReadonlyMap<DataId, T>
+  bookmarks?: readonly T[]
+}
+
+export default function getSourceBookmark<T extends Identified, Item extends Source> (
+  item?: Item | null,
+  store?: BookmarkStore<T> | null
+) {
   if (!item || item.from !== 'bookmarks' || !item.srcId) {
     return undefined
   }
@@ -18,8 +33,8 @@ export default function getSourceBookmark (item, store) {
 
 // Only read source identity. Status, terminal activity and focus changes
 // should not invalidate a picker's counts.
-export function countBookmarkTabs (tabs) {
-  const counts = new Map()
+export function countBookmarkTabs<T extends Source> (tabs: readonly T[]) {
+  const counts = new Map<DataId, number>()
   for (const tab of tabs) {
     if (tab.from !== 'bookmarks') continue
     const id = tab.srcId

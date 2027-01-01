@@ -43,7 +43,7 @@ test('the bookmark password-manager opt-in applies to the selected profile usern
 })
 
 test('bookmark import replaces matching IDs only when requested, including duplicates across batches', async () => {
-  const { importBookmarksById } = await import('../../client/common/import-bookmarks-by-id.js')
+  const { importBookmarksById } = await import('../../client/common/import-bookmarks-by-id.ts')
   for (const overwrite of [false, true]) {
     const old = { id: 'saved', privateKey: 'old' }
     const corrected = { id: 'saved', authType: 'profiles' }

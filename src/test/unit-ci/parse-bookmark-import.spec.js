@@ -5,7 +5,7 @@ let parseBookmarkImport
 let collectUncategorizedBookmarks
 
 before(async () => {
-  const mod = await import('../../client/common/parse-bookmark-import.js')
+  const mod = await import('../../client/common/parse-bookmark-import.ts')
   parseBookmarkImport = mod.default
   const uncategorized = await import('../../client/common/bookmark-uncategorized.js')
   collectUncategorizedBookmarks = uncategorized.collectUncategorizedBookmarks
@@ -76,6 +76,17 @@ describe('parseBookmarkImport', () => {
     assert.throws(() => parseBookmarkImport({ ...valid, _id: 'other' }), /Inconsistent bookmarks/)
   })
 
+  test('rejects non-object rows and non-finite IDs and keeps legacy ID types', async () => {
+    const { normalizeImportIds } = await import('../../client/common/validate-import-ids.ts')
+    for (const row of [null, false, [], 'text', { id: Infinity }, { _id: NaN }]) {
+      assert.throws(() => parseBookmarkImport([bookmark('valid'), row]), /Invalid bookmarks\[1\]/)
+    }
+    assert.throws(() => normalizeImportIds(null, 'bookmarks'), /Expected an array of bookmarks/)
+    const rows = [{ id: '', _id: 1 }, { id: '1', _id: null }]
+    assert.deepEqual(normalizeImportIds(rows, 'bookmarks'), [{ id: 1 }, { id: '1' }])
+    assert.equal(rows[0]._id, 1)
+  })
+
   test('rejects numeric zero before generating IDs can break folder references', () => {
     for (const id of [{ id: 0 }, { _id: 0 }, { id: 'saved', _id: 0 }, { id: 0, _id: 'saved' }]) {
       assert.throws(() => parseBookmarkImport({
@@ -102,7 +113,7 @@ describe('parseBookmarkImport', () => {
   })
 
   test('rejects duplicate normalized IDs unless the importer merges by ID', async () => {
-    const { normalizeImportIds } = await import('../../client/common/validate-import-ids.js')
+    const { normalizeImportIds } = await import('../../client/common/validate-import-ids.ts')
     const rows = [{ _id: 'same' }, { id: 'same' }]
     for (const name of ['quickCommands', 'triggers', 'bookmarks']) {
       assert.throws(() => normalizeImportIds(rows, name), /Duplicate/)

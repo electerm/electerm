@@ -1,8 +1,8 @@
 // make old data imported compatible
 import { upgradeSshBookmark } from './ssh-auth-fields.js'
-import { buildProxyString } from './build-proxy.js'
-import { buildSshTunnels } from './build-ssh-tunnel.js'
-import { buildRunScripts } from './build-run-scripts.js'
+import { buildProxyString } from './build-proxy.ts'
+import { buildSshTunnels } from './build-ssh-tunnel.ts'
+import { buildRunScripts } from './build-run-scripts.ts'
 
 export function fixBookmarks (arr) {
   return arr.map(bookmark => {
