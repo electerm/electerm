@@ -38,8 +38,9 @@ type DirectoryPage =
   | { restart?: false, items: RemoteEntry[], cursor: string | null }
 
 interface RemoteStat extends FileTimes {
-  size: number
-  mode: number
+  // SSH servers may omit size and permissions independently.
+  size?: number
+  mode?: number
   uid?: number
   gid?: number
   atime?: number
@@ -54,9 +55,9 @@ export interface TransferOptions {
   remotePath: string
   isDirectory?: boolean
   options?: { mode?: Mode }
-  onData(progress: number | { transferred: number, total: number | null }): void
-  onEnd(result: { transferred?: number, size?: number, warnings?: string[] }): void
-  onError(error: Error): void
+  onData: (progress: number | { transferred: number, total: number | null }) => void
+  onEnd: (result: { transferred?: number, size?: number, warnings?: string[] }) => void
+  onError: (error: Error) => void
 }
 
 export interface TransferHandle {

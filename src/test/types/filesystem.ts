@@ -25,3 +25,8 @@ fs.read(9, new Uint8Array(8), 0, 8, null, (_error, count, bytes) => bytes?.slice
 fs.read(9, new Uint8Array(8), 0, 8, null)
 // @ts-expect-error A string is not a binary transfer buffer.
 fs.write(9, 'data', () => {})
+
+commands.mv?.('/a', '/b') satisfies Promise<boolean> | undefined
+commands.generateSshKeyPair?.().then(pair => pair.passphraseProtected satisfies boolean)
+// @ts-expect-error Binary bytes must be encoded for the shared wire format.
+commands.writeFile?.('/a', new Uint8Array(1))

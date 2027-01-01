@@ -33,3 +33,19 @@ transfer.resume()
 transfer.destroy()
 // @ts-expect-error Transfers use path and callback options.
 client.download('/remote')
+
+const metadata = await client.stat('/a')
+// @ts-expect-error An SSH server may omit the SIZE attribute.
+metadata.size.toFixed()
+// @ts-expect-error An SSH server may omit the PERMISSIONS attribute.
+metadata.mode.toFixed()
+
+client.upload({
+  localPath: '/local',
+  remotePath: '/remote',
+  isDirectory: true,
+  // @ts-expect-error Folder progress includes transferred and total byte counts.
+  onData: (progress: number) => progress.toFixed(),
+  onEnd: () => {},
+  onError: error => error.message.trim()
+})

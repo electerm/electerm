@@ -42,6 +42,7 @@ interface GeneratedKey {
   publicKeyPath: string
   privateKey: string
   publicKey: string
+  passphraseProtected: boolean
   dir: string
   type: string
 }
@@ -53,7 +54,7 @@ export interface FileCommands {
   statAsync(path: string): FileStat
   lstatAsync(path: string): LinkStat
   cp(source: string, destination: string): void
-  mv(source: string, destination: string): void
+  mv(source: string, destination: string): boolean
   mkdir(path: string, mode?: Mode | { mode?: Mode, recursive?: boolean }): string | undefined
   touch(path: string): void
   chmod(path: string, mode: Mode): void
@@ -64,7 +65,8 @@ export interface FileCommands {
   readdirStatAsync(path: string): (LinkStat & { name: string })[]
   readFile(path: string): string
   readFileAsBase64(path: string): string
-  writeFile(path: string, content: string | Uint8Array, mode?: Mode): boolean
+  // The web transport uses JSON. Binary transfer chunks go through writeCustom.
+  writeFile(path: string, content: string, mode?: Mode): boolean
   openFile(path: string): void
   exists(path: string): boolean
   readdir(path: string): string[]
