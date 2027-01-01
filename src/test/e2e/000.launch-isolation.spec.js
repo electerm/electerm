@@ -12,6 +12,7 @@ const { existsSync } = require('node:fs')
 const { join, dirname } = require('node:path')
 const { DatabaseSync } = require('node:sqlite')
 const appOptions = require('./common/app-options')
+const { isolatedAppOptions } = require('./common/isolated-app-options')
 const inheritedInstanceEnvKeys = require('../common/inherited-instance-env')
 const defaultUserName = require('../../app/common/default-user-name')
 
@@ -75,6 +76,26 @@ function checkRoot () {
 }
 
 test.describe('launch isolation', () => {
+  test('long Linux fixture paths get private temp directories that fit Chromium sockets', () => {
+    test.skip(process.platform !== 'linux')
+    const dirs = new Set()
+    for (const name of ['profile', 'app']) {
+      const root = test.info().outputPath('nested-fixture-'.repeat(5), name)
+      const { env, args } = isolatedAppOptions(root)
+      expect(env.DATA_PATH).toBe(join(root, 'data'))
+      expect(env.HOME).toBe(join(root, 'home'))
+      expect(args).toContain(`--user-data-dir=${join(root, 'profile')}`)
+      expect(dirname(env.TMPDIR)).toBe(process.env.E2E_RUN_ROOT)
+      expect(existsSync(env.TMPDIR)).toBe(true)
+      expect(env.TEMP).toBe(env.TMPDIR)
+      expect(env.TMP).toBe(env.TMPDIR)
+      const socket = join(env.TMPDIR, 'scoped_dirXXXXXX', 'SingletonSocket')
+      expect(Buffer.byteLength(socket)).toBeLessThan(108)
+      dirs.add(env.TMPDIR)
+    }
+    expect(dirs.size).toBe(2)
+  })
+
   test('the first test gets a fresh seeded root', () => {
     checkRoot()
   })

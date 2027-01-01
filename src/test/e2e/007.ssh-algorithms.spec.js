@@ -94,16 +94,18 @@ test('reset, reorder and manually edit SSH algorithms on a bookmark', async () =
     const list = page.locator('#ssh-form_hmac')
     await list.locator('summary').click()
     const rows = list.locator('.ssh-algorithm-row')
+    // Keep both ends in view so the form doesn't scroll during the drag.
+    await list.locator('.ssh-algorithm-list').evaluate(el => el.scrollIntoView({ block: 'center' }))
     const preferred = 'hmac-sha1'
     const preferredRow = rows.filter({ has: page.getByRole('checkbox', { name: preferred, exact: true }) })
-    await preferredRow.locator('[draggable]').dragTo(rows.first())
+    await preferredRow.locator('[draggable]').dragTo(rows.first(), { steps: 10 })
     await expect(rows.first().getByRole('checkbox')).toHaveAccessibleName(preferred)
     const disabled = 'hmac-sha2-512'
     await list.getByRole('checkbox', { name: disabled, exact: true }).uncheck()
     await list.getByRole('button', { name: 'Reset' }).click()
     await expect(list.getByRole('checkbox', { name: disabled, exact: true })).toBeChecked()
     await expect(rows.first().getByRole('checkbox')).toHaveAccessibleName('hmac-sha2-256')
-    await preferredRow.locator('[draggable]').dragTo(rows.first())
+    await preferredRow.locator('[draggable]').dragTo(rows.first(), { steps: 10 })
     await list.getByRole('checkbox', { name: disabled, exact: true }).uncheck()
     await page.locator('#ssh-form .bf-actions').getByText('Save', { exact: true }).click()
     await expect.poll(() => page.evaluate(() => {

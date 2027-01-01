@@ -87,6 +87,14 @@ function buildLaunchOptions ({ root, gpu = false } = {}) {
         tmp: join(root, 'tmp')
       }
     : createLaunchRoot()
+  // Chromium puts a Unix socket below TMPDIR. Playwright output paths and
+  // nested fixture roots can exceed Linux's 107-byte pathname limit. Keep
+  // the caller's profile and data, but give this launch its own short tmp
+  // under the run root so global teardown still removes it.
+  if (isLinux && process.env.E2E_RUN_ROOT &&
+      Buffer.byteLength(join(entry.tmp, 'scoped_dirXXXXXX', 'SingletonSocket')) >= 108) {
+    entry.tmp = mkdtempSync(join(process.env.E2E_RUN_ROOT, 'tmp-'))
+  }
   mkdirSync(entry.profile, { recursive: true })
   mkdirSync(entry.tmp, { recursive: true })
   seedHome(entry.home)
