@@ -1,6 +1,6 @@
 import { refsStatic } from '../../common/ref.ts'
 import { rendererTypes } from '../../../common/constants.ts'
-import { getKeyCombo, matchesShortcut } from '../../shortcuts/terminal-key-combo.js'
+import { getKeyCombo, matchesShortcut } from '../../shortcuts/terminal-key-combo.ts'
 
 export const viewPauseMixin = {
   subscribeViewPaused (notify) {

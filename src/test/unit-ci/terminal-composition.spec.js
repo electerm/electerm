@@ -2,12 +2,12 @@ const { before, test } = require('node:test')
 const assert = require('node:assert/strict')
 const { runInNewContext } = require('node:vm')
 const { build } = require('rolldown')
-const { shortcutPlatform } = require('../../client/components/shortcuts/shortcut-utils.js')
+const { shortcutPlatform } = require('../../client/components/shortcuts/shortcut-utils.ts')
 
 // Compile the actual component, method groups and shortcut dispatcher. Leave
 // renderer-only dependencies (styles, antd, xterm and transport) outside.
 async function compile (name) {
-  const input = require.resolve(`../../client/components/${name}.jsx`)
+  const input = require.resolve(`../../client/components/${name}`)
   const terminal = /mixins[/\\]|[/\\]term-|right-click-(behavior|report)|typed-line|interactive-prompt-state/
   const shortcuts = /shortcut-handler|shortcut-utils|shortcuts-defaults|terminal-key-combo|native-hotkey|get-key-char|platform\.[jt]s/
   const { output } = await build({
@@ -22,7 +22,7 @@ async function compile (name) {
 let terminal, control, tab, menu
 before(async () => {
   [terminal, control, tab, menu] = await Promise.all([
-    'terminal/terminal', 'shortcuts/shortcut-control', 'tabs/tab', 'sys-menu/menu-btn'
+    'terminal/terminal.jsx', 'shortcuts/shortcut-control.tsx', 'tabs/tab.jsx', 'sys-menu/menu-btn.jsx'
   ].map(compile))
 })
 
@@ -35,7 +35,7 @@ function load (code, store = {}) {
     'manate/react/class-components': require('react'),
     'lodash-es': require('lodash-es'),
     classnames: require('classnames'),
-    './tab-switcher.js': require('../../client/components/shortcuts/tab-switcher.js'),
+    './tab-switcher.ts': require('../../client/components/shortcuts/tab-switcher.ts'),
     './startup-queue.js': { StartupQueue: class { dispose () {} } },
     '../common/ref.ts': { refs: { add: refs.set.bind(refs), remove: refs.delete.bind(refs) }, refsStatic: new Map(), pendingTabMoves: new WeakMap() },
     '../common/ref': { refsTabs: { add () {} } },

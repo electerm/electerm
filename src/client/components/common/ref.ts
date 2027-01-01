@@ -19,9 +19,27 @@ type TerminalRef = TerminalPane & McpTerminalRef & TransferTerminal & InfoTermin
   getReloadState?(): StoreTab['_reloadState']
   refreshTriggers?(): void
   zoom(delta: number): void
+  handleKeyboardEvent(event: globalThis.KeyboardEvent | globalThis.WheelEvent): void
 }
 
+type FileSide = FileTransfer['typeFrom']
 type SftpRef = FilePane & SftpPane & {
+  isActive(): boolean
+  onDelete?: boolean
+  movingSelection: boolean
+  handleTypeToFilter(event: globalThis.KeyboardEvent): boolean
+  getShortcutTarget(preferredType?: FileSide): FileSide
+  selectAll(type: FileSide, event: globalThis.KeyboardEvent): void
+  selectNext(type: FileSide): void
+  selectPrev(type: FileSide): void
+  delFiles(type: FileSide): void
+  enter(type: FileSide, event: globalThis.KeyboardEvent): void
+  doCopy(type: FileSide, event: globalThis.KeyboardEvent): void
+  doCut(type: FileSide, event: globalThis.KeyboardEvent): void
+  doPaste(type: FileSide, event: globalThis.KeyboardEvent): void
+  onGoto(type: FileSide): void
+  focusFilter(): void
+  updateCwd(): void
   remoteListDebounce(): void
   localListDebounce(): void
 }
@@ -52,7 +70,7 @@ interface StaticRefs {
   CmdHistory: { openPopover(): void }
   upgrade: { appUpdateCheck(manual?: boolean): void }
   'import-progress': ImportProgressModal
-  'term-search': { clearSearch(): void }
+  'term-search': { clearSearch(): void, toggleSearch(): void }
   'batch-op-runner': {
     currentTabId: string | null
     status: string

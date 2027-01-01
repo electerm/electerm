@@ -19,9 +19,11 @@ import type { Bookmark } from '../../store/init-state'
 const e = window.translate
 
 type ListType = 'bookmarks' | 'profiles' | 'aiConfigs' | 'terminalThemes' | 'quickCommands' | 'triggers'
-type ListRow = (ClientStore[ListType][number] | (NewAIConfig & { id?: never })) & Parameters<typeof createTitleTag>[0]
+type Row<T extends ListType = ListType> = (ClientStore[T][number] | (
+  T extends 'aiConfigs' ? NewAIConfig & { id?: never } : never
+)) & Parameters<typeof createTitleTag>[0]
 
-function isBookmark (item: ListRow, type: ListType): item is Bookmark {
+function isBookmark (item: Row, type: ListType): item is Bookmark {
   return type === 'bookmarks' && item.id !== undefined
 }
 
@@ -31,7 +33,7 @@ type Rows<T extends ListType> = { type: T, list?: readonly ClientStore[T][number
 type ItemListProps = {
   store: ClientStore
   activeItemId?: DataId
-  onClickItem(item: ListRow, type: ListType): void
+  onClickItem(item: Row, type?: ListType): void
   listStyle?: React.CSSProperties
   shouldConfirmDel?: boolean
   staticList?: boolean
@@ -59,15 +61,20 @@ interface ItemListState {
   keyword: string
   ready: boolean
   labels: string[]
+  tab?: string
+  filters?: string[]
   page: number
   pageSize: number
 }
 
-export default class ItemList extends React.PureComponent<ItemListProps, ItemListState> {
+type ListProps<T extends ListType> = Extract<ItemListProps, { type: T }> & { type: T, list?: readonly ClientStore[T][number][] }
+
+export default class ItemList<T extends ListType = ListType>
+  extends React.PureComponent<ListProps<T>, ItemListState> {
   declare private timer?: ReturnType<typeof setTimeout>
   declare renderTransport?: () => React.ReactNode
   declare renderLabels?: () => React.ReactNode
-  declare renderList?: (list: readonly ListRow[]) => React.ReactNode
+  declare renderList?: (list: readonly Row<T>[]) => React.ReactNode
 
   state: ItemListState = {
     keyword: '',
@@ -117,7 +124,7 @@ export default class ItemList extends React.PureComponent<ItemListProps, ItemLis
     )
   }
 
-  renderDelBtn = (item: ListRow) => {
+  renderDelBtn = (item: Row) => {
     if (!item.id || undeletableIds.has(item.id)) {
       return null
     }
@@ -156,11 +163,12 @@ export default class ItemList extends React.PureComponent<ItemListProps, ItemLis
       return null
     }
 
-    const newItem = getInitItem([], type)
+    // Each new-item factory returns a draft for the current list.
+    const newItem = getInitItem<[], T>([], type) as Row<T>
     return this.renderItem(newItem, -1)
   }
 
-  renderItem = (item: ListRow, i: number) => {
+  renderItem = (item: Row<T>, i: number): React.ReactNode => {
     const { onClickItem, type, activeItemId } = this.props
     const { id } = item
     const title = createName(item)
@@ -196,7 +204,7 @@ export default class ItemList extends React.PureComponent<ItemListProps, ItemLis
     )
   }
 
-  filter = (list: readonly ListRow[]) => {
+  filter = (list: readonly Row<T>[]) => {
     const { keyword } = this.state
     return keyword
       ? list.filter(item => {
@@ -205,7 +213,7 @@ export default class ItemList extends React.PureComponent<ItemListProps, ItemLis
       : list
   }
 
-  renderEditBtn = (item: ListRow, isGroup: boolean) => {
+  renderEditBtn = (item: Row, isGroup: boolean) => {
     if (
       !isBookmark(item, this.props.type) ||
       (this.props.staticList && isGroup) ||

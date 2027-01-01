@@ -3,7 +3,7 @@ import generate from './uid.ts'
 import { defaultTheme } from './theme-defaults.ts'
 import { convertThemeToText, maxThemeNameLength, maxThemeTextLength, type StoredTheme, type TerminalTheme } from './terminal-theme.ts'
 
-interface OnlineTheme extends TerminalTheme {
+export interface OnlineTheme extends TerminalTheme {
   id: string
   onlineId: string
   type: 'online'

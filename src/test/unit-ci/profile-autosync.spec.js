@@ -220,7 +220,7 @@ test('editing a shortcut sends only the binding changed in this window', async t
 
 test('a second shortcut editor cannot bind a key already saved for a different action', async t => {
   const { createProfileData } = require('../../app/lib/profile-data')
-  const { shortcutPlatform } = await import('../../client/components/shortcuts/shortcut-utils.js')
+  const { shortcutPlatform } = await import('../../client/components/shortcuts/shortcut-utils.ts')
   const { store, profile, ipc } = await setup(t)
   const close = 'app_closeCurrentTab_' + shortcutPlatform
   const open = 'app_newTab_' + shortcutPlatform

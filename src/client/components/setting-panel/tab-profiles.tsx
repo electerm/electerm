@@ -16,8 +16,7 @@ export default function TabProfiles (props: SettingsTabProps) {
   const {
     settingItem,
     listProps,
-    formProps,
-    store
+    formProps
   } = props
   return (
     <div
@@ -26,11 +25,9 @@ export default function TabProfiles (props: SettingsTabProps) {
       <SettingCol>
         <ProfileList
           {...listProps}
-          quickCommandId={store.quickCommandId}
         />
         <ProfileForm
           {...formProps}
-          quickCommandTags={store.quickCommandTags}
           key={settingItem.id}
         />
       </SettingCol>

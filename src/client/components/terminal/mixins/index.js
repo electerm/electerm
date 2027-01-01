@@ -1,5 +1,5 @@
 import { Component } from 'react'
-import { shortcutHandlers } from '../../shortcuts/shortcut-handler.js'
+import { shortcutHandlers } from '../../shortcuts/shortcut-handler.ts'
 import { initMixin } from './term-init.js'
 import { resizeMixin } from './term-resize.js'
 import { themeMixin } from './term-theme.js'
