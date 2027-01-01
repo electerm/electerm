@@ -26,7 +26,7 @@ import buildMap from '../common/build-map'
 import {
   theme
 } from 'antd'
-import { refsTabs } from '../components/common/ref'
+import { getTabRef } from '../components/common/ref'
 import * as appWindow from '../services/window.js'
 
 class Store {
@@ -119,7 +119,7 @@ class Store {
     const {
       activeTabId
     } = this
-    const tab = refsTabs.get('tab-' + activeTabId)
+    const tab = getTabRef(activeTabId)
     if (!tab) {
       return null
     }

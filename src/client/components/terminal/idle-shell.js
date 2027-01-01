@@ -1,4 +1,4 @@
-import { refs } from '../common/ref.js'
+import { getTerminalRef } from '../common/ref.js'
 import { probeAccountShell } from './shell-detect.js'
 import { shellName } from './ssh-reload-state.js'
 
@@ -70,7 +70,7 @@ function isInteractiveArgument (shell, arg) {
 }
 
 export async function getIdleShellType (tabId, { afterExpect = false, duringStartup = false } = {}) {
-  const session = refs.get('term-' + tabId)
+  const session = getTerminalRef(tabId)
   let line = promptLine(session, afterExpect, duringStartup)
   if (!line) return ''
   let shell
@@ -82,7 +82,7 @@ export async function getIdleShellType (tabId, { afterExpect = false, duringStar
   } else if (session.isSsh() && session.pid) {
     const { attachAddon, pid } = session
     shell = await getAccountShell(attachAddon, pid)
-    if (refs.get('term-' + tabId) !== session || session.attachAddon !== attachAddon || session.pid !== pid) return ''
+    if (getTerminalRef(tabId) !== session || session.attachAddon !== attachAddon || session.pid !== pid) return ''
     line = promptLine(session, afterExpect, duringStartup)
   }
   return isShellPrompt(session, line, shell, afterExpect) ? shell : ''

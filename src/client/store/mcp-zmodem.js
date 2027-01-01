@@ -1,4 +1,4 @@
-import { refs } from '../components/common/ref.js'
+import { getTerminalRef } from '../components/common/ref.js'
 import { getIdleShellType } from '../components/terminal/idle-shell.js'
 import { quotePosixShellArg } from '../components/terminal/ssh-reload-state.js'
 
@@ -61,7 +61,7 @@ export async function startZmodem (direction, args, policy) {
   const { store } = window
   const { tabId, protocol = 'rzsz', saveFolder } = args
   const tab = store.tabs.find(t => t.id === tabId)
-  const term = refs.get('term-' + tabId)
+  const term = getTerminalRef(tabId)
   const client = protocol === 'trzsz' ? term?.trzszClient : term?.zmodemClient
   if (!tab || !client || !policy?.approvedCommand || !Number.isFinite(policy.expiresAt)) {
     throw new Error('Missing Zmodem session or command approval')
@@ -84,7 +84,7 @@ export async function startZmodem (direction, args, policy) {
   // partially edited line or a different shell after the dialog closes.
   const shell = await getIdleShellType(tabId)
   if (Date.now() >= policy.expiresAt) throw new Error('Zmodem request timed out')
-  if (!shell || !store.tabs.includes(tab) || refs.get('term-' + tabId) !== term ||
+  if (!shell || !store.tabs.includes(tab) || getTerminalRef(tabId) !== term ||
       client.socket !== term.socket || term.socket?.moving || term.socket?.attached === false ||
       zmodemCommand(direction, args, shell) !== policy.approvedCommand) {
     throw new Error(retry)

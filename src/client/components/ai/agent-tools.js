@@ -7,7 +7,7 @@ import {
 } from './agent-bookmarks'
 import { z } from '../../common/zod'
 import message from '../common/message'
-import { refs } from '../common/ref'
+import { getTerminalRef } from '../common/ref'
 import { redactCredential } from './agent-redaction'
 import { bookmarkSchemas } from '../../common/bookmark-schemas'
 import { getBookmarkType } from '../../common/bookmark-export-filter'
@@ -644,7 +644,7 @@ async function approveAgentTool (name, args, properties, signal) {
     const shell = foreground && !saved ? await getIdleShellType(args.tabId).catch(() => '') : ''
     try {
       // Read the target's live OSC cwd after any asynchronous SSH probe.
-      const tracker = refs.get('term-' + args.tabId)?.cmdAddon
+      const tracker = getTerminalRef(args.tabId)?.cmdAddon
       const cwd = tracker?.hasShellIntegration() ? tracker.getCwd() : ''
       allowRemember = !mentionsSensitivePath(args.command, cwd)
     } catch {

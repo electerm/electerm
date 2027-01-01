@@ -43,7 +43,7 @@ import {
 } from '../../common/click-rename'
 import { openTextEditor } from '../text-editor/open-text-editor'
 import { getAutoOpenCustomEditorCommand, openWatchedEditor } from '../text-editor/custom-editor'
-import { refsStatic, refs, filesRef } from '../common/ref'
+import { refsStatic, refs, filesRef, getTerminalRef } from '../common/ref'
 import iconsMap from '../sys-menu/icons-map'
 import message from '../common/message'
 import { offeredTabs } from '../../store/transfer-list'
@@ -673,7 +673,7 @@ export default class FileSection extends React.Component {
       rp = sftpPathForTerminal(rp)
     }
     this.props.tab.pane = paneMap.terminal
-    refs.get('term-' + this.props.tab.id)?.cd(rp)
+    getTerminalRef(this.props.tab.id)?.cd(rp)
   }
 
   fetchEditorText = async (path, type) => {

@@ -3,12 +3,12 @@
  */
 
 import { debounce } from 'lodash-es'
-import { refs } from '../components/common/ref'
+import { getTerminalRef } from '../components/common/ref'
 
 export default {
   /** @type {(delta: number) => void} */
   zoomTerminal: debounce(function (delta) {
-    const term = refs.get('term-' + window.store.activeTabId)
+    const term = getTerminalRef(window.store.activeTabId)
     if (!term) {
       return
     }

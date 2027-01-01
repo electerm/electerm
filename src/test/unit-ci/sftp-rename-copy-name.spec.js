@@ -20,7 +20,7 @@ function createJob (transfer, sep = '/') {
   const stubs = {
     react: require('react'),
     nanoid: { nanoid: () => 'ID' },
-    '../common/ref': { refs: { get: () => ({ sftp: { cp } }) }, refsTransfers: { add () {} } },
+    '../common/ref': { getSftpRef: () => ({ sftp: { cp } }), refsTransfers: { add () {} } },
     '../../common/constants': {
       typeMap: { local: 'local', remote: 'remote' },
       fileOperationsMap: { cp: 'cp' },

@@ -4,7 +4,7 @@
 
 import { createRef } from 'react'
 import { Component } from 'manate/react/class-components'
-import { refs, refsTabs } from '../common/ref'
+import { refsTabs, getTerminalRef } from '../common/ref'
 import {
   CloseOutlined,
   Loading3QuartersOutlined,
@@ -253,7 +253,7 @@ class Tab extends Component {
         label: e('duplicate'),
         extra: duplicateShortcut
       },
-      tab.status === statusMap.success && refs.get(`term-${tab.id}`)?.sshShareToken && {
+      tab.status === statusMap.success && getTerminalRef(tab.id)?.sshShareToken && {
         key: 'newTabOnSameConnection',
         icon: <iconsMap.CodeOutlined />,
         label: e('newTabOnSameConnection')

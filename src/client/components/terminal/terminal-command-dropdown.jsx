@@ -1,5 +1,5 @@
 import { Component } from 'manate/react/class-components'
-import { refsStatic, refs } from '../common/ref'
+import { refsStatic, getTerminalRef } from '../common/ref'
 import SuggestionItem from './cmd-item'
 import { aiSuggestionsCache } from '../../common/cache'
 import { appendMandatoryGuardrails } from '../ai/ai-guardrails'
@@ -34,7 +34,7 @@ export default class TerminalCmdSuggestions extends Component {
     // to finish before positioning the picker and listening for outside clicks.
     window.cancelAnimationFrame(this.restorePickerFrame)
     this.restorePickerFrame = window.requestAnimationFrame(() => {
-      refs.get('term-' + activeTabId)?.showPendingPasswordSuggestions()
+      getTerminalRef(activeTabId)?.showPendingPasswordSuggestions()
     })
   }
 
@@ -235,7 +235,7 @@ export default class TerminalCmdSuggestions extends Component {
 
   handleSelect = (item) => {
     const { activeTabId } = window.store
-    const terminal = refs.get('term-' + activeTabId)
+    const terminal = getTerminalRef(activeTabId)
     if (!terminal) {
       console.log('No active terminal found')
       this.closeSuggestions()

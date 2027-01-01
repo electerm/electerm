@@ -11,7 +11,7 @@ import BatchInput from './batch-input'
 import TransferFooter from './transfer-footer'
 import TerminalViewButton from './terminal-view-button'
 import encodes, { serialEncoding, serialEncodingOptions } from '../bookmark-form/common/encodes'
-import { refs, pendingTabMoves } from '../common/ref'
+import { pendingTabMoves, getTerminalRef } from '../common/ref'
 import Qm from '../quick-commands/quick-commands-select'
 import TriggerSessionModal from '../triggers/trigger-session-modal'
 import AIIcon from '../icons/ai-icon'
@@ -32,7 +32,7 @@ export default auto(function FooterEntry (props) {
   }
 
   function handleSwitchEncoding (encode) {
-    const term = refs.get('term-' + props.store.activeTabId)
+    const term = getTerminalRef(props.store.activeTabId)
     if (term) {
       term.switchEncoding(encode)
     }
@@ -133,7 +133,7 @@ export default auto(function FooterEntry (props) {
     // Other terminals keep live decoder overrides on the pane, not the tab.
     const current = serial
       ? serialEncoding(tab.encode)
-      : refs.get('term-' + tab?.id)?.encode || pendingTabMoves.get(tab)?.snapshot.encode || tab?.encode
+      : getTerminalRef(tab?.id)?.encode || pendingTabMoves.get(tab)?.snapshot.encode || tab?.encode
     const selectProps = {
       style: {
         minWidth: 30,
@@ -271,7 +271,7 @@ export default auto(function FooterEntry (props) {
         {showTerminal && !isLoading() && (
           <TerminalViewButton
             key={props.store.activeTabId}
-            pane={refs.get('term-' + props.store.activeTabId)}
+            pane={getTerminalRef(props.store.activeTabId)}
           />
         )}
         {showTerminal && renderEncodingInfo()}

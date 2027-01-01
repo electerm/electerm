@@ -26,7 +26,7 @@ import {
   terminalFtpType,
   terminalSpiceType
 } from '../../common/constants'
-import { pendingTabMoves, refs } from '../common/ref'
+import { pendingTabMoves, getTerminalRef } from '../common/ref'
 import { isTerminalMoving } from '../../store/quick-command'
 import message from '../common/message'
 import DragHandle from '../common/drag-handle'
@@ -451,7 +451,7 @@ export default class SessionWrapper extends Component {
   }
 
   toggleKeepalive = () => {
-    const term = refs.get('term-' + this.props.tab.id)
+    const term = getTerminalRef(this.props.tab.id)
     if (isTerminalMoving(this.props.tab.id, term)) {
       return message.warning('Wait for the tab to finish moving before changing keepalive.')
     }
@@ -464,17 +464,17 @@ export default class SessionWrapper extends Component {
   }
 
   handleExitGracefully = () => {
-    refs.get('term-' + this.props.tab.id)?.exitGracefully()
+    getTerminalRef(this.props.tab.id)?.exitGracefully()
   }
 
   handleOpenSearch = () => {
-    refs.get('term-' + this.props.tab.id)?.toggleSearch()
+    getTerminalRef(this.props.tab.id)?.toggleSearch()
   }
 
   // touch-only: the toolbar menu icon opens the same context menu a right
   // click (or a long press) does, anchored just below the icon itself
   handleOpenContextMenu = (evt) => {
-    const term = refs.get('term-' + this.props.tab.id)
+    const term = getTerminalRef(this.props.tab.id)
     if (!term) {
       return
     }
@@ -483,7 +483,7 @@ export default class SessionWrapper extends Component {
   }
 
   handleZoomFontSize = (v) => {
-    const term = refs.get('term-' + this.props.tab.id)
+    const term = getTerminalRef(this.props.tab.id)
     if (!term?.term) {
       return
     }
@@ -501,12 +501,12 @@ export default class SessionWrapper extends Component {
       }
       return { terminalOverrides }
     }, () => {
-      refs.get('term-' + this.props.tab.id)?.term?.focus()
+      getTerminalRef(this.props.tab.id)?.term?.focus()
     })
   }
 
   toggleWrap = () => {
-    const termRef = refs.get('term-' + this.props.tab.id)
+    const termRef = getTerminalRef(this.props.tab.id)
     if (!termRef?.term) {
       return
     }

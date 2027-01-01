@@ -3,7 +3,7 @@ import Modal from '../components/common/modal'
 import { debounce } from 'lodash-es'
 import { mobileBreakpoint, splitMap } from '../common/constants/layout.js'
 import { settingSyncId } from '../common/constants/settings.js'
-import { refs, refsStatic } from '../components/common/ref'
+import { refsStatic, getTerminalRef } from '../components/common/ref'
 import { requireTermOfUse } from '../common/term-of-use'
 import * as appWindow from '../services/window.js'
 
@@ -53,7 +53,7 @@ export default {
   }),
 
   toggleTerminalSearch () {
-    if (!window.store.termSearchOpen && refs.get('term-' + window.store.activeTabId)?.isViewPaused()) return
+    if (!window.store.termSearchOpen && getTerminalRef(window.store.activeTabId)?.isViewPaused()) return
     const now = Date.now()
     if (window.lastToggleTerminalSearch && now - window.lastToggleTerminalSearch < 300) {
       return

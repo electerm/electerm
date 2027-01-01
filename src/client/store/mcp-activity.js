@@ -1,4 +1,4 @@
-import { refs } from '../components/common/ref.js'
+import { getTerminalRef } from '../components/common/ref.js'
 import { isTerminalMoving } from './quick-command.js'
 
 // Reflect MCP activity on the tab title via tab.mcpStatus
@@ -46,7 +46,7 @@ export function currentTerminal (tabId) {
   if (!tabId) throw new Error('No active terminal')
   const tab = findMcpTab(tabId)
   if (!tab) throw new Error(`Tab not found: ${tabId}`)
-  const term = refs.get('term-' + tabId)
+  const term = getTerminalRef(tabId)
   if (isTerminalMoving(tabId, term)) {
     throw new Error('The terminal tab is moving. Retry in its current window.')
   }
