@@ -1,7 +1,7 @@
 import { Component } from 'react'
 import copy from 'json-deep-copy'
 import { isFunction } from 'lodash-es'
-import { transferHistoryEntry, transferRefId } from '../../models/transfer.js'
+import { transferHistoryEntry, transferRefId } from '../../models/transfer.ts'
 import { typeMap, fileOperationsMap, fileActions } from '../../common/constants'
 import format, { transferProgress } from './transfer-speed-format'
 import { transferChannel, renameTarget } from './transfer-actions.js'

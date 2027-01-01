@@ -1,6 +1,6 @@
 import { PureComponent, createRef } from 'react'
 import { createTerm } from '../terminal/terminal-apis'
-import { graphicsSessionOptions } from '../../models/session.js'
+import { graphicsSessionOptions } from '../../models/session.ts'
 import { graphicsTarget } from '../terminal/terminal-transport.js'
 import { handleErr } from '../../common/fetch'
 import {

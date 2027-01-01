@@ -54,7 +54,21 @@ const defaultValues = {
   }
 }
 
-const requiredFields = {
+type Defaults = typeof defaultValues
+type Options = Defaults['ssh'] & Defaults['telnet'] & Defaults['serial'] &
+  Defaults['vnc'] & Defaults['rdp'] & Defaults['ftp']
+
+type InputOptions = {
+  [K in Exclude<keyof Options, 'port'>]?: Options[K] | null
+} & {
+  type?: string | null
+  port?: string | number | null
+  hasHopping?: boolean
+  connectionHoppings?: readonly object[] | null
+}
+
+type RequiredField = 'host' | 'path' | 'url'
+const requiredFields: Partial<Record<string, RequiredField[]>> = {
   ssh: ['host'],
   telnet: ['host'],
   serial: ['path'],
@@ -69,23 +83,37 @@ const requiredFields = {
   connectionHoppingsItem: []
 }
 
-export function fixBookmarkData (data) {
+// Protocol options may be filled in or replaced when null. Preserve
+// application-specific fields without promising a default for every protocol.
+type FixedBookmark<T> = Omit<T, keyof Options | 'type' | 'hasHopping'> & {
+  [K in keyof Options]?: Options[K] | (K extends keyof T ? T[K] : never)
+} & {
+  type: string
+  hasHopping?: boolean
+}
+
+interface FixBookmarkData {
+  <T extends object> (data: T & InputOptions): FixedBookmark<T>
+  <T extends string | number | boolean | null | undefined> (data: T): T
+}
+
+export const fixBookmarkData = ((data: unknown) => {
   if (!data || typeof data !== 'object') {
     return data
   }
 
-  const type = data.type || 'ssh'
+  const type = (data as InputOptions).type || 'ssh'
   if (!requiredFields[type]) {
     return data
   }
 
-  const fixed = { ...data }
+  const fixed: InputOptions & Record<string, unknown> = { ...data }
 
   if (!fixed.type) {
     fixed.type = type
   }
 
-  const defaults = defaultValues[type] || {}
+  const defaults = defaultValues[type as keyof Defaults] || {}
   for (const [key, value] of Object.entries(defaults)) {
     if (fixed[key] === undefined || fixed[key] === null) {
       fixed[key] = type === 'ssh' && key === 'authType' ? inferSshAuthType(fixed) : value
@@ -97,9 +125,9 @@ export function fixBookmarkData (data) {
   }
 
   return fixed
-}
+}) as FixBookmarkData
 
-export function validateBookmarkData (data) {
+export function validateBookmarkData (data: unknown) {
   if (!data || typeof data !== 'object') {
     return {
       valid: false,
@@ -114,17 +142,17 @@ export function validateBookmarkData (data) {
   }
 }
 
-export function getMissingRequiredFields (data) {
+export function getMissingRequiredFields (data: unknown): RequiredField[] {
   if (!data || typeof data !== 'object') {
     return []
   }
 
-  const type = data.type || 'ssh'
+  const type = (data as InputOptions).type || 'ssh'
   const required = requiredFields[type] || []
-  const missing = []
+  const missing: RequiredField[] = []
 
   for (const field of required) {
-    if (!data[field]) {
+    if (!(data as Record<string, unknown>)[field]) {
       missing.push(field)
     }
   }

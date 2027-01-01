@@ -22,7 +22,7 @@ import getInitItem from '../../common/init-setting-item'
 import testCon from '../../common/test-connection'
 import getProxy from '../../common/get-proxy'
 import generateTabId from '../../common/id-with-stamp.js'
-import { tabFromBookmark } from '../../models/tab.js'
+import { tabFromBookmark } from '../../models/tab.ts'
 import { isValidIP } from '../../common/is-ip'
 import { action as manateAction } from 'manate'
 

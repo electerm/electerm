@@ -1,0 +1,46 @@
+import { fixBookmarkData, validateBookmarkData } from '../../client/models/bookmark.ts'
+import { tabFromBookmark, tabFromConnection, reopenTab } from '../../client/models/tab.ts'
+import { transferTabs, transferRefId, transferHistoryEntry } from '../../client/models/transfer.ts'
+
+const source = { id: 7, host: 'host', port: null, title: 'saved', provider: { enabled: true } }
+const fixed = fixBookmarkData(source)
+fixed.type.toUpperCase()
+fixed.provider.enabled satisfies boolean
+fixed.port satisfies number | string | null | undefined
+// @ts-expect-error An input port of null can be replaced with a default.
+fixed.port satisfies null
+fixBookmarkData(null) satisfies null
+validateBookmarkData(null).errors[0].toUpperCase()
+
+const live = tabFromConnection(source, 'live')
+live.id.toUpperCase()
+live.status satisfies 'processing'
+live.pane satisfies 'terminal'
+const tab = tabFromBookmark(source, 'tab', { batch: 0 })
+tab.srcId.toFixed()
+tab.batch.toFixed()
+tab.provider.enabled satisfies boolean
+const draft = tabFromBookmark({ title: 'draft' }, 'temp', { batch: 1, saved: false })
+// @ts-expect-error A form draft need not have a saved source.
+draft.srcId.toString()
+const changes: { id?: number } = {}
+const reopened = reopenTab({ ...tab, oscTitle: 'old', _reloadState: { old: true } }, changes, { cwd: '/new' })
+reopened._reloadState?.cwd.toUpperCase()
+// @ts-expect-error An optional replacement ID may leave the original string in place.
+reopened.id?.toFixed()
+// @ts-expect-error The old title does not carry across sessions.
+reopened.oscTitle.toUpperCase()
+// @ts-expect-error Only the new screen is available.
+reopened._reloadState?.old.valueOf()
+
+const job = { id: 'tx', tabId: 1, fromFile: { size: 42 }, next: { id: 'next' } }
+transferTabs(job) satisfies (number | string)[]
+transferRefId(job).toUpperCase()
+const success = transferHistoryEntry(job, 12, { startTime: 1, size: 7, speed: '7B/s' })
+success.next satisfies null
+success.fromFile.size.toFixed()
+const failure = transferHistoryEntry(job, 13, { error: 'failed' })
+failure.next.id.toUpperCase()
+failure.error.toUpperCase()
+// @ts-expect-error An error does not carry success statistics.
+failure.speed.toString()

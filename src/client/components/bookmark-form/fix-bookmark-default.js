@@ -4,4 +4,4 @@ export {
   fixBookmarkData,
   getMissingRequiredFields,
   validateBookmarkData
-} from '../../models/bookmark.js'
+} from '../../models/bookmark.ts'

@@ -1,5 +1,5 @@
 import uid from './id-with-stamp.js'
-import { tabFromConnection } from '../models/tab.js'
+import { tabFromConnection } from '../models/tab.ts'
 
 const e = window.translate
 window.et.tabCount = 0
