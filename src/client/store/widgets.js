@@ -11,7 +11,7 @@ import {
 } from '../common/constants'
 import getInitItem from '../common/init-setting-item'
 import deepCopy from 'json-deep-copy'
-import { noteWidgets } from '../common/credential-provider.jsx'
+import { noteWidgets } from '../common/credential-provider.tsx'
 import { safeGetItemJSON, safeSetItemJSON } from '../common/safe-local-storage'
 import { currentLang, localizeWidgetInfo } from '../common/widget-i18n'
 

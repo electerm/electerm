@@ -1,4 +1,4 @@
-import { terminalRemoteLabel } from './constants'
+import { terminalRemoteLabel } from './constants/connection.ts'
 import defaultSettings from './default-setting.ts'
 
 /**
@@ -9,7 +9,7 @@ import defaultSettings from './default-setting.ts'
  * they are always visible / conditionally rendered and not part of the
  * customizable set.
  */
-export const leftSidebarIconOptions = [
+const icons = [
   { id: 'newBookmark', text: 'newBookmark' },
   { id: 'bookmarks', text: 'bookmarks' },
   { id: 'quickConnect', text: 'quickConnect' },
@@ -18,23 +18,23 @@ export const leftSidebarIconOptions = [
   { id: 'setting', text: 'setting' },
   { id: 'settingSync', text: 'settingSync' },
   { id: 'widgets', text: 'widgets' }
-].filter(icon => !icon.desktopOnly || !window.et.isWebApp)
+] as const
+
+export const leftSidebarIconOptions = icons.filter(icon => !('desktopOnly' in icon) || !window.et.isWebApp)
 
 // valid ids, for sanitizing persisted/synced config
-export const leftSidebarIconIds = new Set(leftSidebarIconOptions.map(o => o.id))
+export const leftSidebarIconIds: ReadonlySet<string> = new Set(leftSidebarIconOptions.map(o => o.id))
 
 /**
  * returns a clean, ordered list of icon ids from a possibly-untrusted value:
  * unknown ids dropped, missing default ids left to the user's choice.
  */
-export function normalizeLeftSideBarIcons (value) {
+export function normalizeLeftSideBarIcons (value?: unknown) {
   const defaults = defaultSettings.leftSideBarIcons
-  if (!Array.isArray(value) || !value.length) {
-    value = defaults
-  }
+  const ids: readonly unknown[] = Array.isArray(value) && value.length ? value : defaults
   // The web client shares the desktop defaults but cannot host a session.
-  if (window.et.isWebApp && value.length === defaults.length && defaults.every((id, i) => id === value[i])) {
+  if (window.et.isWebApp && ids.length === defaults.length && defaults.every((id, i) => id === ids[i])) {
     return defaults.map(id => id === 'remoteHost' ? 'terminalThemes' : id)
   }
-  return value.filter(id => leftSidebarIconIds.has(id))
+  return ids.filter((id): id is string => typeof id === 'string' && leftSidebarIconIds.has(id))
 }

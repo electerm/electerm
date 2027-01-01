@@ -13,4 +13,5 @@ export const messageIcons = {
   error: <CloseCircleFilled className='msg-icon error' />
 }
 
-export const getMessageIcon = (type) => messageIcons[type] || messageIcons.info
+export const getMessageIcon = (type: string) =>
+  Object.hasOwn(messageIcons, type) ? messageIcons[type as keyof typeof messageIcons] : messageIcons.info

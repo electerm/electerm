@@ -101,6 +101,7 @@ type InstallReply = { id: string, source: string, registryId: string } & (
 )
 
 interface AsyncCommands {
+  callWidgetFunc(id: string, method: string, ...args: unknown[]): unknown
   importWidgetFromRegistry(record: RegistryRecord, overwrite: boolean): InstallReply
   loadInitData(names: readonly DbName[]): StartupTables | undefined
   saveAIChatImageTurn(row: { _id: string, chatSessionId: string, attachments: readonly Attachment[] }): { attachments: Attachment[] } | undefined

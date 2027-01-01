@@ -5,13 +5,13 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
 import wait from '../../common/wait'
 import TermInteractiveUI from './terminal-interactive-ui'
-import ExternalLink from '../common/external-link.jsx'
+import ExternalLink from '../common/external-link.tsx'
 import { notification } from '../common/notification'
 import {
   markNeedsInteractiveInput,
   clearNeedsInteractiveInput
 } from './interactive-prompt-state.js'
-import { rememberTyped } from '../../common/credential-provider.jsx'
+import { rememberTyped } from '../../common/credential-provider.tsx'
 
 // x11 warnings already shown, keyed by message text
 const shownX11Warnings = new Set()

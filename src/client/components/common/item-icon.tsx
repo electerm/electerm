@@ -5,12 +5,20 @@
  * icon file, a local file, or the colour. A stored remote URL is not fetched.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { parseIcon } from '../../common/icon-value'
 import { builtinIconUrl, loadFileIcon } from '../../common/icon-assets'
 import './item-icon.styl'
 
 export const itemIconDefaultColor = '#0088cc'
+
+interface ItemIconProps {
+  icon?: string
+  color?: string
+  size?: number
+  fallback?: ReactNode
+  className?: string
+}
 
 export default function ItemIcon ({
   icon,
@@ -18,7 +26,7 @@ export default function ItemIcon ({
   size = 14,
   fallback,
   className
-}) {
+}: ItemIconProps) {
   const parsed = parseIcon(icon)
   const filePath = parsed && parsed.type === 'file' ? parsed.path : ''
   const [fileSrc, setFileSrc] = useState('')

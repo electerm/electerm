@@ -11,7 +11,7 @@ import {
   ReloadOutlined
 } from '@ant-design/icons'
 import * as ls from '../../common/safe-local-storage'
-import { credentialsFromProvider } from '../../common/credential-provider.jsx'
+import { credentialsFromProvider } from '../../common/credential-provider.tsx'
 import { credentialOptions } from '../../common/credential-provider-utils.ts'
 import RemoteFloatControl from '../common/remote-float-control'
 import RemoteSessionShell from '../common/remote-session-shell'

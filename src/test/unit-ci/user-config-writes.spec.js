@@ -3,20 +3,11 @@ const assert = require('node:assert/strict')
 const Module = require('node:module')
 
 test('web keeps Themes in the default sidebar and hides Remote in custom layouts', async t => {
-  const hook = Module.registerHooks({
-    resolve (name, context, next) {
-      if (name === './constants') {
-        return { shortCircuit: true, url: 'data:text/javascript,export const terminalRemoteLabel="Electerm Remote"' }
-      }
-      return next(name, context)
-    }
-  })
   global.window = { et: { isWebApp: true } }
   t.after(() => {
-    hook.deregister()
     delete global.window
   })
-  const { normalizeLeftSideBarIcons, leftSidebarIconIds } = await import('../../client/common/left-sidebar-icon-defs.js')
+  const { normalizeLeftSideBarIcons, leftSidebarIconIds } = await import('../../client/common/left-sidebar-icon-defs.ts')
   const { default: defaults } = await import('../../client/common/default-setting.ts')
   const web = ['bookmarks', 'quickConnect', 'terminalThemes', 'setting', 'settingSync', 'widgets']
   assert.equal(leftSidebarIconIds.has('remoteHost'), false)

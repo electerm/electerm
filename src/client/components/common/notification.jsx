@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import { CloseOutlined, CopyOutlined } from '@ant-design/icons'
 import classnames from 'classnames'
 import generateId from '../../common/uid'
-import { messageIcons } from '../../common/icon-helpers.jsx'
+import { messageIcons } from '../../common/icon-helpers.tsx'
 import { copy } from '../../common/clipboard'
 import './notification.styl'
 

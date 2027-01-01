@@ -2,11 +2,21 @@
  * theme control
  */
 
+import type { Identified } from './bookmark-types'
 import download from '../common/download'
-import sanitizeFilename from './sanitize-filename'
-import {
-  defaultTheme
-} from './theme-defaults'
+import sanitizeFilename from './sanitize-filename.ts'
+import { defaultTheme } from './theme-defaults.ts'
+
+interface ParsedTheme {
+  name?: string
+  themeConfig: Record<string, string | undefined>
+  uiThemeConfig: Record<string, string | undefined>
+}
+
+export interface TerminalTheme extends ParsedTheme, Identified {
+  name: string
+  onlineId?: string
+}
 
 const e = window.translate
 const terminalPrefix = 'terminal:'
@@ -55,7 +65,7 @@ export const validThemeProps = [
 /**
  * build new theme
  */
-export const buildNewTheme = (theme = defaultTheme()) => {
+export const buildNewTheme = (theme: ParsedTheme & Partial<Identified> = defaultTheme()) => {
   return Object.assign(
     theme,
     {
@@ -67,11 +77,8 @@ export const buildNewTheme = (theme = defaultTheme()) => {
 
 /**
  * convert theme object to themeText
- * @param {object} themeObj
- * @param {boolean} withName
- * @return {string}
  */
-export const convertThemeToText = (themeObj = {}, withName = false) => {
+export const convertThemeToText = (themeObj: Partial<TerminalTheme> | null = {}, withName = false) => {
   const theme = themeObj || {}
   const { themeConfig = {}, name, uiThemeConfig = {} } = theme
   const begin = withName
@@ -91,11 +98,9 @@ export const convertThemeToText = (themeObj = {}, withName = false) => {
 
 /**
  * convert themeText to themeConfig object
- * @param {string} themeTxt
- * @return {object}
  */
-export const convertTheme = (themeTxt) => {
-  return themeTxt.split('\n').reduce((prev, line) => {
+export const convertTheme = (themeTxt: string) => {
+  return themeTxt.split('\n').reduce<ParsedTheme>((prev, line) => {
     let [key = '', value = ''] = line.split('=')
     key = key.trim()
     value = value.trim()
@@ -123,11 +128,11 @@ export const convertTheme = (themeTxt) => {
   })
 }
 
-export function validateThemeText (text, allowedProps = validThemeProps) {
+export function validateThemeText (text: unknown, allowedProps: readonly string[] = validThemeProps) {
   if (typeof text !== 'string') throw new Error('Expected theme text')
   if (text.length > maxThemeTextLength) throw new Error(maxThemeTextLength + ' chars max')
-  const colors = new Map()
-  const errors = []
+  const colors = new Map<string, string | undefined>()
+  const errors: string[] = []
   for (const line of text.split('\n')) {
     if (!line.trim()) continue
     const [key, value] = line.split('=').map(part => part.trim())
@@ -151,18 +156,14 @@ export function validateThemeText (text, allowedProps = validThemeProps) {
   return theme
 }
 
-export function themeFromText (text) {
+export function themeFromText (text: string) {
   const converted = convertTheme(text)
   converted.themeConfig.background = converted.uiThemeConfig.main
   return converted
 }
 
-/**
- * verify theme config
- * @param {object} themeConfig
- * @return {array} extra keys
- */
-export const verifyTheme = (themeConfig) => {
+/** Return keys missing from the default terminal palette. */
+export const verifyTheme = (themeConfig: Record<string, unknown>) => {
   const keysRight = Object.keys(defaultTheme().themeConfig)
   const keys = Object.keys(themeConfig)
   const extraKeys = keys.filter(k => !keysRight.includes(k))
@@ -171,9 +172,8 @@ export const verifyTheme = (themeConfig) => {
 
 /**
  * export theme as txt
- * @param {object} item
  */
-export const exportTheme = (item) => {
+export const exportTheme = (item: TerminalTheme) => {
   // The form holds a snapshot. Prefer the latest saved version after edits.
   const theme = window.store.getTerminalThemes().find(t => t.id === item.id) || item
   const text = convertThemeToText(theme, true)

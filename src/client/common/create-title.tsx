@@ -8,7 +8,31 @@ import {
   terminalRemoteType
 } from './constants'
 import { maskIPv4 } from './is-ip.ts'
-import ItemIcon from '../components/common/item-icon.jsx'
+import ItemIcon from '../components/common/item-icon.tsx'
+
+interface TitleTag {
+  color?: string
+  icon?: string
+}
+
+interface TitleItem extends TitleTag {
+  host?: string
+  port?: string | number
+  username?: string
+  title?: string
+  type?: string
+  url?: string
+  path?: string
+  from?: string
+  mcpStatus?: string
+  connectionHoppings?: readonly unknown[]
+  sshTunnels?: readonly { sshTunnel?: string | null, sshTunnelRemoteHost?: string | null }[]
+}
+
+interface TitleOptions {
+  hideIP?: boolean
+  onlyShowTitleInTab?: boolean
+}
 
 const e = window.translate
 
@@ -20,7 +44,7 @@ function maskHost (hostOrIp = '') {
   }
 }
 
-export default function createTitle (res, hide = true, config = window.store.config) {
+export default function createTitle (res: TitleItem | null | undefined, hide = true, config: TitleOptions = window.store.config) {
   if (!res) {
     return ''
   }
@@ -35,7 +59,7 @@ export default function createTitle (res, hide = true, config = window.store.con
   // title. One without a title is left alone and keeps the host/user fallback,
   // otherwise the tab would read as empty.
   const onlyTitle = title && config.onlyShowTitleInTab
-  let f = title
+  let f: string | undefined = title
     ? `${title}` + (extra && !onlyTitle ? ` - ${extra}` : '')
     : extra
   if (type === terminalRemoteType && hide && config.hideIP) f = maskIPv4(f)
@@ -65,9 +89,8 @@ export default function createTitle (res, hide = true, config = window.store.con
 /**
  * Icon (or colour) shown before the name of a bookmark, a bookmark group or a
  * tab. The icon wins when the item has one.
- * @param {{color?: string, icon?: string}} obj
  */
-export function createTitleTag (obj) {
+export function createTitleTag (obj: TitleTag) {
   const { color, icon } = obj
   if (!color && !icon) {
     return null
@@ -87,7 +110,7 @@ export function createTitleTag (obj) {
   )
 }
 
-export function createTitleWithTag (obj) {
+export function createTitleWithTag (obj: TitleItem) {
   return (
     <span className='tab-title'>
       {createTitleTag(obj)} {createTitle(obj)}

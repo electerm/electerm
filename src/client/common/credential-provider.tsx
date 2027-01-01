@@ -29,6 +29,9 @@ import { PlusOutlined } from '@ant-design/icons'
 import Modal from '../components/common/modal'
 import { notification } from '../components/common/notification'
 import {
+  type Credentials,
+  type PromptOptions,
+  type ProviderTab,
   providerOf,
   credentialTarget,
   promptAnswer,
@@ -38,14 +41,43 @@ import {
 
 const e = window.translate
 
-let cached = null
+type Provider = NonNullable<ReturnType<typeof providerOf>>
+type Tab = ProviderTab & { id?: string }
+type Target = ReturnType<typeof credentialTarget>
+interface Login { login: string, password: string }
+type LookupRequest = Target & { uuid?: string }
+type SaveRequest = Login & { target: Target, uuid?: string }
+
+interface Entry {
+  uuid?: string | null
+  name?: string | null
+  login?: string | null
+  password?: string | null
+}
+
+interface Served {
+  username?: string
+  password: string
+  uuid: string
+  newEntry?: never
+  declined?: never
+}
+
+type Answer = Served | null | (
+  { password?: never, username?: never, uuid?: never } & (
+    | { newEntry: true, declined?: never }
+    | { declined: true, newEntry?: never }
+  )
+)
+
+let cached: Provider | null = null
 
 /**
  * The provider widget, from the widget list.
  * @param {object[]} [widgets] a fresh listWidgets result
  * @return {{id, name, get, save}|null}
  */
-export function noteWidgets (widgets) {
+export function noteWidgets (widgets?: Parameters<typeof providerOf>[0]) {
   cached = providerOf(widgets)
   // observed, so an open bookmark form shows the switch as soon as it is known
   const name = cached ? cached.name : ''
@@ -68,27 +100,48 @@ async function currentProvider () {
   }
 }
 
-const call = (provider, fn, ...args) => window.pre.runGlobalAsync('callWidgetFunc', provider.id, fn, ...args)
+// Widget functions can return arbitrary data. Narrow each reply before using
+// it in the chooser or handing it to a connection.
+function isRecord (value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isEntry (value: unknown): value is Entry {
+  return isRecord(value) &&
+    (value.uuid == null || typeof value.uuid === 'string') &&
+    (value.name == null || typeof value.name === 'string') &&
+    (value.login == null || typeof value.login === 'string') &&
+    (value.password == null || typeof value.password === 'string')
+}
+
+function call (provider: Provider, fn: string, data: LookupRequest | SaveRequest) {
+  return window.pre.runGlobalAsync('callWidgetFunc', provider.id, fn, data).then(
+    result => isRecord(result) ? result : null,
+    (err: unknown): Record<string, unknown> => ({ error: isRecord(err) ? err.message : undefined })
+  )
+}
 
 const NEW_ENTRY = 'new'
 
 // per tab: the answer used last, so reconnecting a tab does not ask again
 const RECENT_TTL = 10 * 60 * 1000
 const RECENT_MAX = 20
-const recent = new Map()
+const recent = new Map<string, Served & { host?: string, at: number }>()
 
-function remember (tab, creds) {
+function remember (tab: Tab, creds: Served) {
   if (!tab.id || !creds?.password) {
     return
   }
   recent.set(tab.id, { host: tab.host, at: Date.now(), ...creds })
   if (recent.size > RECENT_MAX) {
-    recent.delete(recent.keys().next().value)
+    const oldest = recent.keys().next()
+    if (!oldest.done) recent.delete(oldest.value)
   }
 }
 
-function recall (tab) {
-  const r = tab.id && recent.get(tab.id)
+function recall (tab: Tab) {
+  if (!tab.id) return null
+  const r = recent.get(tab.id)
   if (!r) {
     return null
   }
@@ -104,13 +157,13 @@ let lastError = { text: '', at: 0 }
 
 // the IPC layer wraps a widget's error in its own text ("Error invoking remote
 // method 'async': Error: ..."): show the part the widget wrote
-function readableError (error) {
+function readableError (error: unknown) {
   return String(error || '')
     .replace(/^Error invoking remote method '[^']+':\s*/, '')
     .replace(/^Error:\s*/, '')
 }
 
-function warn (provider, error) {
+function warn (provider: Provider, error: unknown) {
   const text = readableError(error)
   const now = Date.now()
   if (text === lastError.text && now - lastError.at < 10000) {
@@ -128,15 +181,16 @@ function warn (provider, error) {
  * The user's choice: an entry, NEW_ENTRY or null (connect without it).
  * No text of its own: the widget name and the URL are data, the button an icon.
  */
-function chooseEntry (provider, { url, entries = [], alternatives = [] }, target) {
-  const where = url || `${target.host}${target.port ? ':' + target.port : ''}`
-  return new Promise(resolve => {
-    const ref = {}
-    const done = v => {
-      ref.modal.destroy()
+function chooseEntry (provider: Provider, res: Record<string, unknown>, target: Target) {
+  const entries: unknown[] = Array.isArray(res.entries) ? res.entries : []
+  const alternatives: unknown[] = Array.isArray(res.alternatives) ? res.alternatives : []
+  const where = (typeof res.url === 'string' && res.url) || `${target.host}${target.port ? ':' + target.port : ''}`
+  return new Promise<Entry | typeof NEW_ENTRY | null>(resolve => {
+    const done = (v: Entry | typeof NEW_ENTRY) => {
+      modal.destroy()
       resolve(v)
     }
-    const list = items => items.map(entry => (
+    const list = (items: readonly unknown[]) => items.map(entry => isEntry(entry) && (
       <Button
         key={entry.uuid || entry.login}
         block
@@ -148,7 +202,7 @@ function chooseEntry (provider, { url, entries = [], alternatives = [] }, target
     ))
     // confirm with no cancel button: one footer button (the existing "cancel"
     // key) and Esc/mask still settle the promise, so no connect waits forever
-    ref.modal = Modal.confirm({
+    const modal = Modal.confirm({
       title: `${provider.name} · ${where}`,
       content: (
         <div className='pd1y'>
@@ -185,19 +239,19 @@ function chooseEntry (provider, { url, entries = [], alternatives = [] }, target
  * one, then the provider answers a second call for that uuid.
  * @return {Promise<{username, password, uuid}|null>}
  */
-async function entryCredentials (provider, target, entry, tab) {
+async function entryCredentials (provider: Provider, target: Target, entry: Entry, tab: Tab) {
   let password = entry.password
   if (password === undefined && entry.uuid) {
     const res = await call(provider, provider.get, {
       ...target,
       uuid: entry.uuid
-    }).catch(err => ({ error: err.message }))
+    })
     if (res?.error) {
       warn(provider, res.error)
       return null
     }
     const pick = res?.pick
-    password = pick && typeof pick === 'object' ? pick.password : undefined
+    password = isRecord(pick) && typeof pick.password === 'string' ? pick.password : undefined
   }
   if (!password) {
     return null
@@ -220,7 +274,7 @@ async function entryCredentials (provider, target, entry, tab) {
  * - { declined: true }: the user chose to connect without it
  * - null: not asked (no opt-in, no provider, nothing found, provider failed)
  */
-export async function credentialsFromProvider (tab) {
+export async function credentialsFromProvider (tab: Tab): Promise<Answer> {
   if (!wantsProvider(tab)) {
     return null
   }
@@ -234,7 +288,6 @@ export async function credentialsFromProvider (tab) {
   }
   const target = credentialTarget(tab)
   const res = await call(provider, provider.get, target)
-    .catch(err => ({ error: err.message }))
   if (res?.error) {
     warn(provider, res.error)
     return null
@@ -248,14 +301,14 @@ export async function credentialsFromProvider (tab) {
   if (entry === NEW_ENTRY) {
     return { newEntry: true }
   }
-  if (!entry) {
+  if (!isEntry(entry)) {
     return res.pick === 'choose' ? { declined: true } : null
   }
   return entryCredentials(provider, target, entry, tab)
 }
 
 // tab id -> { username, password } typed at a prompt, until the tab connected
-const typed = new Map()
+const typed = new Map<string, Credentials>()
 
 /**
  * From the prompt dialog: remember a typed user name / password.
@@ -263,7 +316,7 @@ const typed = new Map()
  * @param {object} options the prompt (session-interactive options)
  * @param {string[]} results the answers
  */
-export function rememberTyped (tabId, options, results) {
+export function rememberTyped (tabId: string | undefined, options: PromptOptions | undefined, results: readonly string[]) {
   if (!cached?.save || !tabId) {
     return
   }
@@ -274,32 +327,32 @@ export function rememberTyped (tabId, options, results) {
 }
 
 // the typed credentials of `tab`, null without a password
-function takeTyped (tab, creds) {
-  const t = creds || typed.get(tab.id)
-  typed.delete(tab.id)
+function takeTyped (tab: Tab, creds?: Credentials) {
+  const t = creds || (tab.id ? typed.get(tab.id) : undefined)
+  if (tab.id) typed.delete(tab.id)
   if (!cached?.save || !t?.password) {
     return null
   }
   return { login: t.username || tab.username || '', password: t.password }
 }
 
-async function save (provider, tab, { login, password }, uuid) {
+async function save (provider: Provider, tab: Tab, { login, password }: Login, uuid?: string) {
   const res = await call(provider, provider.save, {
     target: credentialTarget(tab),
     login,
     password,
     ...(uuid ? { uuid } : {})
-  }).catch(err => ({ error: err.message }))
+  })
   if (res?.ok) {
     notification.success({
       message: provider.name,
-      description: res.url || '',
+      description: typeof res.url === 'string' ? res.url : '',
       duration: 3
     })
   } else {
     notification.error({
       message: provider.name,
-      description: res?.error || tab.host
+      description: res?.error ? String(res.error) : tab.host
     })
   }
 }
@@ -309,7 +362,7 @@ async function save (provider, tab, { login, password }, uuid) {
  * @param {object} tab
  * @param {object} [creds] credentials typed elsewhere (rdp form)
  */
-export function saveToProvider (tab, creds) {
+export function saveToProvider (tab: Tab, creds?: Credentials) {
   const provider = cached
   const t = takeTyped(tab, creds)
   if (t && provider?.save) {
@@ -324,7 +377,7 @@ export function saveToProvider (tab, creds) {
  * @param {object} tab
  * @param {object} [creds] credentials typed elsewhere (rdp form)
  */
-export function offerSaveToProvider (tab, creds) {
+export function offerSaveToProvider (tab: Tab, creds?: Credentials) {
   const provider = cached
   if (!provider?.save) {
     return
@@ -367,7 +420,7 @@ export function offerSaveToProvider (tab, creds) {
  * @param {{newEntry?, declined?}} [creds] what credentialsFromProvider answered
  * @param {object} [typedCreds] credentials typed in a form (rdp)
  */
-export function connectedToProvider (tab, creds, typedCreds) {
+export function connectedToProvider (tab: Tab, creds?: Answer, typedCreds?: Credentials) {
   if (creds?.newEntry) {
     saveToProvider(tab, typedCreds)
     return

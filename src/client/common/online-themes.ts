@@ -1,21 +1,41 @@
 import equal from 'fast-deep-equal'
-import generate from './uid'
-import { defaultTheme } from './theme-defaults'
-import { convertThemeToText, maxThemeNameLength, maxThemeTextLength } from './terminal-theme'
+import generate from './uid.ts'
+import { defaultTheme } from './theme-defaults.ts'
+import { convertThemeToText, maxThemeNameLength, maxThemeTextLength, type TerminalTheme } from './terminal-theme.ts'
+
+interface OnlineTheme extends TerminalTheme {
+  id: string
+  onlineId: string
+  type: 'online'
+  readonly: true
+  likeCount: number
+  uiThemeConfig: Record<string, string>
+  themeConfig: Record<string, string>
+}
+
+interface ThemeStore {
+  terminalThemes: readonly TerminalTheme[]
+  setTheme(id: TerminalTheme['id']): void
+  addTheme(theme: TerminalTheme): void
+}
 
 const themeSite = 'https://theme.electerm.org'
 
-export function themeUrl (onlineId) {
+export function themeUrl (onlineId?: string) {
   return onlineId ? `${themeSite}/theme/${encodeURIComponent(onlineId)}` : themeSite
+}
+
+function isRecord (value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
 // Community palettes become CSS variables. Accept only known color slots and
 // literal colors, never arbitrary properties or CSS from a published theme.
-function palette (source, defaults, allowAlpha = false) {
-  const colors = {}
-  let context
+function palette (source: Record<string, unknown>, defaults: Record<string, string>, allowAlpha = false) {
+  const colors: Record<string, string> = {}
+  let context: globalThis.CanvasRenderingContext2D | null = null
   for (const key of Object.keys(defaults)) {
-    const raw = source?.[key] ?? defaults[key]
+    const raw = source[key] ?? defaults[key]
     if (typeof raw !== 'string' || raw.length > 64) return null
     const value = raw.trim()
     if (/^#(?:[a-f\d]{3}|[a-f\d]{6})$/i.test(value)) {
@@ -27,6 +47,7 @@ function palette (source, defaults, allowAlpha = false) {
     // Canvas serializes opaque RGB as hex for UI contrast calculations.
     // Only the terminal palette supports translucent rgba() values.
     context ??= document.createElement('canvas').getContext('2d')
+    if (!context) throw new Error('Cannot normalize theme colors without a 2D canvas')
     context.fillStyle = value
     if (!allowAlpha && !context.fillStyle.startsWith('#')) return null
     colors[key] = context.fillStyle
@@ -34,10 +55,11 @@ function palette (source, defaults, allowAlpha = false) {
   return colors
 }
 
-function onlineTheme (item) {
-  if (typeof item?.id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(item.id) ||
+function onlineTheme (item: unknown): OnlineTheme | null {
+  if (!isRecord(item) || typeof item.id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(item.id) ||
       typeof item.name !== 'string' || !item.name.trim() || item.name.length > maxThemeNameLength ||
-      !item.uiThemeConfig?.main || !item.themeConfig?.foreground) return null
+      !isRecord(item.uiThemeConfig) || !item.uiThemeConfig.main ||
+      !isRecord(item.themeConfig) || !item.themeConfig.foreground) return null
   const defaults = defaultTheme()
   const uiThemeConfig = palette(item.uiThemeConfig, defaults.uiThemeConfig)
   const themeConfig = palette(item.themeConfig, defaults.themeConfig, true)
@@ -51,26 +73,26 @@ function onlineTheme (item) {
     type: 'online',
     readonly: true,
     name: item.name.trim().replace(/[\r\n]+/g, ' '),
-    likeCount: Number.isSafeInteger(item.likeCount) ? item.likeCount : 0,
+    likeCount: typeof item.likeCount === 'number' && Number.isSafeInteger(item.likeCount) ? item.likeCount : 0,
     uiThemeConfig,
     themeConfig
   }
 }
 
-export async function loadOnlineThemes (signal) {
+export async function loadOnlineThemes (signal?: globalThis.AbortSignal) {
   const response = await fetch(themeSite + '/api/themes/hot', { signal, credentials: 'omit' })
   if (!response.ok) throw new Error(response.statusText)
-  const { themes } = await response.json()
-  if (!Array.isArray(themes)) throw new Error('Invalid theme list')
-  return themes.slice(0, 20).map(onlineTheme).filter(Boolean)
+  const data: unknown = await response.json()
+  if (!isRecord(data) || !Array.isArray(data.themes)) throw new Error('Invalid theme list')
+  return data.themes.slice(0, 20).map(onlineTheme).filter(theme => theme !== null)
 }
 
-export function matchesOnlineTheme (saved, item) {
+export function matchesOnlineTheme (saved: TerminalTheme | null | undefined, item: OnlineTheme) {
   return saved?.onlineId === item.onlineId && saved.name === item.name &&
     equal(saved.uiThemeConfig, item.uiThemeConfig) && equal(saved.themeConfig, item.themeConfig)
 }
 
-export function applyOnlineTheme (store, item) {
+export function applyOnlineTheme (store: ThemeStore, item: OnlineTheme) {
   // Reuse an unchanged copy, leaving any local edits intact.
   const saved = store.terminalThemes.find(theme => matchesOnlineTheme(theme, item))
   if (saved) return store.setTheme(saved.id)

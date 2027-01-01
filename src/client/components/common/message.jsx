@@ -5,7 +5,7 @@ import {
 } from '@ant-design/icons'
 import classnames from 'classnames'
 import generateId from '../../common/uid'
-import { messageIcons } from '../../common/icon-helpers.jsx'
+import { messageIcons } from '../../common/icon-helpers.tsx'
 import './message.styl'
 
 let messageContainerRoot = null

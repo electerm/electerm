@@ -6,7 +6,7 @@ import {
   paneMap
 } from '../../../common/constants.ts'
 import { terminalSessionOptions } from '../../../models/session.ts'
-import { credentialsFromProvider, connectedToProvider } from '../../../common/credential-provider.jsx'
+import { credentialsFromProvider, connectedToProvider } from '../../../common/credential-provider.tsx'
 import { credentialOptions } from '../../../common/credential-provider-utils.ts'
 import { refs, sharedSshRequests, pendingTabMoves, getSftpRef } from '../../common/ref.js'
 import { createTerm, resizeTerm } from '../terminal-apis.js'

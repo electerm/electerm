@@ -84,6 +84,11 @@ export interface ClientEnvironment extends IconPaths {
   siteName: string
   isDev: boolean
   isWebApp?: boolean
+  AITermOfUse?: string
+  SyncTermOfUse?: string
+  hideLocalTerminal?: boolean
+  saveTextNative?(filename: string, text: string): unknown
+  saveBlobNative?(filename: string, blob: Blob): unknown
   isMobileApp?: boolean
   isWin?: boolean
   isMac?: boolean
@@ -116,6 +121,10 @@ export interface ClientEnvironment extends IconPaths {
 export interface ClientStore extends BookmarkSessionActions {
   tabs: StoreTab[]
   activeTabId: string
+  credentialProviderName: string
+  listWidgets(): Promise<import('../common/credential-provider-utils').ProviderWidget[]>
+  getTerminalThemes(): readonly import('../common/terminal-theme').TerminalTheme[]
+  newAIConfig(): Omit<typeof import('../components/ai/ai-config-props.js').aiConfigDefaults, 'languageAI'> & { languageAI: string | undefined }
   widgetTheme: ReturnType<typeof import('../common/resolve-theme').resolveTheme> | null
   delTab(id: string): void
   bookmarks: (StoreRecord & { id: BookmarkId })[]
@@ -132,6 +141,8 @@ export interface ClientStore extends BookmarkSessionActions {
   installSrc: string
   getProxySetting(): string
   readonly config: SocketConfig & {
+    hideIP?: boolean
+    onlyShowTitleInTab?: boolean
     enableGlobalProxy?: boolean
     proxy?: unknown
     language?: string
