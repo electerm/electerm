@@ -3,7 +3,7 @@
  */
 
 import uid from '../common/uid.ts'
-import { publishWidgetEvent } from '../common/widget-tab-events.js'
+import { publishWidgetEvent } from '../common/widget-tab-events.ts'
 
 export default {
   async handleGetSerials () {

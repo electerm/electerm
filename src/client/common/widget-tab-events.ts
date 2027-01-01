@@ -1,21 +1,27 @@
 import { canUseNativeRdp } from './platform.ts'
-import { widgetThemeHost } from './widget-theme.js'
+import { widgetThemeHost } from './widget-theme.ts'
+import type { WidgetMessage, WidgetSettings } from './widget-theme.ts'
 
-const ports = new Set()
-const panels = new Map()
+type TabEvent = 'tabOpen' | 'tabStatusChange'
+type Tab = { id: string } & Record<string, unknown>
+type WidgetEvent = { event: string, detail: Record<string, unknown> } | { event: TabEvent, tab: ReturnType<typeof publicTab> }
+type ClosePanel = () => void
 
-export function registerWidgetPanel (id, close) {
+const ports = new Set<MessagePort>()
+const panels = new Map<string, ClosePanel>()
+
+export function registerWidgetPanel (id: string, close: ClosePanel): () => void {
   panels.set(id, close)
   return () => panels.delete(id)
 }
 
-function broadcast (message) {
+function broadcast (message: WidgetEvent) {
   for (const port of ports) {
     port.postMessage(message)
   }
 }
 
-export function publishWidgetEvent (event, detail) {
+export function publishWidgetEvent (event: string, detail: Record<string, unknown>) {
   broadcast({ event, detail })
 }
 
@@ -34,10 +40,20 @@ const publicFields = [
   'qualityLevel', 'compressionLevel', 'shared', 'hideAddressBar', 'useragent',
   'path', 'baudRate', 'dataBits', 'stopBits', 'parity', 'lock', 'rtscts', 'xon',
   'xoff', 'xany', 'txLineEnding', 'rxLineEnding', 'closeSequenceDelay'
-]
+] as const
 
-function publicTab (tab) {
-  const result = {
+type TabValue = string | boolean | number
+type PublicTab = {
+  id: string
+  type: string
+  title: string
+  status: string
+  nativeRdp?: boolean
+} & Partial<Record<typeof publicFields[number], TabValue>>
+  & Partial<Record<'kex' | 'serverHostKey' | 'cipher' | 'hmac' | 'compress', string[]>>
+
+function publicTab (tab: Tab) {
+  const result: PublicTab = {
     id: tab.id,
     type: typeof tab.type === 'string' && tab.type ? tab.type : (tab.host ? 'ssh' : 'local'),
     title: typeof tab.title === 'string' ? tab.title : '',
@@ -46,10 +62,10 @@ function publicTab (tab) {
   for (const key of publicFields) {
     const value = tab[key]
     if (typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value)) {
-      result[key] = value
+      result[key] = value as TabValue
     }
   }
-  for (const key of ['kex', 'serverHostKey', 'cipher', 'hmac', 'compress']) {
+  for (const key of ['kex', 'serverHostKey', 'cipher', 'hmac', 'compress'] as const) {
     const value = tab[key]
     if (Array.isArray(value) && value.every(item => typeof item === 'string')) {
       result[key] = [...value]
@@ -61,7 +77,7 @@ function publicTab (tab) {
   return result
 }
 
-export function publishTabEvent (event, tab) {
+export function publishTabEvent (event: TabEvent, tab: Tab) {
   if (!ports.size || typeof tab.id !== 'string') {
     return
   }
@@ -72,11 +88,11 @@ export function publishTabEvent (event, tab) {
 
 // A port belongs to one widget document in one app window. Messages queue
 // while its scripts are loading, and removing the frame revokes the port.
-export function widgetTabChannel (settings) {
+export function widgetTabChannel (settings?: WidgetSettings) {
   const { port1, port2 } = new MessageChannel()
   const theme = widgetThemeHost.attach(port1, settings)
   ports.add(port1)
-  port1.onmessage = ({ data }) => {
+  port1.onmessage = ({ data }: MessageEvent<WidgetMessage>) => {
     if (!ports.has(port1)) {
       return
     }
@@ -89,8 +105,8 @@ export function widgetTabChannel (settings) {
     }
   }
   return {
-    connect (frame) {
-      frame.contentWindow.postMessage(null, '*', [port2])
+    connect (frame: globalThis.HTMLIFrameElement) {
+      frame.contentWindow!.postMessage(null, '*', [port2])
     },
     dispose () {
       ports.delete(port1)

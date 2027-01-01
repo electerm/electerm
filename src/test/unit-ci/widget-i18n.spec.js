@@ -1,7 +1,7 @@
 const { before, describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-// The renderer half of widget i18n (client/common/widget-i18n.js). No imports:
+// The renderer half of widget i18n (client/common/widget-i18n.ts). No imports:
 // unit-ci loads client modules as ESM, so an extensionless import would fail.
 
 let normalizeLang
@@ -10,7 +10,7 @@ let localizeRegistryWidget
 let sanitizeWidgetI18n
 
 before(async () => {
-  const mod = await import('../../client/common/widget-i18n.js')
+  const mod = await import('../../client/common/widget-i18n.ts')
   normalizeLang = mod.normalizeLang
   localizeWidgetInfo = mod.localizeWidgetInfo
   localizeRegistryWidget = mod.localizeRegistryWidget

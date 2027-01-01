@@ -20,7 +20,7 @@ import { debounce, isEmpty } from 'lodash-es'
 import deepCopy from 'json-deep-copy'
 import { refsStatic } from '../components/common/ref'
 import dataCompare from '../common/data-compare'
-import { widgetThemeHost } from '../common/widget-theme.js'
+import { widgetThemeHost } from '../common/widget-theme.ts'
 import * as appWindow from '../services/window.ts'
 import equal from 'fast-deep-equal'
 

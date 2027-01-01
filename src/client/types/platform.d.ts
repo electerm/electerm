@@ -103,6 +103,7 @@ export interface ClientEnvironment extends IconPaths {
   profileRevision?: number
   restoreWindow?: boolean
   versionFile?: string
+  widgetRegistryUrl?: string
   commonWs?: CommonSocket
   wsOpened?: boolean
   openFileSocket?(session: FileSession, channel: SessionChannel): Promise<FileSocket>
@@ -115,6 +116,8 @@ export interface ClientEnvironment extends IconPaths {
 export interface ClientStore extends BookmarkSessionActions {
   tabs: StoreTab[]
   activeTabId: string
+  widgetTheme: ReturnType<typeof import('../common/resolve-theme').resolveTheme> | null
+  delTab(id: string): void
   bookmarks: (StoreRecord & { id: BookmarkId })[]
   bookmarkGroups: (string | BookmarkGroup)[]
   innerWidth: number

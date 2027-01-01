@@ -10,20 +10,22 @@ import { safeGetItemJSON, safeSetItemJSON } from './safe-local-storage'
 import {
   widgetConfigKey,
   pickRemembered,
-  mergeRemembered
+  mergeRemembered,
+  type WidgetFields,
+  type WidgetValues
 } from './widget-form-memory-utils'
 
-function readStored (id) {
+function readStored (id: string) {
   const stored = safeGetItemJSON(widgetConfigKey(id), {})
   return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
 }
 
 // The remembered subset only; the caller lays it over the manifest defaults.
-export function rememberedValues (id, configs) {
+export function rememberedValues (id: string, configs: WidgetFields) {
   return pickRemembered(configs, readStored(id))
 }
 
-export function rememberValues (id, configs, values) {
+export function rememberValues (id: string, configs: WidgetFields, values: WidgetValues) {
   const next = mergeRemembered(configs, values, readStored(id))
   if (next) {
     safeSetItemJSON(widgetConfigKey(id), next)
