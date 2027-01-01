@@ -2,7 +2,7 @@
  * Bookmark schemas (ES module version for client)
  * Mirrors src/app/common/bookmark-zod-schemas.js with additional types
  */
-import { z } from './zod'
+import { z, type ZodShape } from './zod.ts'
 
 // const runScriptSchema = z.object({
 //   delay: z.number().optional().describe('Delay in ms before executing this command'),
@@ -194,4 +194,4 @@ export const bookmarkSchemas = {
   web: webBookmarkSchema,
   local: localBookmarkSchema,
   spice: spiceBookmarkSchema
-}
+} satisfies Record<string, ZodShape>

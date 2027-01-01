@@ -32,7 +32,7 @@ test('switching SSH editor tabs preserves credentials and a profile supplies its
 
 test('the bookmark password-manager opt-in applies to the selected profile username', async () => {
   const { resolveSshAuth } = await import('../../client/common/ssh-auth-fields.js')
-  const { wantsProvider, credentialTarget } = await import('../../client/common/credential-provider-utils.js')
+  const { wantsProvider, credentialTarget } = await import('../../client/common/credential-provider-utils.ts')
   const bookmark = { type: 'ssh', host: 'fixture', authType: 'profiles', profile: 'chosen', password: 'bookmark', usePasswordManager: true }
   const profile = { id: 'chosen', username: 'admin', privateKeyPath: '/profile/key' }
   const active = resolveSshAuth(bookmark, [profile])
@@ -216,7 +216,7 @@ test('CLI, MCP and quick-connect preserve standalone SSH identity and certificat
 
 test('saved credentials stay active through metadata edits until individually removed', async () => {
   const { upgradeSshBookmark, savedSshAuthFields, resolveSshAuth } = await import('../../client/common/ssh-auth-fields.js')
-  const { wantsProvider } = await import('../../client/common/credential-provider-utils.js')
+  const { wantsProvider } = await import('../../client/common/credential-provider-utils.ts')
   for (const authType of ['password', 'privateKey', 'passwordAndKey', 'agent']) {
     const original = { type: 'ssh', host: 'fixture', authType, password: 'factor', privateKeyPath: '/key', certificate: 'cert', usePasswordManager: true }
     const saved = savedSshAuthFields(upgradeSshBookmark(original), { title: 'renamed' })

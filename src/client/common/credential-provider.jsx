@@ -34,7 +34,7 @@ import {
   promptAnswer,
   wantsProvider,
   canCreateEntry
-} from './credential-provider-utils.js'
+} from './credential-provider-utils.ts'
 
 const e = window.translate
 

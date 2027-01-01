@@ -8,7 +8,7 @@ import {
 import {
   decideTransferApproval,
   normalizeConflictPolicy
-} from '../common/mcp-transfer-guard.js'
+} from '../common/mcp-transfer-guard.ts'
 
 export default {
   async mcpGetSshSftpRef (tabId) {
