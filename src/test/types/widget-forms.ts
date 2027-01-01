@@ -18,8 +18,12 @@ if (isRecord(reply)) {
   const view = widgetActionResult(reply)
   view.messageType satisfies 'success' | 'warning' | 'error' | 'info'
   view.table?.rowButtons[0].action?.trim()
-  // @ts-expect-error Cell contents are supplied by the widget.
-  view.table?.rows[0].name.trim()
+  const row = view.table?.rows[0]
+  if (row) {
+    const value = Array.isArray(row) ? row[0] : row.name
+    // @ts-expect-error Cell contents are supplied by the widget.
+    value.trim()
+  }
   // @ts-expect-error Secret details do not have to be strings.
   view.details[0].value.trim()
 }

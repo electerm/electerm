@@ -79,6 +79,11 @@ module.exports = {
   openRow (row, config) {
     return {
       message: `open ${row.username}`,
+      table: {
+        columns: [{ key: 0, title: 'Host' }, { key: 1, title: 'Port' }],
+        rows: [[config.host, config.port]],
+        rowButtons: [{ label: 'Inspect', action: 'inspectEndpoint' }]
+      },
       openTab: {
         type: 'ssh',
         host: config.host,
@@ -88,6 +93,10 @@ module.exports = {
         authType: 'password'
       }
     }
+  },
+
+  inspectEndpoint (row) {
+    return { message: `Endpoint ${row[0]}:${row[1]}` }
   },
 
   echo (config) {

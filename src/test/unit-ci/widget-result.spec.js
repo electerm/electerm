@@ -34,6 +34,15 @@ test('config widget tables retain row identity, action targets and hidden fields
   assert.notEqual(widgetRowKey({ ...row }), key)
 })
 
+test('numeric columns and row actions retain the original array row', () => {
+  const row = ['demo.local', 22]
+  const raw = { table: { columns: [{ key: 0 }, { key: 1 }], rows: [row] } }
+  const { table } = widgetActionResult(raw)
+  assert.equal(table.rows, raw.table.rows)
+  assert.equal(table.rows[0], row)
+  assert.deepEqual(table.columns.map(col => col.dataIndex), [0, 1])
+})
+
 test('malformed widget fields cannot turn into a model offer or a row action', () => {
   const aiConfig = { baseURLAI: 'https://example.test', modelAI: 'model' }
   assert.equal(widgetAIConfigFromResult({ aiConfig }), aiConfig)

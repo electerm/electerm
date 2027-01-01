@@ -102,7 +102,15 @@ test('config mode renders the form and the action result', async () => {
     })
     assert.deepEqual(tab, { host: 'demo.local', port: 22, username: 'root', password: 'pw-123' })
 
-    // 4. a row action stacks its result, so there is a way back
+    // 4. A nested action can return array rows addressed by numeric columns.
+    const inspect = page.locator('.cwf-table .ant-table-row button', { hasText: 'Inspect' })
+    await inspect.waitFor()
+    assert.deepEqual(await page.locator('.cwf-table .cwf-cell').allInnerTexts(), ['demo.local', '22'])
+    await inspect.click()
+    await page.waitForFunction(() => document.body.textContent.includes('Endpoint demo.local:22'))
+    await page.locator('.cwf-result-head button').first().click()
+    await inspect.waitFor()
+    // Each row action stacks its result, so there is a way back.
     await page.locator('.cwf-result-head button').first().click()
     await page.waitForSelector('.cwf-table')
 

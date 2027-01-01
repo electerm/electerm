@@ -15,12 +15,21 @@ export function widgetAIConfigFromResult (result: unknown) {
   return isRecord(result) && isOffer(result.aiConfig) ? result.aiConfig : undefined
 }
 
-export type WidgetRow = Record<string, unknown>
+export type WidgetRow = Record<string, unknown> | unknown[]
 
-function records (value: unknown): WidgetRow[] {
+function records (value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter(isRecord) : []
+}
+
+function isRow (row: unknown): row is WidgetRow {
+  return isRecord(row) || Array.isArray(row)
+}
+
+function tableRows (value: unknown): WidgetRow[] {
   if (!Array.isArray(value)) return []
-  // Keep row identity for widgetRowKey and avoid copying large tables.
-  return value.every(isRecord) ? value : value.filter(isRecord)
+  // Numeric columns address tuple rows. Preserve row identity for actions
+  // and widgetRowKey, and avoid copying well-formed tables.
+  return value.every(isRow) ? value : value.filter(isRow)
 }
 
 function buttons (value: unknown) {
@@ -58,7 +67,7 @@ export function widgetActionResult (raw: Record<string, unknown>) {
       secret: !!item.secret
     })),
     table: table && {
-      rows: records(table.rows),
+      rows: tableRows(table.rows),
       columns: records(table.columns).map(column => {
         const dataIndex = columnIndex(column.key)
         return {
