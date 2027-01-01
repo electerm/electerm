@@ -14,10 +14,10 @@
  * Row content is deliberately not used as a key: a row can carry a password,
  * and a row key ends up in the DOM as `data-row-key`.
  */
-const keys = new WeakMap()
+const keys = new WeakMap<object, number>()
 let counter = 0
 
-export function widgetRowKey (row) {
+export function widgetRowKey (row: unknown) {
   if (!row || typeof row !== 'object') {
     return 'v' + String(row)
   }

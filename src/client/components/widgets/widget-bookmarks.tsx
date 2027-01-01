@@ -13,7 +13,7 @@
  *
  * Like `aiConfig` it is only an offer: the list is shown and nothing is added
  * until the user presses the button, then it goes through the regular bookmark
- * import (tree-list/bookmark-upload.js), so it follows the same rules as a file
+ * import (tree-list/bookmark-upload.ts), so it follows the same rules as a file
  * import — including "a category id that already exists is merged into, not
  * duplicated".
  *
@@ -21,9 +21,11 @@
  * config-mode panel (a row button pushes a new one), and the next offer must
  * not inherit the previous one's "imported" state.
  */
-import React, { useMemo, useState } from 'react'
-import { Alert, Button, Table, Tag } from 'antd'
+import { useMemo, useState } from 'react'
+import { Alert, Button, Table, Tag, type TableColumnsType } from 'antd'
 import { isPlainObject } from 'lodash-es'
+import { errorText } from '../../common/error-text'
+import type { UncheckedEndpoint } from '../../models/profile'
 import { bookmarkUpload } from '../tree-list/bookmark-upload'
 import { fixBookmarkData } from '../bookmark-form/fix-bookmark-default'
 import { widgetRowKey } from './row-key'
@@ -35,9 +37,23 @@ const e = window.translate
 // the bookmark authenticates with whatever that file holds.
 const CREDENTIAL_FIELDS = ['password', 'passphrase', 'privateKey', 'privateKeyPath']
 
-function normalize (bookmarks, bookmarkGroups) {
+interface BookmarkOffer {
+  bookmarks: UncheckedEndpoint[]
+  bookmarkGroups: Record<string, unknown>[]
+}
+
+type ImportRun = { offer: BookmarkOffer } & (
+  | { status: 'busy' | 'done' }
+  | { status: 'error', cancelled: boolean, error?: string }
+)
+
+function isRecord (value: unknown): value is Record<string, unknown> {
+  return isPlainObject(value)
+}
+
+function normalize (bookmarks: unknown[], bookmarkGroups: unknown[]): BookmarkOffer | null {
   // the defaults the bookmark form would set (port, auth type, ...)
-  const list = bookmarks.filter(isPlainObject).map(fixBookmarkData)
+  const list = bookmarks.filter(isRecord).map(fixBookmarkData)
   if (!list.length) {
     return null
   }
@@ -48,16 +64,16 @@ function normalize (bookmarks, bookmarkGroups) {
     // bookmark form does not use) would otherwise import a title-less category
     // the sidebar renders blank
     bookmarkGroups: bookmarkGroups
-      .filter(g => isPlainObject(g) && g.id)
+      .filter((g): g is Record<string, unknown> => isRecord(g) && !!g.id)
       .map(g => g.title ? g : { ...g, title: g.name || '' })
   }
 }
 
-export function getBookmarkOffer (offer, extraGroups) {
+export function getBookmarkOffer (offer: unknown, extraGroups?: unknown) {
   if (Array.isArray(offer)) {
     return normalize(offer, Array.isArray(extraGroups) ? extraGroups : [])
   }
-  if (!isPlainObject(offer) || !Array.isArray(offer.bookmarks)) {
+  if (!isRecord(offer) || !Array.isArray(offer.bookmarks)) {
     return null
   }
   return normalize(
@@ -66,17 +82,17 @@ export function getBookmarkOffer (offer, extraGroups) {
   )
 }
 
-function addressOf (row) {
+function addressOf (row: UncheckedEndpoint) {
   if (row.host) {
-    return row.port ? `${row.host}:${row.port}` : row.host
+    return row.port ? `${row.host}:${row.port}` : String(row.host)
   }
   // web bookmarks use url, serial ones use path, local ones a folder
-  return row.url || row.path || row.startDirectoryLocal || ''
+  return String(row.url || row.path || row.startDirectoryLocal || '')
 }
 
 // built per render: window.translate is not guaranteed to be ready when the
 // module is evaluated
-function columns () {
+function columns (): TableColumnsType<UncheckedEndpoint> {
   return [
     { title: e('title'), dataIndex: 'title', ellipsis: true },
     { title: e('type'), dataIndex: 'type', width: 70 },
@@ -91,27 +107,30 @@ function columns () {
       title: e('username'),
       key: 'username',
       ellipsis: true,
-      render: (_, row) => row.username || row.user || ''
+      render: (_, row) => String(row.username || row.user || '')
     }
   ]
 }
 
-function offerFacts (offer) {
+function offerFacts (offer: BookmarkOffer) {
   const secret = offer.bookmarks.filter(
     bookmark => CREDENTIAL_FIELDS.some(field => !!bookmark[field])
   ).length
   // bookmarkUpload merges into the existing category of the same id
-  const existing = new Set((window.store.bookmarkGroups || []).map(g => g.id))
+  const existing = new Set<unknown>()
+  for (const group of window.store.bookmarkGroups || []) {
+    if (typeof group !== 'string') existing.add(group.id)
+  }
   const merged = offer.bookmarkGroups.filter(
     group => existing.has(group.id)
   ).length
   return { secret, merged }
 }
 
-export default function WidgetBookmarks ({ offer }) {
+export default function WidgetBookmarks ({ offer }: { offer: BookmarkOffer | null }) {
   // `run` remembers which offer its state belongs to, so a stacked result
   // starts clean instead of claiming an import that belongs to another one
-  const [run, setRun] = useState(null)
+  const [run, setRun] = useState<ImportRun | null>(null)
   const facts = useMemo(() => (offer ? offerFacts(offer) : null), [offer])
   if (!offer || !facts) {
     return null
@@ -133,7 +152,7 @@ export default function WidgetBookmarks ({ offer }) {
       offer,
       status: 'error',
       cancelled: !!(res && res.cancelled),
-      error: res && res.error
+      error: res?.error ? errorText(res.error) : undefined
     })
   }
   return (
@@ -172,13 +191,13 @@ export default function WidgetBookmarks ({ offer }) {
           </div>
         )}
       </div>
-      {status === 'error' && (
+      {current?.status === 'error' && (
         <Alert
           type='error'
           showIcon
           className='mg1b'
           title={current.cancelled ? e('cancel') : e('error')}
-          description={current.error && current.error.message}
+          description={current.error}
         />
       )}
       <Table

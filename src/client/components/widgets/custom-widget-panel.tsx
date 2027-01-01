@@ -9,17 +9,21 @@
  * (widgets/bridge.js). Everything here is the host half of that conversation:
  * answer the calls, hand over the theme.
  */
-import React, { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, Tooltip } from 'antd'
 import { PlayCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
 import { auto } from 'manate/react'
 import { copy } from '../../common/clipboard'
+import { errorText } from '../../common/error-text'
+import type { WidgetAIConfig as AIOffer } from '../../common/ai-feature'
+import type { InstalledWidget } from '../../types/widgets'
 import { openDialog, saveDialog } from '../../services/dialogs.ts'
 import { safeGetItemJSON, safeSetItemJSON } from '../../common/safe-local-storage'
 import { widgetConfigKey } from '../../common/widget-form-memory-utils'
 import isColorDark from '../../common/is-color-dark'
 import { webUrl } from '../../common/web-url'
 import { applyWidgetStyle, getWidgetStyle } from '../../common/widget-style-host'
+import { isRecord, widgetAIConfigFromResult } from './widget-result'
 import openWidgetTab from './widget-open-tab'
 import WidgetAIConfig from './widget-ai-config'
 
@@ -31,15 +35,15 @@ const MAX_WIDGET_CSS = 512 * 1024
 
 // Reopening the settings panel remounts this component. An explicit Stop must
 // survive that until the next app launch, when "Start with electerm" applies.
-const stoppedByUser = new Set()
+const stoppedByUser = new Set<string>()
 
 // A widget's own key/value store, the same one config-mode widgets persist to
 // (widgetConfigKey). Reading it through getConfig is deliberately scoped:
 // handing the whole app config to a widget page would expose every setting the
 // app has, and letting updateConfig write it would let a widget change them.
-function readWidgetConfig (widgetId) {
+function readWidgetConfig (widgetId: string) {
   const stored = safeGetItemJSON(widgetConfigKey(widgetId), {})
-  return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
+  return isRecord(stored) ? stored : {}
 }
 
 // forwarded to the widget as CSS variables on :root, so a widget panel can look
@@ -64,7 +68,7 @@ const THEME_VARS = [
 
 function themePayload () {
   const styles = window.getComputedStyle(document.body)
-  const cssVars = {}
+  const cssVars: Record<string, string> = {}
   THEME_VARS.forEach(name => {
     const value = styles.getPropertyValue(name).trim()
     if (value) {
@@ -80,7 +84,10 @@ function themePayload () {
   }
 }
 
-async function handleCall (widgetId, method, args, onOffer, defaultAutoRun) {
+async function handleCall (
+  widgetId: string, method: string, args: unknown[],
+  onOffer: (offer: AIOffer) => void, defaultAutoRun: boolean
+) {
   switch (method) {
     case 'call': {
       const [name, ...rest] = args
@@ -91,8 +98,9 @@ async function handleCall (widgetId, method, args, onOffer, defaultAutoRun) {
       // The main process already whitelisted this offer (load-widget.js).
       // Rendering it in the host panel instead of the iframe keeps "point
       // electerm at this endpoint" a deliberate click on a host-owned button.
-      if (result && result.aiConfig && onOffer) {
-        onOffer(result.aiConfig)
+      const offer = widgetAIConfigFromResult(result)
+      if (offer) {
+        onOffer(offer)
       }
       return result
     }
@@ -107,7 +115,7 @@ async function handleCall (widgetId, method, args, onOffer, defaultAutoRun) {
     }
     case 'updateConfig': {
       const patch = args[0]
-      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+      if (!isRecord(patch)) {
         throw new Error('updateConfig needs an object')
       }
       const next = { ...readWidgetConfig(widgetId), ...patch }
@@ -118,12 +126,19 @@ async function handleCall (widgetId, method, args, onOffer, defaultAutoRun) {
       return next
     }
     case 'openDialog':
-      return openDialog(args[0] || {})
-    case 'saveDialog':
-      return saveDialog(args[0] || {})
+    case 'saveDialog': {
+      const options = args[0] || {}
+      if (!isRecord(options)) {
+        throw new Error(`${method} needs an options object`)
+      }
+      return method === 'openDialog' ? openDialog(options) : saveDialog(options)
+    }
     case 'copy':
       return copy(String(args[0] == null ? '' : args[0]))
     case 'openExternal':
+      if (typeof args[0] !== 'string') {
+        throw new Error('openExternal needs a URL')
+      }
       return window.pre.openExternal(args[0])
     case 'openTab':
       return openWidgetTab(widgetId, args[0])
@@ -157,11 +172,11 @@ async function handleCall (widgetId, method, args, onOffer, defaultAutoRun) {
   }
 }
 
-export default auto(function CustomWidgetPanel ({ widget }) {
+export default auto(function CustomWidgetPanel ({ widget }: { widget: InstalledWidget }) {
   const { id, info } = widget
-  const frameRef = useRef(null)
+  const frameRef = useRef<globalThis.HTMLIFrameElement>(null)
   const [nonce, setNonce] = useState(0)
-  const [offer, setOffer] = useState(null)
+  const [offer, setOffer] = useState<AIOffer | null>(null)
   const [error, setError] = useState('')
   const [working, setWorking] = useState(false)
   // auto() re-renders on store mutations: the same instance list the widgets
@@ -180,7 +195,7 @@ export default auto(function CustomWidgetPanel ({ widget }) {
   const src = `${uiBase}/${ui}${nonce ? `?r=${nonce}` : ''}`
 
   useEffect(() => {
-    function onMessage (evt) {
+    function onMessage (evt: MessageEvent<unknown>) {
       const frame = frameRef.current
       // the widget is its own origin: only answer its own frame, never a
       // random page that happens to post the same shape
@@ -188,10 +203,10 @@ export default auto(function CustomWidgetPanel ({ widget }) {
         return
       }
       const data = evt.data
-      if (!data || data.__electermWidget !== true) {
+      if (!isRecord(data) || data.__electermWidget !== true || typeof data.method !== 'string') {
         return
       }
-      const reply = (payload) => {
+      const reply = (payload: { ok: true, result: unknown } | { ok: false, error: string }) => {
         if (!frame.contentWindow) {
           return
         }
@@ -201,11 +216,15 @@ export default auto(function CustomWidgetPanel ({ widget }) {
           ...payload
         }, '*')
       }
-      handleCall(id, data.method, data.args || [], setOffer, !!info.autoRun)
+      const args = data.args || []
+      if (!Array.isArray(args)) {
+        return reply({ ok: false, error: 'Widget arguments must be an array' })
+      }
+      handleCall(id, data.method, args, setOffer, !!info.autoRun)
         .then(result => reply({ ok: true, result }))
-        .catch(err => reply({
+        .catch((err: unknown) => reply({
           ok: false,
-          error: err && err.message ? err.message : String(err)
+          error: errorText(err)
         }))
     }
     window.addEventListener('message', onMessage)
@@ -226,13 +245,14 @@ export default auto(function CustomWidgetPanel ({ widget }) {
     try {
       const config = readWidgetConfig(id)
       const result = await window.store.runWidget(id, config)
-      if (!result || !result.instanceId) {
+      if (!isRecord(result) || !result.instanceId) {
         return
       }
       // runWidget refreshed the instance list from the main process, so the
       // Running state above follows it without a copy made here
-      if (result.aiConfig) {
-        setOffer(result.aiConfig)
+      const offer = widgetAIConfigFromResult(result)
+      if (offer) {
+        setOffer(offer)
       }
       // Register for launch only when the user's switch is on. A widget that
       // never declared autoRun has no switch, so it keeps the old behaviour.
@@ -240,7 +260,7 @@ export default auto(function CustomWidgetPanel ({ widget }) {
         window.store.setWidgetAutoRun(id, config.autoRun !== false, config)
       }
     } catch (err) {
-      setError(err.message || String(err))
+      setError(errorText(err))
     } finally {
       setWorking(false)
     }
@@ -262,7 +282,7 @@ export default auto(function CustomWidgetPanel ({ widget }) {
       }
       setOffer(null)
     } catch (err) {
-      setError(err.message || String(err))
+      setError(errorText(err))
     } finally {
       setWorking(false)
     }
@@ -327,7 +347,7 @@ export default auto(function CustomWidgetPanel ({ widget }) {
                 <Button
                   size='small'
                   type={running ? 'default' : 'primary'}
-                  danger={running}
+                  danger={!!running}
                   icon={running ? <StopOutlined /> : <PlayCircleOutlined />}
                   loading={working}
                   onClick={running ? stop : run}

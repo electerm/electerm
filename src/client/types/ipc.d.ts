@@ -111,10 +111,12 @@ export interface RegistryRecord {
   files: unknown[]
 }
 
-type InstallReply = { id: string, source: string, registryId: string } & (
+type WidgetInstall = { id: string } & (
   | { needOverwrite: true, success?: never }
   | { needOverwrite?: never, success: true }
 )
+
+type InstallReply = WidgetInstall & { source: string, registryId: string }
 
 export type ItermThemeSource = string | { text: string, name?: string, tags?: string[] }
 export interface SerialPortInfo {
@@ -201,6 +203,9 @@ interface AsyncCommands {
   prepareMcpLaunch(hasMcpAutoRun: boolean): { notice: string, needsKey?: never } | { needsKey: boolean, notice?: never } | undefined
   startPendingMcp(key?: string): void
   callWidgetFunc(id: string, method: string, ...args: unknown[]): unknown
+  importWidget(directory: string, overwrite: boolean): WidgetInstall
+  importWidgetFromSource(input: string, overwrite: boolean): WidgetInstall & { source: string }
+  deleteWidget(widgetId: string): { id: string, success: true }
   importWidgetFromRegistry(record: RegistryRecord, overwrite: boolean): InstallReply
   loadInitData(names: readonly DbName[]): StartupTables | undefined
   AIlistModels(baseURL: string, apiKey?: string, authHeaderName?: string, proxy?: string):

@@ -10,10 +10,17 @@ import { copy } from '../../common/clipboard'
 import { maskUrl } from '../../common/mask-url'
 import classnames from 'classnames'
 import { auto } from 'manate/react'
+import type { WidgetInstance as Instance } from '../../types/widgets'
 
 const e = window.translate
 
-export default auto(function WidgetInstance ({ item, active, onClick }) {
+interface Props {
+  item: Instance
+  active: boolean
+  onClick?: (item: Instance) => void
+}
+
+export default auto(function WidgetInstance ({ item, active, onClick }: Props) {
   const { id, title, serverInfo, autoRun } = item
   const cls = classnames('item-list-unit', {
     'autorun-active': autoRun,
@@ -42,7 +49,7 @@ export default auto(function WidgetInstance ({ item, active, onClick }) {
     onConfirm,
     okText: e('del'),
     cancelText: e('cancel'),
-    placement: 'top'
+    placement: 'top' as const
   }
   const handleCopy = () => {
     if (serverInfo && serverInfo.url) {

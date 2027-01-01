@@ -14,6 +14,7 @@
  * footer button row — so this modal looks like the widget form it sits next to
  * without a stylesheet of its own.
  */
+import { errorText } from '../../common/error-text'
 import React, { useState } from 'react'
 import { Alert, Button, Input } from 'antd'
 import { FolderOpenOutlined } from '@ant-design/icons'
@@ -22,7 +23,14 @@ import WidgetTrustWarning from './widget-trust-warning'
 
 const e = window.translate
 
-export default function WidgetImportModal ({ open, onCancel, onImport, onChooseFolder }) {
+interface Props {
+  open: boolean
+  onCancel(): void
+  onImport(input: string): Promise<void>
+  onChooseFolder(): void
+}
+
+export default function WidgetImportModal ({ open, onCancel, onImport, onChooseFolder }: Props) {
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -48,7 +56,7 @@ export default function WidgetImportModal ({ open, onCancel, onImport, onChooseF
       setValue('')
     } catch (err) {
       console.error('import widget error', err)
-      setError((err && err.message) || String(err))
+      setError(errorText(err))
     } finally {
       setBusy(false)
     }

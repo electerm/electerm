@@ -11,7 +11,9 @@
  * shared utility classes; the row chrome is the `.ow-item` rules in
  * widgets.styl. antd 6 deprecated `List`, so the rows are plain markup.
  */
-import React, { useEffect, useRef, useState } from 'react'
+import type { InstalledWidget } from '../../types/widgets'
+import { errorText } from '../../common/error-text'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   Button,
@@ -35,23 +37,35 @@ const e = window.translate
 const { Link, Paragraph, Text } = Typography
 const REGISTRY_SITE = 'https://widgets.electerm.org'
 
-function formatSize (size) {
+function formatSize (size: number) {
   if (!size || size < 1024) {
     return `${size} B`
   }
   return `${(size / 1024).toFixed(size < 1024 * 1024 ? 0 : 1)} KB`
 }
 
-function labelOptions (labels) {
+function labelOptions (labels: readonly string[]) {
   return labels.map(value => ({ value, label: value })).sort((a, b) => a.label.localeCompare(b.label))
 }
 
-export default function OnlineWidgets ({ installed, onInstalled }) {
-  const [registry, setRegistry] = useState({ widgets: [], revocations: [], categories: [], tags: [] })
+type Registry = Awaited<ReturnType<typeof loadWidgetRegistry>>
+type WidgetRecord = Registry['widgets'][number]
+type Catalog = Pick<Registry, 'widgets' | 'revocations'> & {
+  categories: ReturnType<typeof labelOptions>
+  tags: ReturnType<typeof labelOptions>
+}
+
+interface Props {
+  installed: readonly InstalledWidget[]
+  onInstalled(result: { id: string }): Promise<void>
+}
+
+export default function OnlineWidgets ({ installed, onInstalled }: Props) {
+  const [registry, setRegistry] = useState<Catalog>({ widgets: [], revocations: [], categories: [], tags: [] })
   const [keyword, setKeyword] = useState('')
-  const [category, setCategory] = useState()
-  const [tags, setTags] = useState([])
-  const filtersRef = useRef(null)
+  const [category, setCategory] = useState<string>()
+  const [tags, setTags] = useState<string[]>([])
+  const filtersRef = useRef<globalThis.HTMLDivElement>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busyId, setBusyId] = useState('')
@@ -67,7 +81,7 @@ export default function OnlineWidgets ({ installed, onInstalled }) {
         tags: labelOptions(res.tags)
       })
     } catch (err) {
-      setError((err && err.message) || String(err))
+      setError(errorText(err))
     } finally {
       setLoading(false)
     }
@@ -77,7 +91,7 @@ export default function OnlineWidgets ({ installed, onInstalled }) {
     load()
   }, [])
 
-  const install = async (record, overwrite = false) => {
+  const install = async (record: WidgetRecord, overwrite = false) => {
     setBusyId(record.id)
     try {
       const result = await installRegistryWidget(record.id, overwrite)
@@ -94,13 +108,13 @@ export default function OnlineWidgets ({ installed, onInstalled }) {
       await onInstalled(result)
     } catch (err) {
       console.error('install registry widget error', err)
-      message.error((err && err.message) || String(err))
+      message.error(errorText(err))
     } finally {
       setBusyId('')
     }
   }
 
-  const confirmInstall = (record) => {
+  const confirmInstall = (record: WidgetRecord) => {
     Modal.confirm({
       title: `Install ${record.name}?`,
       width: 520,
@@ -127,10 +141,10 @@ export default function OnlineWidgets ({ installed, onInstalled }) {
     })
   }
 
-  const installedIds = new Set(
-    (installed || []).filter(w => w.builtin === false).map(w => w.id)
-  )
-  const revokedIds = new Set(registry.revocations.map(r => r.id))
+  const installedIds = useMemo(() => new Set(
+    installed.filter(w => w.builtin === false).map(w => w.id)
+  ), [installed])
+  const revokedIds = useMemo(() => new Set(registry.revocations.map(r => r.id)), [registry.revocations])
   const query = keyword.trim().toLowerCase()
   const filtered = registry.widgets.filter(record => {
     if (category && !record.categories.includes(category)) return false
@@ -140,7 +154,7 @@ export default function OnlineWidgets ({ installed, onInstalled }) {
     return fields.join(' ').toLowerCase().includes(query)
   })
 
-  const renderLabel = (type, label) => {
+  const renderLabel = (type: 'category' | 'tags', label: string) => {
     const isCategory = type === 'category'
     const filterOnly = () => {
       setKeyword('')
@@ -160,7 +174,7 @@ export default function OnlineWidgets ({ installed, onInstalled }) {
     )
   }
 
-  const renderItem = (record) => {
+  const renderItem = (record: WidgetRecord) => {
     const isInstalled = installedIds.has(record.id)
     const revoked = revokedIds.has(record.id)
     const busy = busyId === record.id
