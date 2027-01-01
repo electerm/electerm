@@ -1,4 +1,4 @@
-import { getTerminalRef } from '../common/ref.js'
+import { getTerminalRef } from '../common/ref.ts'
 import { probeAccountShell } from './shell-detect.js'
 import { shellName } from './ssh-reload-state.js'
 

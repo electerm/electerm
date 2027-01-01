@@ -63,6 +63,7 @@
     "@types/lodash-es": "4.17.12",
     "@types/node": "24.19.2",
     "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "@typescript-eslint/parser": "8.79.0",
     "@vitejs/plugin-react": "^5.2.0",
     "@xterm/addon-attach": "0.13.0-beta.292",

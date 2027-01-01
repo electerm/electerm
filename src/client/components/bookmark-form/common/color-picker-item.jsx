@@ -9,7 +9,7 @@
  */
 
 import { Form, Input } from 'antd'
-import AppearancePicker from '../../common/appearance-picker.jsx'
+import AppearancePicker from '../../common/appearance-picker.tsx'
 
 const FormItem = Form.Item
 

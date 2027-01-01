@@ -1,4 +1,4 @@
-import { swapCtrlCmdCode } from '../common/swap-ctrl-cmd.js'
+import { swapCtrlCmdCode } from '../common/swap-ctrl-cmd.ts'
 
 // from https://raw.githubusercontent.com/citronneur/mstsc.js/client/js/keyboard.js
 const KeyMap = {

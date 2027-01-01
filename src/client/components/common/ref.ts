@@ -1,0 +1,203 @@
+import { transferRefId, type FileTransfer } from '../../models/transfer.ts'
+import type { DragEvent, MouseEvent } from 'react'
+import type { DataId, Identified } from '../../common/bookmark-types'
+import type { FileAction } from '../../common/constants/transfer'
+import type { ImportProgressModal } from '../../common/import-task'
+import type { ChatPanel } from '../../store/ai-chat'
+import type { StoreTab } from '../../store/init-state'
+import type { McpTerminalRef } from '../../store/mcp-activity'
+import type { SftpPane } from '../../store/mcp-sftp'
+import type { TransferTerminal } from '../../store/mcp-zmodem'
+import type { InfoTerminal } from '../../store/panels'
+import type { FilePane, TerminalPane } from '../../store/tab-move'
+import type { PendingTabMove, TerminalSnapshot } from '../../types/tab-move'
+import type { ConfirmTransfer } from '../setting-sync/transfer-confirmation'
+
+// The store only needs the public actions on a mounted component. Keep these
+// dependencies type-only so looking up a ref never loads a lazy screen.
+type TerminalRef = TerminalPane & McpTerminalRef & TransferTerminal & InfoTerminal & {
+  sshShareToken?: string | null
+  getReloadState?(): StoreTab['_reloadState']
+  refreshTriggers?(): void
+  zoom(delta: number): void
+}
+
+type SftpRef = FilePane & SftpPane & {
+  remoteListDebounce(): void
+  localListDebounce(): void
+}
+
+interface TabRef {
+  props: { tab: StoreTab }
+}
+
+interface FileRef {
+  cancelClickRename(): void
+  onClick(event: MouseEvent): void
+  onDrop(event: DragEvent): void
+  transferOrEnterDirectory(event: MouseEvent): void
+}
+
+interface TransferRef {
+  props: { transfer: FileTransfer }
+  resolvePolicy?: FileAction
+  onDecision(policy: FileAction): void
+}
+
+interface StaticRefs {
+  AIChat: ChatPanel
+  CmdHistory: { openPopover(): void }
+  upgrade: { appUpdateCheck(manual?: boolean): void }
+  'import-progress': ImportProgressModal
+  'term-search': { clearSearch(): void }
+  'batch-op-runner': {
+    currentTabId: string | null
+    status: string
+    runBatchOpFromFile(path: string): void
+  }
+  unencryptedTransferConfirmation: ConfirmTransfer
+  [key: `oldState-${string}`]: readonly Identified[]
+}
+
+interface InfoRef {
+  setState(state: Partial<TerminalSnapshot['logging']>): void
+}
+
+interface ComponentRefs {
+  [key: `term-${string}`]: TerminalRef | InfoRef
+  [key: `sftp-${string}`]: SftpRef
+  [key: `tab-bar-${number}`]: { getSortedTabs(): StoreTab[] }
+  [key: `remote-viewer-${string}`]: object
+  [key: `file-${string}`]: FileRef
+}
+
+// Each window owns its live maps. Reads must use the latest map even if it
+// was replaced after this module initialized.
+interface Registries {
+  refs: ComponentRefs
+  refsStatic: StaticRefs
+  refsTransfers: Record<string, TransferRef>
+  refsTabs: Record<string, TabRef>
+  filesRef: Record<string, FileRef>
+}
+
+type Keys<Name extends keyof Registries> = keyof Registries[Name] & string
+type Value<Name extends keyof Registries> = Registries[Name][Keys<Name>]
+type RefMaps = { [Name in keyof Registries]: Map<string, Value<Name>> }
+
+declare global {
+  export interface Window extends RefMaps {}
+}
+
+window.refs = new Map()
+window.refsStatic = new Map()
+window.refsTransfers = new Map()
+window.refsTabs = new Map()
+window.filesRef = new Map()
+
+class Ref<Name extends keyof Registries> {
+  declare key: Name
+
+  constructor (key: Name) {
+    this.key = key
+  }
+
+  add<Key extends Keys<Name>> (key: Key, inst: Registries[Name][Key]) {
+    (window as RefMaps)[this.key].set(key, inst)
+  }
+
+  get<Key extends Keys<Name>> (key: Key) {
+    return (window as RefMaps)[this.key].get(key) as Registries[Name][Key] | undefined
+  }
+
+  forEach (callback: Parameters<Map<string, Value<Name>>['forEach']>[0]) {
+    (window as RefMaps)[this.key].forEach(callback)
+  }
+
+  entries () {
+    return (window as RefMaps)[this.key].entries()
+  }
+
+  remove (key: Keys<Name>) {
+    (window as RefMaps)[this.key].delete(key)
+  }
+}
+
+class TabsRef extends Ref<'refsTabs'> {
+  declare addCounts: Map<string, number>
+
+  constructor (key: 'refsTabs') {
+    super(key)
+    // Map to track add count for each key: key -> number
+    this.addCounts = new Map()
+  }
+
+  add (key: string, inst: TabRef) {
+    // Increment add count
+    const currentCount = this.addCounts.get(key) || 0
+    this.addCounts.set(key, currentCount + 1)
+
+    // Add/update the ref
+    window[this.key].set(key, inst)
+  }
+
+  remove (key: string) {
+    const currentCount = this.addCounts.get(key) || 0
+
+    if (currentCount <= 0) {
+      return
+    }
+
+    const newCount = currentCount - 1
+    if (newCount === 0) {
+      window[this.key].delete(key)
+      this.addCounts.delete(key)
+    } else {
+      this.addCounts.set(key, newCount)
+    }
+  }
+}
+
+// A one-use request keyed by the live tab object. History, restored tabs,
+// ordinary duplicates and reloads never inherit a connection capability.
+export const sharedSshRequests = new WeakMap<StoreTab, { pid: string, token: string }>()
+export const pendingTabMoves = new WeakMap<StoreTab, PendingTabMove>()
+
+export const refs = new Ref('refs')
+export const refsTransfers = new Ref('refsTransfers')
+export const refsStatic = new Ref('refsStatic')
+export const refsTabs = new TabsRef('refsTabs')
+export const filesRef = new Ref('filesRef')
+
+// Resolve at the point of use. A tab or row can remount under the same ID.
+export function getTerminalRef (tabId: string) {
+  return refs.get(`term-${tabId}`) as TerminalRef | undefined
+}
+
+export function getTerminalInfoRef (tabId: string) {
+  return refs.get(`term-info-${tabId}`) as InfoRef | undefined
+}
+
+export function getSftpRef (tabId: string) {
+  return refs.get(`sftp-${tabId}`)
+}
+
+export function getRemoteViewerRef (tabId: string) {
+  return refs.get(`remote-viewer-${tabId}`)
+}
+
+export function getTabRef (tabId: string) {
+  return refsTabs.get('tab-' + tabId)
+}
+
+export function getTabBarRef (batch: number) {
+  return refs.get(`tab-bar-${batch}`)
+}
+
+export function getTransferRef<T extends Identified> (transfer: T & { transferBatch?: DataId }) {
+  return refsTransfers.get(transferRefId(transfer))
+}
+
+export function getFileRef (fileId: DataId) {
+  return filesRef.get(`file-${fileId}`)
+}

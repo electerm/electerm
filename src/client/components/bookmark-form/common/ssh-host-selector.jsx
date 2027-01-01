@@ -1,5 +1,5 @@
 import { Form } from 'antd'
-import InputAutoFocus from '../../common/input-auto-focus.jsx'
+import InputAutoFocus from '../../common/input-auto-focus.tsx'
 import { formItemLayout } from '../../../common/form-layout.ts'
 
 const FormItem = Form.Item

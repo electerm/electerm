@@ -247,7 +247,7 @@ export default {
 
     // Insert the duplicated tab after the source tab
     tabs.splice(targetIndex + 1, 0, duplicatedTab)
-    if (reuseConnection) sharedSshRequests.set(tabs[targetIndex + 1], { pid: tabId, token: source })
+    if (source) sharedSshRequests.set(tabs[targetIndex + 1], { pid: tabId, token: source })
     store.updateHistory(duplicatedTab)
 
     // Set the duplicated tab as current

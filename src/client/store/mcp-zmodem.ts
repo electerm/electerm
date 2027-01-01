@@ -1,4 +1,4 @@
-import { getTerminalRef } from '../components/common/ref.js'
+import { getTerminalRef } from '../components/common/ref.ts'
 import { getIdleShellType } from '../components/terminal/idle-shell.js'
 import { quotePosixShellArg } from '../components/terminal/ssh-reload-state.js'
 import type {
@@ -21,7 +21,7 @@ interface TransferClient {
   clearMcpSelection(): void
 }
 
-interface TransferTerminal {
+export interface TransferTerminal {
   socket?: TransferSocket | null
   trzszClient?: TransferClient
   zmodemClient?: TransferClient

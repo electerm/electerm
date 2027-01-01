@@ -33,7 +33,7 @@ interface TransferClient {
 }
 
 // Only the fields used for handoff cross the JavaScript component boundary.
-interface TerminalPane {
+export interface TerminalPane {
   term: Terminal
   serializeAddon: SerializeAddon
   props: { tab: StoreTab, getMovePreferences(): TerminalSnapshot['preferences'] }
@@ -65,7 +65,7 @@ interface TerminalPane {
 }
 
 type FtpClient = Awaited<ReturnType<typeof createSftp>>
-interface FilePane {
+export interface FilePane {
   state: FtpSnapshot['files'] & { remote: FtpSnapshot['remoteFiles'] }
   editingFile: boolean
   pendingFileActions: number

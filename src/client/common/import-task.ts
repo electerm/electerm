@@ -51,7 +51,7 @@ export interface ImportTaskOptions<T extends readonly unknown[]> {
   onProgress?: (current: number, total: number) => void
 }
 
-interface ImportProgress {
+export interface ImportProgress {
   title: string
   status: 'running' | 'done' | 'error'
   current: number
@@ -61,7 +61,7 @@ interface ImportProgress {
   error?: unknown
 }
 
-interface ImportProgressModal {
+export interface ImportProgressModal {
   show(state: ImportProgress): void
   hide(): void
 }

@@ -1,7 +1,7 @@
 import { pick } from 'lodash-es'
 import { notification } from '../../common/notification'
 import ShowItem from '../../common/show-item.tsx'
-import { getTerminalInfoRef } from '../../common/ref.js'
+import { getTerminalInfoRef } from '../../common/ref.ts'
 import { saveDialog } from '../../../services/dialogs.ts'
 import { startTerminalLogFile, toggleTerminalLog } from '../terminal-apis.js'
 import { getFolderFromFilePath } from '../../sftp/file-read.js'

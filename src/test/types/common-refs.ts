@@ -1,0 +1,34 @@
+import {
+  getTerminalRef, getSftpRef, getTabRef, getTransferRef, getFileRef, getTabBarRef,
+  refsStatic, pendingTabMoves, sharedSshRequests
+} from '../../client/components/common/ref'
+import { eventToRemotePos } from '../../client/components/common/remote-pointer'
+import type { ComponentProps } from 'react'
+import type RemoteSessionShell from '../../client/components/common/remote-session-shell'
+
+const tab = window.store.tabs[0]
+getTerminalRef(tab.id)?.zoom(-1)
+getSftpRef(tab.id)?.localListDebounce()
+getTabRef(tab.id)?.props.tab.id.trim()
+getTransferRef({ id: 1, transferBatch: 'batch' })?.onDecision('skip')
+getFileRef(2)?.cancelClickRename()
+getTabBarRef(tab.batch)?.getSortedTabs()
+const chat = refsStatic.get('AIChat')
+chat?.submitExplanation('Explain')
+refsStatic.get('oldState-bookmarks')?.map(row => row.id)
+pendingTabMoves.get(tab)?.ticket.trim()
+sharedSshRequests.set(tab, { pid: 'source', token: 'token' })
+const { x, y } = eventToRemotePos({ clientX: 0, clientY: 10 }, null, 800, 600)
+const shell: ComponentProps<typeof RemoteSessionShell> = { fit: true }
+shell.onViewportResize?.(x, y)
+
+// @ts-expect-error A terminal cannot stand in for the file manager.
+getTerminalRef(tab.id)?.remoteListDebounce()
+// @ts-expect-error A component may be unmounted.
+getTabRef(tab.id).props.tab.id.trim()
+// @ts-expect-error References to dialogs and panels cannot be exchanged.
+if (chat) refsStatic.add('import-progress', chat)
+// @ts-expect-error Tab handoff requires the live tab object.
+pendingTabMoves.get(tab.id)
+// @ts-expect-error Shared SSH requests must include a token.
+sharedSshRequests.set(tab, { pid: 'source' })

@@ -6,8 +6,8 @@ import { inputToCursor } from '../typed-line.js'
 import message from '../../common/message'
 import { isWin, isMac, isMacJs, connectionMap } from '../../../common/constants.ts'
 import iconsMap from '../../sys-menu/icons-map.jsx'
-import { refsStatic, getSftpRef } from '../../common/ref.js'
-import AIIcon from '../../icons/ai-icon.jsx'
+import { refsStatic, getSftpRef } from '../../common/ref.ts'
+import AIIcon from '../../icons/ai-icon.tsx'
 import { isAIDisabled } from '../../../common/ai-feature.ts'
 import {
   getRightClickBehavior,

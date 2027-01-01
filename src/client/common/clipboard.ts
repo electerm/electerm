@@ -27,7 +27,6 @@ export const readClipboardAsync = () => {
 export const copy = (str: string) => {
   message.success({
     content: window.translate('copied'),
-    duation: 2,
     key: 'copy-message'
   })
   window.pre.writeClipboard(str)

@@ -1,6 +1,6 @@
 import { Button } from 'antd'
 import { RobotOutlined } from '@ant-design/icons'
-import LogoElem from '../common/logo-elem.jsx'
+import LogoElem from '../common/logo-elem.tsx'
 import HistoryPanel from '../sidebar/history'
 import QuickConnect from './quick-connect'
 import { isAIDisabled } from '../../common/ai-feature'

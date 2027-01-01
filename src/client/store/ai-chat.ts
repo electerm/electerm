@@ -14,7 +14,7 @@ import type { DataId } from '../common/bookmark-types'
 
 const action: typeof writeEmitter.action = manateAction
 
-interface ChatPanel {
+export interface ChatPanel {
   mode: string
   submitExplanation(prompt: string): Promise<void>
 }

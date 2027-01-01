@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import LogoElem from '../common/logo-elem.jsx'
+import LogoElem from '../common/logo-elem.tsx'
 import store from '../../store'
 import { dismissLoading } from '../../common/dismiss-loading'
 import {

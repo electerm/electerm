@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { formItemLayout } from '../../../common/form-layout.ts'
 import { terminalFtpType } from '../../../common/constants.ts'
-import HelpIcon from '../../common/help-icon.jsx'
+import HelpIcon from '../../common/help-icon.tsx'
 import { createBaseInitValues, getAuthTypeDefault } from '../common/init-values.js'
 import { commonFields } from './common-fields.js'
 import { isEmpty } from 'lodash-es'
