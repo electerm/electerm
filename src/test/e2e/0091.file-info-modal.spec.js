@@ -1,4 +1,4 @@
-const { statSync } = require('node:fs')
+const { statSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 const { _electron: electron } = require('@playwright/test')
 const { test: it, expect } = require('@playwright/test')
@@ -11,6 +11,38 @@ const extendClient = require('./common/client-extend')
 const { setupSftpConnection, closeApp } = require('./common/common')
 
 describe('file info modal', function () {
+  it('compares local attributes and loads the text diff on demand', async () => {
+    const options = { ...appOptions, env: { ...appOptions.env, LC_ALL: 'en_US.UTF-8' } }
+    writeFileSync(join(options.env.HOME, 'first.txt'), 'before')
+    writeFileSync(join(options.env.HOME, 'second.txt'), 'after')
+    const app = await electron.launch(options)
+    try {
+      const page = await app.firstWindow()
+      extendClient(page, app)
+      const requests = []
+      page.on('request', request => {
+        if (/\/chunk\/code-compare-.*\.js/.test(request.url())) requests.push(request.url())
+      })
+      await page.locator('.session-current .split-view-toggle').click()
+      const row = '.session-current .sftp-local-section .real-file-item'
+      await page.locator(row + '[title="first.txt"]').click()
+      const second = row + '[title="second.txt"]'
+      await page.locator(second).click({ modifiers: ['ControlOrMeta'] })
+      await page.withContextMenu(second, '.ant-dropdown-menu-item:has-text("Compare")')
+      const info = page.locator('.file-compare-table')
+      await expect(info).toContainText('first.txt')
+      await expect(info).toContainText('second.txt')
+      expect(requests).toHaveLength(0)
+      await page.locator('.ant-tabs-tab').filter({ hasText: /^Code$/i }).click()
+      const diff = page.locator('.code-compare-body')
+      await expect(diff).toContainText('before')
+      await expect(diff).toContainText('after')
+      expect(requests.length).toBeGreaterThan(0)
+    } finally {
+      await app.close()
+    }
+  })
+
   it('drops a pending permission dialog when its file row goes away', async () => {
     it.skip(process.platform === 'win32', 'Local permission editing requires POSIX')
     const app = await electron.launch({ ...appOptions, env: { ...appOptions.env, LC_ALL: 'en_US.UTF-8' } })

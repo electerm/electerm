@@ -1,9 +1,19 @@
+import type { ReactNode } from 'react'
+import type { DirectoryFile } from '../../types/sftp-view'
 import useDragWindow from '../common/use-drag-window'
 
 export const rowHeight = 36 // 32px row + 4px margin
 const overscan = 5
 
-export default function PagedList ({ list, renderItem, containerHeight, scrollTop, hasParent }) {
+interface Props {
+  list: readonly DirectoryFile[]
+  renderItem: (item: DirectoryFile, index: number) => ReactNode
+  containerHeight: number
+  scrollTop: number
+  hasParent: boolean
+}
+
+export default function PagedList ({ list, renderItem, containerHeight, scrollTop, hasParent }: Props) {
   const offset = scrollTop - (hasParent ? rowHeight : 0)
   const start = Math.min(list.length, Math.max(0, Math.floor(offset / rowHeight) - overscan))
   const end = Math.min(list.length, Math.max(start, Math.ceil((offset + containerHeight) / rowHeight) + overscan + 1))

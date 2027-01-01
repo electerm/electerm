@@ -1,15 +1,38 @@
-import { Fragment } from 'react'
+import { Fragment, type MouseEventHandler } from 'react'
 import classnames from 'classnames'
 import { DownOutlined, UpOutlined } from '@ant-design/icons'
-import { Dropdown } from 'antd'
+import { Dropdown, type MenuProps } from 'antd'
 import DragHandle from '../common/drag-handle'
 
 const e = window.translate
 
-export default function FileListTableHeader (props) {
+export const columnNames = ['name', 'size', 'modifyTime', 'accessTime', 'owner', 'group', 'mode', 'path', 'ext'] as const
+
+export interface FileColumn {
+  id: typeof columnNames[number]
+  size: number
+  min: number
+  max: number
+}
+
+export function isColumnName (name: string): name is FileColumn['id'] {
+  return columnNames.some(id => id === name)
+}
+
+interface Props {
+  properties: readonly FileColumn[]
+  sortDirection: string
+  sortProp: string | null
+  onClickName: MouseEventHandler<globalThis.HTMLDivElement>
+  onResize: (index: number, size: number) => void
+  renderContextMenu: () => MenuProps['items']
+  onContextMenu: MenuProps['onClick']
+}
+
+export default function FileListTableHeader (props: Props) {
   const { properties, sortDirection, sortProp } = props
 
-  function renderHeaderItem ({ id, size, min, max }, index) {
+  function renderHeaderItem ({ id, size, min, max }: FileColumn, index: number) {
     const next = properties[index + 1]
     const pairSize = next && size + next.size
     const isSorting = sortProp === id

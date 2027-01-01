@@ -38,7 +38,7 @@ function permission2digit ({
   return Number('0b' + arr.join('')).toString()
 }
 
-export function mode2permission (mode: number) {
+export function mode2permission (mode: number | string) {
   const perms = mode.toString(8).slice(-3).padStart(3, '0')
   const permNames = [
     'owner',

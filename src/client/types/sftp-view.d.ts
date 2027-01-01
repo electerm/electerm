@@ -16,6 +16,8 @@ export interface DirectoryFile extends PaneFile, Attributes {
   isSymbol?: boolean
   isParent?: boolean
   isEditing?: boolean
+  isEmpty?: boolean
+  nameTemp?: string
   modifyTimeSortKey?: number
   ext?: string
 }

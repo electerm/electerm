@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react'
+import type { Side } from '../../models/transfer'
+import type { createLocationHistory } from './location-history'
+import { useMemo, useState, type ChangeEvent, type MouseEvent } from 'react'
 import {
   ArrowUpOutlined,
   EyeInvisibleFilled,
@@ -24,7 +26,24 @@ import AddrBookmark from './address-bookmark'
 
 const e = window.translate
 
-function AddressPrefixIcons (props) {
+type Props = Partial<Record<`${Side}Path` | `${Side}PathTemp`, string> &
+  Record<`${Side}ShowHiddenFile`, boolean>> & {
+  type: Side
+  host?: string
+  loadingSftp?: boolean
+  history: ReturnType<typeof createLocationHistory>
+  navigate(type: Side, path: string, item?: string | null): void
+  onGoto(type: Side, event?: Pick<Event, 'preventDefault'>): void
+  onChange(event: ChangeEvent<globalThis.HTMLInputElement>, prop: `${Side}PathTemp`): void
+  toggleShowHiddenFile(type: Side): void
+  goParent(type: Side): void
+  gotoHome(type: Side): void
+  handleUploadFromBrowser(): void
+}
+
+type PrefixProps = Props & { realPath: string }
+
+function AddressPrefixIcons (props: PrefixProps) {
   const {
     type,
     host,
@@ -72,7 +91,7 @@ function AddressPrefixIcons (props) {
   )
 }
 
-function MobileAddressPrefix (props) {
+function MobileAddressPrefix (props: PrefixProps) {
   const [open, setOpen] = useState(false)
   const content = (
     <div className='sftp-addr-menu-content'>
@@ -92,7 +111,7 @@ function MobileAddressPrefix (props) {
   )
 }
 
-function renderAddonBefore (props, realPath) {
+function renderAddonBefore (props: Props, realPath: string) {
   if (window.store.isMobile) {
     return (
       <MobileAddressPrefix {...props} realPath={realPath} />
@@ -103,8 +122,8 @@ function renderAddonBefore (props, realPath) {
   )
 }
 
-function renderAddonAfter (isLoadingRemote, onGoto, GoIcon, type, handleUploadFromBrowser) {
-  const handleClick = (e) => {
+function renderAddonAfter (isLoadingRemote: boolean | undefined, onGoto: Props['onGoto'], GoIcon: typeof LoadingOutlined, type: Side, handleUploadFromBrowser: Props['handleUploadFromBrowser']) {
+  const handleClick = (e: MouseEvent) => {
     e.stopPropagation()
     if (!isLoadingRemote) {
       onGoto(type)
@@ -133,15 +152,15 @@ function renderAddonAfter (isLoadingRemote, onGoto, GoIcon, type, handleUploadFr
   )
 }
 
-export default function AddressBar (props) {
+export default function AddressBar (props: Props) {
   const {
     loadingSftp,
     type,
     onGoto
   } = props
-  const n = `${type}PathTemp`
+  const n = `${type}PathTemp` as const
   const path = props[n]
-  const realPath = props[`${type}Path`]
+  const realPath = props[`${type}Path`] ?? ''
   const isLoadingRemote = type === typeMap.remote && loadingSftp
   const GoIcon = isLoadingRemote
     ? LoadingOutlined
@@ -191,7 +210,7 @@ export default function AddressBar (props) {
             onGoto(type, event)
           }}
           prefix={renderAddonBefore(props, realPath)}
-          onClick={event => { if (event.target.tagName === 'INPUT') setHistoryOpen(true) }}
+          onClick={event => { if ('tagName' in event.target && event.target.tagName === 'INPUT') setHistoryOpen(true) }}
           disabled={loadingSftp}
           suffix={
             <>

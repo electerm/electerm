@@ -1,10 +1,18 @@
-import { useState } from 'react'
+import { useState, type Ref } from 'react'
 import { CloseOutlined, FilterOutlined } from '@ant-design/icons'
 
-export default function KeywordBar ({ inputRef, keyword, onFocus, onChange, onClose }) {
+interface Props {
+  inputRef: Ref<globalThis.HTMLInputElement>
+  keyword: string
+  onFocus(): void
+  onChange(value: string): void
+  onClose(): void
+}
+
+export default function KeywordBar ({ inputRef, keyword, onFocus, onChange, onClose }: Props) {
   // Keep IME candidates in the input without starting a remote directory
   // scan for each intermediate spelling.
-  const [draft, setDraft] = useState(null)
+  const [draft, setDraft] = useState<string | null>(null)
   const label = window.translate('search')
   return (
     <div className='sftp-keyword-bar pd1x'>
@@ -19,11 +27,11 @@ export default function KeywordBar ({ inputRef, keyword, onFocus, onChange, onCl
         onFocus={onFocus}
         onCompositionEnd={event => {
           setDraft(null)
-          onChange(event.target.value)
+          onChange(event.currentTarget.value)
         }}
         onChange={event => {
-          if (event.nativeEvent.isComposing) setDraft(event.target.value)
-          else onChange(event.target.value)
+          if ('isComposing' in event.nativeEvent && event.nativeEvent.isComposing) setDraft(event.currentTarget.value)
+          else onChange(event.currentTarget.value)
         }}
         onKeyDown={event => {
           if (event.key !== 'Escape' || event.nativeEvent.isComposing) return

@@ -1,5 +1,4 @@
 import { transferRefId, type FileTransfer, type TransferFile, type TransferDecision } from '../../models/transfer.ts'
-import type { DragEvent, MouseEvent } from 'react'
 import type { DataId, Identified } from '../../common/bookmark-types'
 import type { ImportProgressModal } from '../../common/import-task'
 import type { ChatPanel } from '../../store/ai-chat'
@@ -18,7 +17,9 @@ import type ConfirmModalStore from '../file-transfer/conflict-resolve'
 import type Remote2RemoteHandlers from '../file-transfer/remote2remote-handlers'
 import type Queue from '../file-transfer/transfer-queue'
 import type TextEditor from '../text-editor/text-editor'
-import type { EditorFile } from '../sftp/file-editor'
+import type FileRef from '../sftp/file-item'
+import type FileMode from '../sftp/file-info-modal'
+import type FileCompareModal from '../sftp/file-compare-modal'
 import type TerminalInfoBase from '../terminal-info/base'
 import type { TerminalViewPane } from '../footer/terminal-view-button'
 import type { ConfirmTransfer } from '../setting-sync/transfer-confirmation'
@@ -26,6 +27,7 @@ import type { ConfirmTransfer } from '../setting-sync/transfer-confirmation'
 // The store only needs the public actions on a mounted component. Keep these
 // dependencies type-only so looking up a ref never loads a lazy screen.
 type TerminalRef = TerminalPane & McpTerminalRef & TransferTerminal & InfoTerminal & TerminalViewPane & {
+  cd(path: string): void
   cmdAddon?: { getCwd(): string, hasShellIntegration(): boolean }
   setState(state: Partial<TerminalSnapshot['logging']>): void
   switchEncoding(encode: string): void
@@ -68,18 +70,6 @@ interface TabRef {
   props: { tab: StoreTab }
 }
 
-interface FileRef {
-  fetchEditorText(path: string, type: FileSide): Promise<string>
-  onSubmitEditFile(mode: EditorFile['mode'], type: FileSide, path: string, text: string, noClose: boolean): Promise<void>
-  editWithSystemEditor(text: string): Promise<void>
-  editWithCustomEditor(text: string, editorCommand: string): Promise<void>
-  removeFileEditEvent(): void
-  cancelClickRename(): void
-  onClick(event: MouseEvent): void
-  onDrop(event: DragEvent): void
-  transferOrEnterDirectory(event: MouseEvent): void
-}
-
 interface TransferRef {
   props: { transfer: FileTransfer }
   resolvePolicy?: TransferDecision
@@ -92,6 +82,8 @@ interface StaticRefs {
   [key: string]: unknown
   'bookmarks-scroll-position': number
   'bookmark-from-history-modal': Pick<BookmarkFromHistoryModal, 'show'>
+  'file-modal': Pick<FileMode, 'showFileInfoModal' | 'showFileModeModal'>
+  'file-compare-modal': Pick<FileCompareModal, 'showFileCompareModal'>
   AIChat: ChatPanel
   agentApproval: ConfirmAgentTool
   CmdHistory: { openPopover(): void }
@@ -224,7 +216,7 @@ export const refsTabs = new TabsRef('refsTabs')
 export const filesRef = new Ref('filesRef')
 
 // Resolve at the point of use. A tab or row can remount under the same ID.
-export function getTerminalRef (tabId: string) {
+export function getTerminalRef (tabId: DataId) {
   return refs.get(`term-${tabId}`)
 }
 

@@ -1,4 +1,6 @@
-import { Component } from 'react'
+import type { Side } from '../../models/transfer'
+import type { AddressBookmark } from '../../store/init-state'
+import { Component, type MouseEvent, type DragEvent } from 'react'
 import {
   CloseCircleOutlined
 } from '@ant-design/icons'
@@ -7,7 +9,16 @@ import {
 } from 'antd'
 import { isDropAfterHalf, setDropIndicator, clearDropIndicator } from '../../common/drop-position'
 
-export default class AddrBookmarkItem extends Component {
+interface Props {
+  type: Side
+  item: AddressBookmark
+  handleClick(type: Side, addr: string): void
+  handleDel(item: AddressBookmark): void
+}
+
+type Drag = DragEvent<globalThis.HTMLDivElement>
+
+export default class AddrBookmarkItem extends Component<Props> {
   handleClick = () => {
     const {
       handleClick,
@@ -19,7 +30,7 @@ export default class AddrBookmarkItem extends Component {
     )
   }
 
-  handleDel = (e) => {
+  handleDel = (e: MouseEvent) => {
     e.stopPropagation()
     const {
       handleDel,
@@ -30,7 +41,7 @@ export default class AddrBookmarkItem extends Component {
     )
   }
 
-  handleDragOver = e => {
+  handleDragOver = (e: Drag) => {
     e.preventDefault()
     // only the hovered item should show an indicator
     document.querySelectorAll(
@@ -39,20 +50,20 @@ export default class AddrBookmarkItem extends Component {
     setDropIndicator(e.currentTarget, isDropAfterHalf(e, e.currentTarget))
   }
 
-  handleDragLeave = e => {
+  handleDragLeave = (e: Drag) => {
     clearDropIndicator(e.currentTarget)
   }
 
-  handleDragStart = e => {
-    e.dataTransfer.setData('idDragged', e.target.getAttribute('data-id'))
+  handleDragStart = (e: Drag) => {
+    e.dataTransfer.setData('idDragged', e.currentTarget.dataset.id || '')
   }
 
-  handleDrop = e => {
+  handleDrop = (e: Drag) => {
     e.preventDefault()
     clearDropIndicator(e.currentTarget)
     const { store } = window
     const [host, idDragged] = e.dataTransfer.getData('idDragged').split('#')
-    const idDrop = e.currentTarget.getAttribute('data-id').split('#')[1]
+    const idDrop = String(this.props.item.id)
     const dataName = host
       ? 'addressBookmarks'
       : 'addressBookmarksLocal'

@@ -3,9 +3,12 @@
  */
 
 import { getIconForFile, getIconForFolder } from 'electerm-icons'
-// import Icon from '@ant-design/icons'
+import type { DirectoryFile } from '../../types/sftp-view'
+import type { ComponentProps } from 'react'
 
-export default function FileIcon ({ file, ...extra }) {
+type Props = ComponentProps<'img'> & { file: Pick<DirectoryFile, 'name' | 'isDirectory'> }
+
+export default function FileIcon ({ file, ...extra }: Props) {
   const { extIconPath } = window.pre
   const name = file.isDirectory
     ? getIconForFolder(file.name)

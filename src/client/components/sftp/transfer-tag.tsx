@@ -1,10 +1,12 @@
 import { CloudDownloadOutlined, CloudUploadOutlined, SwapOutlined, WarningOutlined } from '@ant-design/icons'
+import type { FileTransfer } from '../../models/transfer'
+import type { ReactNode } from 'react'
 import './transfer-tag.styl'
 
 const e = window.translate
 
 // Common file and route details for queued and completed transfers.
-export default function TransferTag ({ transfer, children }) {
+export default function TransferTag ({ transfer, children }: { transfer: FileTransfer, children?: ReactNode }) {
   const { typeFrom, typeTo, error, host } = transfer
   const source = transfer.fromPathReal || transfer.fromPath
   const target = transfer.toPathReal || transfer.toPath
@@ -24,7 +26,7 @@ export default function TransferTag ({ transfer, children }) {
         <span>→</span>
         <span className='elli' title={target}>{e(typeTo)} · {target}</span>
       </div>
-      {error && <div className='transfer-error'><WarningOutlined /> {String(error)}</div>}
+      {!!error && <div className='transfer-error'><WarningOutlined /> {String(error)}</div>}
     </>
   )
 }

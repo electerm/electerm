@@ -18,12 +18,21 @@ import {
   maxDiffLines,
   getHighlightLanguage
 } from './code-compare-utils'
+import { errorText } from '../../common/error-text'
+import type { DirectoryFile } from '../../types/sftp-view'
+import type { StoreTab } from '../../store/init-state'
 import './code-compare.styl'
+
+export interface CompareFiles {
+  file1: DirectoryFile
+  file2: DirectoryFile
+  tab: StoreTab
+}
 
 const e = window.translate
 
-export default function CodeCompare (props) {
-  const { file1, file2, tab = {} } = props
+export default function CodeCompare (props: CompareFiles) {
+  const { file1, file2, tab } = props
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [text1, setText1] = useState('')
@@ -66,7 +75,7 @@ export default function CodeCompare (props) {
         setText2(t2)
       } catch (err) {
         if (!cancelled) {
-          setError(err && err.message ? err.message : String(err))
+          setError(errorText(err))
         }
       }
       if (!cancelled) {
@@ -166,7 +175,7 @@ export default function CodeCompare (props) {
   )
 }
 
-async function readFileContent (file, tab) {
+async function readFileContent (file: DirectoryFile, tab: StoreTab) {
   if (!file) {
     return ''
   }
@@ -179,5 +188,6 @@ async function readFileContent (file, tab) {
     }
     return sftp.readFile(p)
   }
+  if (!window.fs.readFile) throw new Error('File access unavailable')
   return window.fs.readFile(p)
 }
