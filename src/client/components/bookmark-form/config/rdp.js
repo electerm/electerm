@@ -1,4 +1,4 @@
-import { formItemLayout } from '../../../common/form-layout.js'
+import { formItemLayout } from '../../../common/form-layout.ts'
 import { terminalRdpType } from '../../../common/constants.ts'
 import { createBaseInitValues, getAuthTypeDefault } from '../common/init-values.js'
 import { isEmpty } from 'lodash-es'

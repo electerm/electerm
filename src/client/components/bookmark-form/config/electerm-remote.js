@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { Button } from 'antd'
 import { DesktopOutlined } from '@ant-design/icons'
-import { formItemLayout } from '../../../common/form-layout.js'
+import { formItemLayout } from '../../../common/form-layout.ts'
 import { electermRemoteWikiLink, terminalRemoteType, terminalRemoteLabel } from '../../../common/constants.ts'
 import HelpIcon from '../../common/help-icon.jsx'
 import { stringifyQuickConnect } from '../../../common/quick-connect-string.ts'

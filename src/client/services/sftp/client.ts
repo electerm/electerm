@@ -1,4 +1,4 @@
-import generate from '../../common/uid.js'
+import generate from '../../common/uid.ts'
 import Transfer from '../../common/transfer.js'
 import initWs from '../../common/ws.js'
 import { createOperations } from './operations.ts'

@@ -2,8 +2,8 @@
  * ws function for sftp/file transfer communication
  */
 
-import generate from './uid.js'
-import wait from './wait.js'
+import generate from './uid.ts'
+import wait from './wait.ts'
 import { pick } from 'lodash-es'
 
 const onces = {}

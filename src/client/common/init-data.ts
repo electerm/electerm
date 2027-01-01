@@ -6,7 +6,7 @@
  * decoding and display-order sorting.
  */
 
-import { decObj } from './pass-enc.js'
+import { decObj } from './pass-enc.ts'
 import type { DataId } from './bookmark-types'
 
 interface StoredRow {

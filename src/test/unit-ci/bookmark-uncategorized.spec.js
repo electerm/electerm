@@ -6,7 +6,7 @@ let uncategorizedBookmarkGroupPrefix
 let getRootBookmarkGroups
 
 before(async () => {
-  const mod = await import('../../client/common/bookmark-uncategorized.js')
+  const mod = await import('../../client/common/bookmark-uncategorized.ts')
   collectUncategorizedBookmarks = mod.collectUncategorizedBookmarks
   uncategorizedBookmarkGroupPrefix = mod.uncategorizedBookmarkGroupPrefix
   const tree = await import('../../client/common/bookmark-group-tree.ts')

@@ -1,7 +1,7 @@
 const { describe, test, beforeEach } = require('node:test')
 const assert = require('node:assert/strict')
 
-const load = () => import('../../client/common/web-url.js')
+const load = () => import('../../client/common/web-url.ts')
 
 describe('webUrl', () => {
   beforeEach(() => {

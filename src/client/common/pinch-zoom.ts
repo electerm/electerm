@@ -5,7 +5,7 @@ const wheelIdleMs = 200
 export const pinchStartEvent = 'electerm-pinch-start'
 
 // Page zoom changes client coordinates under stationary fingers.
-function distance ([a, b]) {
+function distance ([a, b]: globalThis.TouchList) {
   return Math.hypot(a.screenX - b.screenX, a.screenY - b.screenY)
 }
 
@@ -14,18 +14,18 @@ export function installPinchZoom () {
   const controller = new AbortController()
   const capture = { capture: true, signal: controller.signal }
   let ctrlDown = false
-  let pinch
-  let timer
+  let pinch: { span: number, zoom: number, active: boolean } | null
+  let timer: ReturnType<typeof setTimeout> | undefined
 
   // Preview through the normal zoom limits, then persist one percentage
   // per gesture. Read the current factor so a reset always wins.
   function commit () {
     clearTimeout(timer)
-    timer = null
+    timer = undefined
     store.zoom(Math.round(appWindow.getZoomFactor() * 100) / 100)
   }
 
-  function wheel (e) {
+  function wheel (e: globalThis.WheelEvent) {
     // Chromium sends a trackpad pinch as a pixel wheel with synthetic Ctrl,
     // even on mouse-driven laptops. Physical Ctrl+wheel belongs to shortcuts.
     if (!e.ctrlKey || ctrlDown || e.shiftKey || e.altKey || e.metaKey ||
@@ -41,19 +41,20 @@ export function installPinchZoom () {
     timer = setTimeout(commit, wheelIdleMs)
   }
 
-  function start (e) {
+  function start (e: globalThis.TouchEvent) {
     finish()
     if (!store.isTouchDevice || e.touches.length !== 2) return
     // noVNC needs the whole touch sequence. Hiding only movement turns
     // a pinch into a two-finger tap and sends a remote right-click.
-    if (Array.from(e.touches).some(t => t.target?.closest?.('.vnc-session-mount'))) return
+    if (Array.from(e.touches).some(t => (t.target as globalThis.Element)?.closest?.('.vnc-session-mount'))) return
     const span = distance(e.touches)
     if (span < pinchThreshold) return
     pinch = { span, zoom: appWindow.getZoomFactor(), active: false }
     window.addEventListener('touchmove', move, { capture: true, passive: false })
   }
 
-  function move (e) {
+  function move (e: globalThis.TouchEvent) {
+    if (!pinch) return
     if (e.touches.length === 2) {
       const span = distance(e.touches)
       // Let parallel two-finger scrolling pass through to the target.
@@ -78,7 +79,7 @@ export function installPinchZoom () {
     pinch = null
   }
 
-  function trackControl (e) {
+  function trackControl (e: { ctrlKey: boolean, pointerType?: string }) {
     // Control may already be held when the mouse enters this window.
     if (!e.pointerType || e.pointerType === 'mouse') ctrlDown = e.ctrlKey
   }

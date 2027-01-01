@@ -2,9 +2,9 @@
  * file info related functions
  */
 
-import generate from '../../common/uid.js'
-import { remoteStatTimes } from '../../common/time.js'
-import { fileSeparator, isWslDistroRoot } from '../../common/resolve.js'
+import generate from '../../common/uid.ts'
+import { remoteStatTimes } from '../../common/time.ts'
+import { fileSeparator, isWslDistroRoot } from '../../common/resolve.ts'
 
 export const getFileExt = fileName => {
   if (/^\\\\(?:wsl\$|wsl\.localhost)\\/.test(fileName)) {

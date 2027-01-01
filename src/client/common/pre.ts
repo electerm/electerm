@@ -1,3 +1,7 @@
+import type { IpcBridge, PlatformConstants } from '../types/ipc'
+import type { Preload } from '../types/platform'
+
+// The desktop entry loads this module after Electron exposes its bridge.
 const {
   runSync,
   ipcOnEvent,
@@ -5,11 +9,11 @@ const {
   runGlobalAsync,
   getZoomFactor,
   setZoomFactor
-} = window.api
+} = window.api as IpcBridge
 
-const props = runSync('getConstants')
-
-props.versions = JSON.parse(props.versions)
+// The IPC reply carries versions as JSON. Only this field changes in place.
+const props: PlatformConstants & { versions: string | Preload['versions'] } = runSync('getConstants')
+props.versions = JSON.parse(props.versions as string)
 
 window.pre = {
   requireAuth: runSync('shouldAuth'),
@@ -25,7 +29,7 @@ window.pre = {
   join: (...args) => runSync('join', ...args),
   basename: (...args) => runSync('basename', ...args),
   showItemInFolder: (href) => runSync('showItemInFolder', href),
-  ...props,
+  ...props as PlatformConstants & Pick<Preload, 'versions'>,
   ipcOnEvent,
   ipcOffEvent,
 
@@ -48,10 +52,10 @@ window.reqs = {
   path
 }
 
-function require (name) {
+function require (name: keyof typeof window.reqs) {
   return window.reqs[name]
 }
 
-require.resolve = name => name
+require.resolve = (name: string) => name
 
 window.require = require

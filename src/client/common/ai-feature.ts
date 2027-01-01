@@ -1,6 +1,19 @@
-import { requestNotificationPermission } from './desktop-notification.js'
+import { requestNotificationPermission } from './desktop-notification.ts'
 
-export function requestAgentNotificationPermission (mode) {
+// Widget offers are sanitized by the main process before reaching the UI.
+interface WidgetAIConfig {
+  baseURLAI: string
+  nameAI?: string
+  modelAI?: string
+  apiPathAI?: string
+  authHeaderNameAI?: string
+  apiKeyAI?: string
+  proxyAI?: string
+}
+
+type AIConfig = Partial<WidgetAIConfig> & { id?: string }
+
+export function requestAgentNotificationPermission (mode: string | null | undefined) {
   if (mode === 'agent' && window.store.config.agentCompletionNotification !== false) {
     requestNotificationPermission(window.Notification, { once: true })
   }
@@ -21,12 +34,12 @@ export function getAIConfigsLabel () {
   return `AI ${window.translate('settings')}`
 }
 
-export function getAIConfigName (config) {
+export function getAIConfigName (config: AIConfig) {
   return config.nameAI || config.modelAI || config.baseURLAI || config.id || ''
 }
 
-export function matchesWidgetAIConfig (config, offer) {
-  return Object.keys(offer).every(key => (config[key] || '') === offer[key]) &&
+export function matchesWidgetAIConfig (config: AIConfig, offer: WidgetAIConfig) {
+  return (Object.keys(offer) as (keyof WidgetAIConfig)[]).every(key => (config[key] || '') === offer[key]) &&
     (config.apiKeyAI || '') === (offer.apiKeyAI || '') &&
     (config.proxyAI || '') === (offer.proxyAI || '')
 }

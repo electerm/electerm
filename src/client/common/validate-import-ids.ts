@@ -1,4 +1,4 @@
-import uid from './uid.js'
+import uid from './uid.ts'
 import type { DataId, Identified } from './bookmark-types'
 
 interface ImportRow {

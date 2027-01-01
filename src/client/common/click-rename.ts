@@ -11,6 +11,19 @@
 
 export const clickRenameDelay = 500
 
+interface ClickRenameOptions {
+  file?: {
+    id?: string
+    isEmpty?: boolean
+    isParent?: boolean
+    isEditing?: boolean
+  } | null
+  selectedIds?: ReadonlySet<string>
+  modifierKey?: boolean
+  isMobile?: boolean
+  isTouchDevice?: boolean
+}
+
 /**
  * Whether a click on this row should arm the rename timer.
  *
@@ -24,7 +37,7 @@ export function shouldArmClickRename ({
   modifierKey = false,
   isMobile = false,
   isTouchDevice = false
-} = {}) {
+}: ClickRenameOptions = {}): boolean {
   if (isMobile || isTouchDevice || modifierKey) {
     return false
   }

@@ -2,17 +2,17 @@
  * Promise support timeout
  */
 
-export class NewPromise extends Promise {
-  constructor (executor, timeout = 120000) {
-    let timeoutId
+export class NewPromise<T = unknown> extends Promise<T> {
+  constructor (executor: (resolve: (value: T | PromiseLike<T>) => void, reject: (reason?: unknown) => void) => void, timeout = 120000) {
+    let timeoutId: ReturnType<typeof setTimeout>
 
     super((resolve, reject) => {
-      const wrappedResolve = (value) => {
+      const wrappedResolve = (value: T | PromiseLike<T>) => {
         clearTimeout(timeoutId)
         resolve(value)
       }
 
-      const wrappedReject = (reason) => {
+      const wrappedReject = (reason?: unknown) => {
         clearTimeout(timeoutId)
         reject(reason)
       }

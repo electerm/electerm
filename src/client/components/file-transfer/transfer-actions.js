@@ -1,7 +1,7 @@
 import { typeMap, transferTypeMap } from '../../common/constants/transfer.ts'
-import { fileEntryPath } from '../../common/resolve.js'
+import { fileEntryPath } from '../../common/resolve.ts'
 import { tagFilename } from '../../common/sanitize-filename.ts'
-import generate from '../../common/uid.js'
+import generate from '../../common/uid.ts'
 import { getFolderFromFilePath } from '../sftp/file-read.js'
 
 export function renameTarget (path, isRemote) {

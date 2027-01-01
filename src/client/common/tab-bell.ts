@@ -10,7 +10,7 @@
  * pane is visible too. "windowFocused" means the electerm window has focus.
  */
 
-import { requestNotificationPermission } from './desktop-notification.js'
+import { requestNotificationPermission, type NotificationApi } from './desktop-notification.ts'
 
 // Values of the terminalBell setting.
 export const terminalBellModes = {
@@ -19,20 +19,28 @@ export const terminalBellModes = {
   tabIcon: 'tabIcon',
   // As tabIcon, plus a desktop notification when electerm is not focused.
   tabIconAndDesktop: 'tabIconAndDesktop'
+} as const
+
+type TerminalBellMode = typeof terminalBellModes[keyof typeof terminalBellModes]
+
+interface BellState {
+  mode?: unknown
+  visible: boolean
+  windowFocused: boolean
 }
 
 export const defaultTerminalBellMode = terminalBellModes.tabIcon
 
 // Browsers require a user gesture. Ask when the user enables desktop
 // notifications, never from the background terminal's BEL handler.
-export function requestBellPermission (mode, Notification) {
+export function requestBellPermission (mode: unknown, Notification: NotificationApi | undefined) {
   if (mode === terminalBellModes.tabIconAndDesktop) return requestNotificationPermission(Notification)
 }
 
 // Unknown or missing values fall back to the default.
-export function terminalBellMode (value) {
-  return Object.values(terminalBellModes).includes(value)
-    ? value
+export function terminalBellMode (value: unknown) {
+  return Object.values(terminalBellModes).includes(value as TerminalBellMode)
+    ? value as TerminalBellMode
     : defaultTerminalBellMode
 }
 
@@ -42,7 +50,7 @@ export function terminalBellMode (value) {
  *   mark: show the bell icon on the tab until the user views it
  *   desktop: also show a desktop notification (the user is in another window)
  */
-export function bellAttention ({ mode, visible, windowFocused }) {
+export function bellAttention ({ mode, visible, windowFocused }: BellState) {
   const m = terminalBellMode(mode)
   // A bell in the tab the user is typing in (failed tab completion, a
   // backspace at the start of the line) is not news: ignore it.
@@ -61,9 +69,9 @@ export function bellAttention ({ mode, visible, windowFocused }) {
 // passes and takes that notification's place.
 export const bellNotifyIntervalMs = 5000
 
-const lastBellNotify = new Map()
+const lastBellNotify = new Map<string, { time: number, hasMessage: boolean }>()
 
-export function bellNotifyAllowed (tabId, now = Date.now(), hasMessage = false) {
+export function bellNotifyAllowed (tabId: string, now = Date.now(), hasMessage = false) {
   const last = lastBellNotify.get(tabId)
   const addsMessage = hasMessage && !last?.hasMessage
   if (last && now - last.time < bellNotifyIntervalMs && !addsMessage) {
@@ -73,6 +81,6 @@ export function bellNotifyAllowed (tabId, now = Date.now(), hasMessage = false) 
   return true
 }
 
-export function forgetBellNotify (tabId) {
+export function forgetBellNotify (tabId: string) {
   lastBellNotify.delete(tabId)
 }

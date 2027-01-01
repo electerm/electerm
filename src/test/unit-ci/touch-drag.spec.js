@@ -4,7 +4,7 @@ const assert = require('node:assert/strict')
 // Exercise the window listeners with a mutable WebKit-style touch and a
 // separate hit target. Touch events keep targeting the original element.
 async function fixture (t) {
-  const { installTouchDrag } = await import('../../client/common/touch-drag.js')
+  const { installTouchDrag } = await import('../../client/common/touch-drag.ts')
   t.mock.timers.enable({ apis: ['setTimeout'] })
   class Mouse extends Event {
     constructor (type, init) {

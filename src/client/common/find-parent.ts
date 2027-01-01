@@ -1,23 +1,17 @@
-/**
- * find the target parentNode
- * @param {Node} node
- * @param {String} className
- * @return {Boolean}
- */
-export default function findParentBySel (node, sel) {
+export default function findParentBySel (node: EventTarget | null | undefined, sel: string): globalThis.Element | false {
   if (!node) {
     return false
   }
-  let parent = node
+  let parent = node as globalThis.Element | null
   if (!parent || !parent.matches) {
     return false
   }
   if (parent.matches(sel)) {
     return parent
   }
-  let res = false
+  let res: globalThis.Element | false = false
   while (parent !== document.body) {
-    parent = parent.parentNode
+    parent = parent.parentNode as globalThis.Element | null
     if (!parent || !parent.matches) {
       break
     }

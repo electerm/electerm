@@ -1,6 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { registerHooks } = require('node:module')
+const resolveClientImport = require('../common/resolve-client-import')
 
 // Load the renderer store in Node with its UI-only dependencies stubbed.
 async function loadWidgetStore () {
@@ -17,7 +18,7 @@ async function loadWidgetStore () {
           return { url: 'data:text/javascript,' + stubs.get(specifier), shortCircuit: true }
         }
         if (specifier.startsWith('../common/')) {
-          return nextResolve(specifier + '.js', context)
+          return resolveClientImport(specifier, context, nextResolve)
         }
       }
       return nextResolve(specifier, context)

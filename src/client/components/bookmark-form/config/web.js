@@ -1,4 +1,4 @@
-import { formItemLayout } from '../../../common/form-layout.js'
+import { formItemLayout } from '../../../common/form-layout.ts'
 import { terminalWebType } from '../../../common/constants.ts'
 import { parseWebBookmarkUrl } from '../../../common/web-bookmark-url.ts'
 import { createBaseInitValues } from '../common/init-values.js'

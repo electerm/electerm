@@ -4,7 +4,7 @@
  * @param elem
  * @param _classes
  */
-export function addClass (elem, ..._classes) {
+export function addClass (elem: globalThis.Element, ..._classes: string[]) {
   const cls = elem.className || ''
   const classes = _classes.filter(c => {
     return !cls.includes(c)
@@ -21,7 +21,7 @@ export function addClass (elem, ..._classes) {
  * @param clst
  * @returns {boolean}
  */
-export function hasClass (elem, clst) {
+export function hasClass (elem: globalThis.Element, clst: string) {
   let cls = elem.className || ''
   if (!cls || typeof cls !== 'string') {
     return false
@@ -36,7 +36,7 @@ export function hasClass (elem, clst) {
  * @param elem
  * @param classes
  */
-export function removeClass (elem, ...classes) {
+export function removeClass (elem: globalThis.Element, ...classes: string[]) {
   let cls = elem.className || ''
   if (!cls || typeof cls !== 'string') {
     return

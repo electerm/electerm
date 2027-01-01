@@ -1,5 +1,5 @@
 import { typeMap } from '../../common/constants/transfer.ts'
-import generate from '../../common/uid.js'
+import generate from '../../common/uid.ts'
 import sanitizeFilename from '../../common/sanitize-filename.ts'
 
 // Manual edits of local files operate directly on the original. Only a

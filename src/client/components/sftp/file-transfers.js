@@ -1,6 +1,6 @@
 import { fileOperationsMap, typeMap } from '../../common/constants/transfer.ts'
-import { fileEntryPath, fileSeparator } from '../../common/resolve.js'
-import generate from '../../common/uid.js'
+import { fileEntryPath, fileSeparator } from '../../common/resolve.ts'
+import generate from '../../common/uid.ts'
 import { getFolderFromFilePath, getLocalFileInfo } from './file-read.js'
 import { dropRoute } from './drop-route.js'
 import { getDropTargetPath, getTargetName } from './drop-target-path.js'

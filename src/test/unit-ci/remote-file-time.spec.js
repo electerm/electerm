@@ -55,7 +55,7 @@ test('FTP preserves LIST text when MDTM is unsupported and stops retrying it', a
 })
 
 test('file display distinguishes a missing SFTP timestamp from the Unix epoch', async () => {
-  const { default: time, formatFileTime } = await import('../../client/common/time.js')
+  const { default: time, formatFileTime } = await import('../../client/common/time.ts')
   const sftp = new Sftp({})
   sftp.sftp = {
     readdir: (path, cb) => cb(null, [{ filename: 'file', attrs: { mtime: 0 } }])
@@ -68,7 +68,7 @@ test('file display distinguishes a missing SFTP timestamp from the Unix epoch', 
 })
 
 test('overwrite timestamps preserve FTP milliseconds and convert SFTP seconds once', async t => {
-  const { remoteStatTimes, formatFileTime } = await import('../../client/common/time.js')
+  const { remoteStatTimes, formatFileTime } = await import('../../client/common/time.ts')
   const originalWindow = global.window
   global.window = { translate: () => 'Remote' }
   t.after(() => { global.window = originalWindow })

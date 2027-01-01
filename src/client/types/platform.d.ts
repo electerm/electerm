@@ -80,6 +80,8 @@ export interface ClientEnvironment {
   packInfo?: PackageInfo
   fsFunctions?: string[]
   extIconPath?: string
+  sessionLogPath?: string
+  tabCount: number
   basePath?: string
   url?(path: string): string
   syncTypes?: readonly string[]
@@ -109,7 +111,8 @@ export interface ClientStore {
   wsInited: boolean
   readonly currentTab: StoreTab | null
   _config: { language?: string }
-  readonly config: { language?: string }
+  readonly config: { language?: string, agentCompletionNotification?: boolean }
   onError(error: unknown): void
   triggerResize(): void
+  zoom(level?: number, plus?: boolean, zoomOnly?: boolean): void
 }

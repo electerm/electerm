@@ -7,7 +7,7 @@ import {
   settingPasswordsId
 } from './constants/settings.ts'
 import { terminalRemoteLabel } from './constants/connection.ts'
-import { isAIDisabled } from './ai-feature.js'
+import { isAIDisabled } from './ai-feature.ts'
 
 const e = window.translate
 

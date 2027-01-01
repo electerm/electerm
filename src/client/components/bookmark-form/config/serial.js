@@ -1,4 +1,4 @@
-import { formItemLayout } from '../../../common/form-layout.js'
+import { formItemLayout } from '../../../common/form-layout.ts'
 import { terminalSerialType } from '../../../common/constants/connection.ts'
 import { commonBaudRates, commonDataBits, commonStopBits, commonParities } from '../../../common/constants/serial.ts'
 import defaultSettings from '../../../common/default-setting.ts'

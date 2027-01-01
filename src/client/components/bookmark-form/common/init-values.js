@@ -2,7 +2,7 @@
  * Common utilities for config initValues
  */
 import { isNewBookmarkId, authTypeMap } from '../../../common/constants.ts'
-import { getColorFromCategory, getIconFromCategory } from '../../../common/get-category-color.js'
+import { getColorFromCategory, getIconFromCategory } from '../../../common/get-category-color.ts'
 import findBookmarkGroupId from '../../../common/find-bookmark-group-id.ts'
 import { sshFormValues } from '../../../common/ssh-auth-fields.js'
 import { includeDeferredFields } from './edit-fields.js'

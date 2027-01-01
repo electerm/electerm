@@ -173,7 +173,7 @@ describe('safeJoin', () => {
   })
 
   it('keeps the directory literal while sanitizing the incoming basename', async () => {
-    const { joinPosixEntry } = await import('../../client/common/resolve.js')
+    const { joinPosixEntry } = await import('../../client/common/resolve.ts')
     const base = '/C:\\notes'
     assert.equal(safeJoin(base, 'x.txt', joinPosixEntry), base + '/x.txt')
     assert.equal(safeJoin(base, '../x.txt', joinPosixEntry), base + '/.._x.txt')

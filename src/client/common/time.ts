@@ -1,8 +1,12 @@
+import type { SftpCommands } from '../types/sftp'
+
+type Time = string | number | Date
+
 /**
  * time formatter
  */
 
-function prefix (n) {
+function prefix (n: number) {
   const str = '' + n
   if (str.length < 2) {
     return '0' + str
@@ -11,7 +15,7 @@ function prefix (n) {
 }
 
 function formatTime (
-  time = new Date(),
+  time: Time = new Date(),
   format = 'YYYY-MM-DD HH:mm:ss'
 ) {
   const t = new Date(time)
@@ -30,15 +34,15 @@ function formatTime (
 }
 
 // FTP provides milliseconds, while SFTP stat attributes use Unix seconds.
-export function remoteStatTimes (stat) {
+export function remoteStatTimes (stat: ReturnType<SftpCommands['stat']>) {
   return {
-    accessTime: stat.accessTime ?? (Number.isFinite(stat.atime) ? stat.atime * 1000 : undefined),
-    modifyTime: stat.modifyTime ?? (Number.isFinite(stat.mtime) ? stat.mtime * 1000 : undefined),
+    accessTime: stat.accessTime ?? (Number.isFinite(stat.atime) ? stat.atime! * 1000 : undefined),
+    modifyTime: stat.modifyTime ?? (Number.isFinite(stat.mtime) ? stat.mtime! * 1000 : undefined),
     rawModifyTime: stat.rawModifyTime
   }
 }
 
-export function formatFileTime (value, rawServerTime) {
+export function formatFileTime (value?: Time | null, rawServerTime?: string | null) {
   if (value != null && Number.isFinite(new Date(value).getTime())) return formatTime(value)
   return rawServerTime ? `${rawServerTime} (${window.translate('remote')})` : '—'
 }

@@ -3,10 +3,16 @@
  * (or a random one when the group has none) and the icon (or none).
  */
 
-import { getRandomDefaultColor } from './rand-hex-color.js'
+import { getRandomDefaultColor } from './rand-hex-color.ts'
 import { normalizeIcon } from './icon-value.ts'
+import type { DataId, Identified } from './bookmark-types'
 
-export function getColorFromCategory (bookmarkGroups, currentBookmarkGroupId) {
+interface Group extends Identified {
+  color?: string
+  icon?: unknown
+}
+
+export function getColorFromCategory (bookmarkGroups?: readonly Group[] | null, currentBookmarkGroupId?: DataId | null) {
   if (!currentBookmarkGroupId || !bookmarkGroups) {
     return getRandomDefaultColor()
   }
@@ -23,10 +29,8 @@ export function getColorFromCategory (bookmarkGroups, currentBookmarkGroupId) {
 /**
  * The group's icon, inherited by a new bookmark. No icon is a valid answer:
  * it means "show the colour".
- * @param {Array} bookmarkGroups
- * @param {string} currentBookmarkGroupId
  */
-export function getIconFromCategory (bookmarkGroups, currentBookmarkGroupId) {
+export function getIconFromCategory (bookmarkGroups?: readonly Group[] | null, currentBookmarkGroupId?: DataId | null) {
   if (!currentBookmarkGroupId || !bookmarkGroups) {
     return ''
   }

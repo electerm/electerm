@@ -6,7 +6,7 @@ let resolve
 
 describe('resolve', () => {
   test('setup: import ESM module', async () => {
-    const mod = await import('../../../src/client/common/resolve.js')
+    const mod = await import('../../../src/client/common/resolve.ts')
     resolve = mod.default
   })
 

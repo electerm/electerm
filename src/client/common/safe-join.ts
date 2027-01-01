@@ -16,7 +16,7 @@
  * @return {String} base + separator + a safe name, always inside `base`
  */
 
-import resolve from './resolve.js'
+import resolve from './resolve.ts'
 import sanitizeFilename from './sanitize-filename.ts'
 
 // A single path component: no separator, and not `.` or `..`.

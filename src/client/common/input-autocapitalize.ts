@@ -11,21 +11,22 @@
 const selector = 'input, textarea'
 let installed = false
 
-function disableFor (el) {
+function disableFor (el: globalThis.Element) {
   if (!el.hasAttribute('autocapitalize')) {
     el.setAttribute('autocapitalize', 'off')
   }
 }
 
-function scan (node) {
+function scan (node: globalThis.Node) {
   if (node.nodeType !== 1 || !node.isConnected) {
     return
   }
-  if (node.matches && node.matches(selector)) {
-    disableFor(node)
+  const element = node as globalThis.Element
+  if (element.matches && element.matches(selector)) {
+    disableFor(element)
   }
   // Avoid walking leaf nodes (including terminal spans) on every update.
-  if (node.childElementCount) node.querySelectorAll(selector).forEach(disableFor)
+  if (element.childElementCount) element.querySelectorAll(selector).forEach(disableFor)
 }
 
 export default function installAutoCapitalizeOff () {

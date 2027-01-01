@@ -1,6 +1,6 @@
 import { widgetTabChannel } from './widget-tab-events.js'
 import { applyWidgetStyle } from './widget-style-host.js'
-import { webUrl } from './web-url.js'
+import { webUrl } from './web-url.ts'
 
 const mounted = new Map()
 

@@ -1,4 +1,4 @@
-import uid from './id-with-stamp.js'
+import uid from './id-with-stamp.ts'
 import { tabFromConnection } from '../models/tab.ts'
 
 const e = window.translate
@@ -9,8 +9,8 @@ export function updateCount () {
   return window.et.tabCount
 }
 
-export default function newTerm (removeTitle) {
-  const tab = tabFromConnection({}, uid())
+export default function newTerm (removeTitle?: boolean) {
+  const tab = tabFromConnection<{ title?: string, autoTitle?: boolean }, string>({}, uid())
   if (!removeTitle) {
     tab.title = e('newTerminal')
     tab.autoTitle = true
