@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 test('pinning only changes desktop display order and preserves order within each group', async () => {
-  const { tabsInDisplayOrder } = await import('../../client/common/tab-order.js')
+  const { tabsInDisplayOrder } = await import('../../client/common/tab-order.ts')
   const tabs = [
     { id: 'a' },
     { id: 'b', isPinned: true },
@@ -10,7 +10,9 @@ test('pinning only changes desktop display order and preserves order within each
     { id: 'd', isPinned: true }
   ]
   const ids = list => list.map(t => t.id)
-  assert.deepEqual(ids(tabsInDisplayOrder(tabs, false)), ['b', 'd', 'a', 'c'])
-  assert.deepEqual(ids(tabsInDisplayOrder(tabs, true)), ['a', 'b', 'c', 'd'])
+  const desktop = tabsInDisplayOrder(tabs, false)
+  assert.deepEqual(ids(desktop), ['b', 'd', 'a', 'c'])
+  assert.equal(desktop[0], tabs[1])
+  assert.equal(tabsInDisplayOrder(tabs, true), tabs)
   assert.deepEqual(ids(tabs), ['a', 'b', 'c', 'd'])
 })

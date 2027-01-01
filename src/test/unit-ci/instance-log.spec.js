@@ -96,7 +96,7 @@ test('one entry stays one line, and messages may contain separators', async () =
     // a separator in a structured field is neutralised...
     assert.match(all[2], /\|conn\|info\|req\/uest\|-\|x\|y$/)
 
-    const { parseWidgetLog } = await import('../../client/common/parse-widget-log.js')
+    const { parseWidgetLog } = await import('../../client/common/parse-widget-log.ts')
     const parsed = parseWidgetLog(read(file))
     assert.equal(parsed.logs.length, 2)
     assert.equal(parsed.logs[1].msg, 'a|b|c')
@@ -128,7 +128,7 @@ test('round trip: what the writer writes is what the reader reads', async () => 
       msg: 'commandSocket: read ECONNRESET'
     })
 
-    const { parseWidgetLog } = await import('../../client/common/parse-widget-log.js')
+    const { parseWidgetLog } = await import('../../client/common/parse-widget-log.ts')
     const { logs, events } = parseWidgetLog(read(widgetLog.logFilePath('round')))
     assert.deepEqual(logs.map(l => l.level), ['info', 'error'])
     assert.equal(logs[0].msg, 'Starting Local FTP Server (local-ftp-server)')
@@ -142,7 +142,7 @@ test('round trip: what the writer writes is what the reader reads', async () => 
 })
 
 test('the parser ignores junk instead of throwing', async () => {
-  const { parseWidgetLog } = await import('../../client/common/parse-widget-log.js')
+  const { parseWidgetLog } = await import('../../client/common/parse-widget-log.ts')
   const parsed = parseWidgetLog([
     '',
     'not a log line',
@@ -154,6 +154,14 @@ test('the parser ignores junk instead of throwing', async () => {
   assert.equal(parsed.logs.length, 1)
   assert.equal(parsed.logs[0].msg, 'real entry')
   assert.equal(parsed.events.length, 0)
+})
+
+test('only explicit success and failure produce a boolean connection status', async () => {
+  const { parseWidgetLog } = await import('../../client/common/parse-widget-log.ts')
+  const lines = ['ok', 'fail', 'info', 'constructor', '__proto__'].map(status =>
+    `2026-09-28T09:00:00.000Z|conn|${status}|login|-|message`)
+  const { events } = parseWidgetLog(lines.join('\n'))
+  assert.deepEqual(events.map(event => event.ok), [true, false, null, null, null])
 })
 
 test('a context logs before it knows its instance id', () => {

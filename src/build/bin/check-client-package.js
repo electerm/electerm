@@ -1,12 +1,14 @@
-const { readdirSync } = require('node:fs')
+const { readdirSync, realpathSync } = require('node:fs')
 const { dirname, isAbsolute, relative, resolve, sep } = require('node:path')
 
 // electerm-react ships the client tree as source. Check every module, including
 // ones a web consumer can import without going through the desktop entry point.
 async function checkClientPackage (clientDir) {
   const { build } = await import('vite')
+  // Vite canonicalizes importer paths (including /tmp on macOS).
+  clientDir = realpathSync(clientDir)
   const input = readdirSync(clientDir, { recursive: true })
-    .filter(file => /\.(?:[cm]?js|jsx)$/.test(file))
+    .filter(file => /\.(?:[cm]js|[jt]sx?)$/.test(file) && !file.endsWith('.d.ts'))
     .map(file => resolve(clientDir, file))
 
   await build({

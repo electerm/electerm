@@ -1,4 +1,4 @@
-const { rm, echo, cd, cp, exec } = require('shelljs')
+const { rm, echo, cd, exec } = require('shelljs')
 const { resolve } = require('path')
 const fs = require('fs')
 const pack = require('../../../package.json')
@@ -15,8 +15,7 @@ async function publish () {
   echo('start build electerm-react pack and publish')
   fs.writeFileSync(resolve(to, 'package.json'), JSON.stringify(tpack, null, 2))
   rm('-rf', resolve(to, 'client'))
-  cp('-r', from, to)
-  await require('./check-client-package')(resolve(to, 'client'))
+  await require('./stage-client-package')(from, resolve(to, 'client'))
   cd(to)
   // Trusted publishing: no --token. npm authenticates via the GitHub OIDC token
   // (requires permissions: id-token: write in the workflow). Call npm directly:
