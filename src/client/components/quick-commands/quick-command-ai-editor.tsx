@@ -16,7 +16,7 @@ import {
 import message from '../common/message'
 import { useAIConfig } from '../ai/ai-config-modal'
 import { appendMandatoryGuardrails } from '../ai/ai-guardrails'
-import AiHistory, { addHistoryItem } from '../ai/ai-history.jsx'
+import AiHistory, { addHistoryItem } from '../ai/ai-history.tsx'
 import HelpIcon from '../common/help-icon'
 import { getItem, setItem } from '../../common/safe-local-storage'
 import templates from './templates'

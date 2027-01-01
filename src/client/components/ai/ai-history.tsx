@@ -1,24 +1,32 @@
 /**
  * Generic AI history component
  */
-import { useState, useEffect } from 'react'
+import { useState, useEffect, type MouseEvent } from 'react'
 import { Space } from 'antd'
 import { safeGetItemJSON, safeSetItemJSON } from '../../common/safe-local-storage'
-import AiHistoryItem from './ai-history-item'
+import AiHistoryItem, { type HistoryActions, type HistoryEntry } from './ai-history-item'
 import './ai-history.styl'
 
 const MAX_HISTORY = 20
 
-export function getHistory (storageKey) {
-  return safeGetItemJSON(storageKey, [])
+type HistoryProps = HistoryActions & {
+  storageKey: string
+  eventName?: string
 }
 
-export function addHistoryItem (storageKey, itemData, eventName) {
+function isHistoryEntry (item: unknown): item is HistoryEntry {
+  return typeof item === 'string' || (!!item && typeof item === 'object' && !Array.isArray(item))
+}
+
+export function getHistory (storageKey: string): HistoryEntry[] {
+  const history = safeGetItemJSON(storageKey, [])
+  return Array.isArray(history) ? history.filter(isHistoryEntry) : []
+}
+
+export function addHistoryItem (storageKey: string, itemData: HistoryEntry, eventName?: string) {
   if (!itemData) return
 
-  // Standardize the check: if itemData is an object, we serialize it
-  // But wait, the comparison should be stable. We can rely on a unique identifier
-  // or a stringified version to avoid duplicates.
+  // Compare trimmed prompts or the serialized data for structured entries.
   let history = getHistory(storageKey)
   const itemStr = typeof itemData === 'string' ? itemData.trim() : JSON.stringify(itemData)
 
@@ -44,9 +52,9 @@ export function addHistoryItem (storageKey, itemData, eventName) {
   }
 }
 
-export default function AiHistory (props) {
-  const { onSelect, storageKey, eventName, renderItem } = props
-  const [history, setHistory] = useState([])
+export default function AiHistory (props: HistoryProps) {
+  const { storageKey, eventName, ...actions } = props
+  const [history, setHistory] = useState<HistoryEntry[]>([])
 
   const loadHistory = () => {
     setHistory(getHistory(storageKey))
@@ -62,7 +70,7 @@ export default function AiHistory (props) {
     }
   }, [storageKey, eventName])
 
-  const handleDelete = (item, event) => {
+  const handleDelete = (item: HistoryEntry, event: MouseEvent) => {
     event.preventDefault()
     event.stopPropagation()
     const itemStr = typeof item === 'string' ? item : JSON.stringify(item)
@@ -87,9 +95,8 @@ export default function AiHistory (props) {
             <AiHistoryItem
               key={keyStr + index}
               item={item}
-              onSelect={onSelect}
+              {...actions}
               onDelete={handleDelete}
-              renderItem={renderItem}
             />
           )
         })}

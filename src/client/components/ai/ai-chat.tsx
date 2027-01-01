@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
+import type { ChangeEvent, ClipboardEvent, ComponentProps, KeyboardEvent, SyntheticEvent } from 'react'
 import { Flex, Input, Segmented, Button, Tag, message, Popover } from 'antd'
 import TabSelect from '../footer/tab-select'
 import AiChatHistory from './ai-chat-history'
@@ -8,11 +9,14 @@ import AiContextIndicator from './ai-context-indicator'
 import AgentApprovalModeSelect from './agent-approval-mode-select'
 import ActiveAIConfigSelect from './active-ai-config-select'
 import SwitchLabel from '../common/switch'
-import { buildSessionMessages, summarizeContext, getUsageLevel } from './ai-context'
+import { buildSessionMessages, summarizeContext, getUsageLevel, type AIContextInfo } from './ai-context'
 import { appendMandatoryGuardrails } from './ai-guardrails'
 import uid from '../../common/uid'
 import { saveChatImageTurn } from '../../common/db'
-import { getAIHistoryConfig } from './ai-config-props'
+import { errorText } from '../../common/error-text'
+import { getAIHistoryConfig, type AIConfig } from './ai-config-props'
+import type { ChatEntry } from '../../store/ai-chat'
+import type { ChatImageTurn } from '../../types/database'
 import {
   SettingOutlined,
   SendOutlined,
@@ -35,15 +39,36 @@ import {
   MAX_ATTACHMENT_TOTAL_SIZE,
   MAX_IMAGE_TOTAL_SIZE,
   buildAttachmentsBlock,
-  formatSize
+  formatSize,
+  type DraftAttachment
 } from './ai-attachments'
 import './ai.styl'
 
 const { TextArea } = Input
 const MAX_HISTORY = 500
 
+export interface AIChatProps extends ComponentProps<typeof TabSelect> {
+  aiChatHistory: readonly ChatEntry[]
+  activeAIConfig: AIConfig | undefined
+  rightPanelTab: string
+  agentRunning: boolean
+  aiContextInfo: AIContextInfo | null
+  aiAutoCompress: boolean
+  currentChatSessionId: string
+  showChatSessions: boolean
+}
+
+interface Submission {
+  prompt: string
+  attachments?: readonly DraftAttachment[]
+  event?: SyntheticEvent
+  fromComposer?: boolean
+}
+
+type PastedImages = Map<string, Promise<string | void>>
+
 // A tag can be removed before the temporary file finishes writing.
-function discardPastedImages (images, ids = images.keys()) {
+function discardPastedImages (images: PastedImages, ids: Iterable<string> = images.keys()) {
   for (const id of ids) {
     const pending = images.get(id)
     images.delete(id)
@@ -53,15 +78,15 @@ function discardPastedImages (images, ids = images.keys()) {
   }
 }
 
-export default function AIChat (props) {
+export default function AIChat (props: AIChatProps) {
   const [prompt, setPrompt] = useState('')
   const [compressing, setCompressing] = useState(false)
   const [savingImages, setSavingImages] = useState(false)
   const savingRef = useRef(false)
-  const [attachments, setAttachments] = useState([])
-  const pastedImages = useRef(new Map())
+  const [attachments, setAttachments] = useState<DraftAttachment[]>([])
+  const pastedImages = useRef<PastedImages>(new Map())
   const [dragOver, setDragOver] = useState(false)
-  const fileInputRef = useRef(null)
+  const fileInputRef = useRef<globalThis.HTMLInputElement>(null)
   const [mode, setMode] = useState(() => getItem(aiChatModeLsKey) || 'ask')
   const isAgent = mode === 'agent'
   const autoCompress = !!props.aiAutoCompress
@@ -94,7 +119,7 @@ export default function AIChat (props) {
     [props.aiChatHistory, currentChatSessionId]
   )
 
-  const config = props.activeAIConfig || {}
+  const config: Partial<AIConfig> = props.activeAIConfig || {}
 
   // Size of the context the *next* message will carry: every entry of this
   // session, from the last compression onwards, built by the same helper the
@@ -136,11 +161,11 @@ export default function AIChat (props) {
   const contextInfo = props.aiContextInfo || sessionContextInfo
   const contextLevel = getUsageLevel(contextInfo && contextInfo.percent)
 
-  function handlePromptChange (e) {
+  function handlePromptChange (e: ChangeEvent<globalThis.HTMLTextAreaElement>) {
     setPrompt(e.target.value)
   }
 
-  function handleModeChange (val) {
+  function handleModeChange (val: string) {
     const m = val === 'Ask' ? 'ask' : 'agent'
     setItem(aiChatModeLsKey, m)
     setMode(m)
@@ -148,15 +173,15 @@ export default function AIChat (props) {
 
   const e = window.translate
 
-  function handlePaste (evt) {
+  function handlePaste (evt: ClipboardEvent<globalThis.HTMLTextAreaElement>) {
     const images = Array.from(evt.clipboardData.files).filter(attachmentImageType)
     if (!images.length) return
     evt.preventDefault()
     handleFiles(images, true)
   }
 
-  function handleFiles (files, pasted = false) {
-    if (savingRef.current) return
+  function handleFiles (files: ArrayLike<File> | null, pasted = false) {
+    if (!files || savingRef.current) return
     const next = [...attachments]
     for (const file of Array.from(files)) {
       if (!pasted && next.some(a => a.name === file.name && a.size === file.size)) continue
@@ -175,10 +200,10 @@ export default function AIChat (props) {
       const pending = readAttachment(file, imageType, pasted).then(data => {
         setAttachments(arr => arr.map(a => a.id === id ? { ...a, ...data, loading: false } : a))
         return data.tempImage
-      }).catch(error => {
+      }).catch((error: unknown) => {
         pastedImages.current.delete(id)
         setAttachments(arr => arr.filter(a => a.id !== id))
-        message.error(`${file.name}: ${error.message}`)
+        message.error(`${file.name}: ${errorText(error)}`)
       })
       if (pasted) pastedImages.current.set(id, pending)
     }
@@ -186,7 +211,7 @@ export default function AIChat (props) {
     if (added.length) setAttachments(arr => arr.concat(added))
   }
 
-  const submitMessage = useCallback(async function ({ prompt, attachments = [], event, fromComposer }) {
+  const submitMessage = useCallback(async function ({ prompt, attachments = [], event, fromComposer }: Submission) {
     const { store } = window
     const missingConfig = store.aiConfigMissing()
     if (missingConfig || savingRef.current || (fromComposer && submitDisabled) || (isAgent && store.agentRunning)) {
@@ -208,7 +233,7 @@ export default function AIChat (props) {
     const promptWithAttachments = block
       ? (prompt.trim() ? prompt + '\n\n' + block : block)
       : prompt
-    let chatEntry = {
+    let chatEntry: ChatEntry & ChatImageTurn = {
       prompt,
       promptWithAttachments,
       attachments: attachments.map(({ name, size, truncated, dataUrl, tempImage }) => ({
@@ -253,7 +278,7 @@ export default function AIChat (props) {
     startChatRequest(chatEntry, requestConfig)
   }, [mode, submitDisabled, emptyDraft])
 
-  function handleSubmit (event) {
+  function handleSubmit (event: SyntheticEvent) {
     return submitMessage({ prompt, attachments, event, fromComposer: true })
   }
 
@@ -295,7 +320,7 @@ export default function AIChat (props) {
     }
   }
 
-  function handleAutoCompressChange (val) {
+  function handleAutoCompressChange (val: boolean) {
     window.store.setAiAutoCompress(val)
   }
 
@@ -362,7 +387,7 @@ export default function AIChat (props) {
     return null
   }
 
-  const handleKeyPress = (evt) => {
+  const handleKeyPress = (evt: KeyboardEvent<globalThis.HTMLTextAreaElement>) => {
     if (!evt.shiftKey) {
       evt.preventDefault()
       handleSubmit(evt)

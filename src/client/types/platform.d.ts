@@ -90,6 +90,8 @@ export interface ClientEnvironment extends IconPaths {
   isDev: boolean
   isWebApp?: boolean
   AITermOfUse?: string
+  AIDisclamer?: string
+  enableAIFlag?: boolean
   mandatoryGuardrails?: string
   defaultAIPreset?: import('../components/ai/ai-presets').AIPreset
   SyncTermOfUse?: string

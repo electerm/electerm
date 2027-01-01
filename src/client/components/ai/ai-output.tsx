@@ -1,4 +1,6 @@
-import ReactMarkdown from 'react-markdown'
+import type { ComponentProps } from 'react'
+import type { ChatEntry } from '../../store/ai-chat'
+import ReactMarkdown, { type ExtraProps } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { copy } from '../../common/clipboard'
 import Link from '../common/external-link'
@@ -18,7 +20,7 @@ const e = window.translate
 
 const enableAIFlag = !!(window.et && window.et.enableAIFlag)
 
-export default function AIOutput ({ item, response }) {
+export default function AIOutput ({ item, response }: { item: ChatEntry, response: string }) {
   const {
     baseURLAI,
     nameAI,
@@ -31,13 +33,13 @@ export default function AIOutput ({ item, response }) {
 
   const { brand, brandUrl } = getBrand(baseURLAI)
 
-  const renderCode = (props) => {
+  const renderCode = (props: ComponentProps<'code'> & ExtraProps) => {
     const { node, className = '', children, ...rest } = props
     const code = String(children).replace(/\n$/, '')
     const inline = !className.includes('language-')
     if (inline) {
       return (
-        <code className={className} {...props}>
+        <code className={className} {...rest}>
           {children}
         </code>
       )
@@ -62,7 +64,7 @@ export default function AIOutput ({ item, response }) {
           }
           return true
         })
-        .join('\n') // Join multiple commands with &&
+        .join('\n')
 
       if (filteredCode) {
         window.store.runCommandInTerminal(filteredCode)

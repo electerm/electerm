@@ -1,17 +1,17 @@
+import type { MouseEvent } from 'react'
 import { CopyOutlined } from '@ant-design/icons'
 import { copy } from '../../common/clipboard'
 
 const e = window.translate
 
-/**
- * Always visible copy icon, shared by AI output and agent tool call blocks
- * @param {Object} props
- * @param {string} props.text - text to copy
- * @param {string} props.className - extra class for positioning
- * @param {string} [props.title] - tooltip title
- */
-export default function CopyIcon ({ text, className = '', title }) {
-  function handleCopy (evt) {
+interface Props {
+  text: string
+  className?: string
+  title?: string
+}
+
+export default function CopyIcon ({ text, className = '', title }: Props) {
+  function handleCopy (evt: MouseEvent) {
     // agent tool card header toggles expanded state on click
     evt.stopPropagation()
     copy(text)
