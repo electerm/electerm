@@ -1,9 +1,10 @@
 import { Component, createRef } from 'react'
 import { refs, pendingTabMoves, getFileRef } from '../common/ref'
 import generate from '../../common/uid'
-import { ftpListTimeSortKey } from '../../common/file-modify-time-sort'
 import { createDirectoryView, adjacentFile } from './directory-view'
-import { synchronizedPaths } from './synchronized-browsing'
+import { createListing, readLocalDirectory, remoteFiles } from './directory-loader.js'
+import { directoryUpdate, appendRemotePage, resolvedLinks, removedSelection } from './directory-state.js'
+import { addressPath, browseTarget, expandPath } from './navigation.js'
 import { getFollowCwdUpdate } from './sftp-path-follow.js'
 import { historyKey, createLocationHistory } from './location-history'
 import { Button, Spin } from 'antd'
@@ -17,14 +18,11 @@ import { fileEntryPath, parentDirectory } from '../../common/resolve'
 import wait from '../../common/wait'
 import { handleErr } from '../../common/fetch'
 import {
-  getLocalFileInfo,
-  getLocalFileInfoFromStat,
   getRemoteFileInfo,
   getFolderFromFilePath
 } from './file-read'
 import {
   typeMap, maxSftpHistory, paneMap,
-  fileTypeMap,
   terminalSerialType,
   terminalFtpType
 } from '../../common/constants'
@@ -477,22 +475,7 @@ export default class Sftp extends Component {
       if (file.path === path) removed.add(file.name)
     }
     if (!removed.size) return
-    this.setState(state => {
-      if (state.remotePath !== path || state.selectedType !== typeMap.remote) return null
-      // A cross-page refresh holds the selection by name until every
-      // selected row has arrived. Its visible selection is still empty.
-      const pending = state.remoteRestore
-      if (pending?.selection === state.selectedFiles) {
-        const names = new Set(pending.names)
-        for (const name of removed) names.delete(name)
-        return { remoteRestore: names.size ? { ...pending, names } : null }
-      }
-      const selectedFiles = new Set(state.selectedFiles)
-      for (const id of selectedFiles) {
-        if (removed.has(state.remoteFileTree.get(id)?.name)) selectedFiles.delete(id)
-      }
-      return selectedFiles.size === state.selectedFiles.size ? null : { selectedFiles }
-    })
+    this.setState(state => removedSelection(state, path, removed))
   }
 
   refreshAfterRemoval = (files, attempted = files) => {
@@ -747,21 +730,7 @@ export default class Sftp extends Component {
     })
   }
 
-  remoteFiles = (arr, remotePath) => arr.map(item => {
-    const { type } = item
-    return {
-      ...pick(
-        item,
-        ['name', 'size', 'accessTime', 'modifyTime', 'rawModifyTime', 'mode', 'owner', 'group']
-      ),
-      modifyTimeSortKey: ftpListTimeSortKey(item.rawModifyTime),
-      isDirectory: type === fileTypeMap.directory,
-      type: typeMap.remote,
-      path: remotePath,
-      isSymbol: type === fileTypeMap.link,
-      id: generate()
-    }
-  })
+  remoteFiles = remoteFiles
 
   needsFullListing = task => !!(task?.expand || task?.select === this.state.selectedFiles ||
     this.state.remoteKeyword || this.state.remoteExplicitSort)
@@ -824,38 +793,8 @@ export default class Sftp extends Component {
     }
     this.reading = null
     const serverOrder = !needsAll()
-    this.setState(state => {
-      if (remoteCursor !== state.remoteCursor) return null
-      const remote = state.remote.concat(added)
-      const update = {
-        remote,
-        remoteCursor: cursor,
-        remoteRestore: null,
-        remoteServerOrder: serverOrder,
-        remoteReading: false,
-        remoteFileTree: this.buildTree(remote, typeMap.remote, remotePath)
-      }
-      if (task.select === state.selectedFiles) {
-        update.selectedType = typeMap.remote
-        const visible = this.getFileList(typeMap.remote, remote, state.remoteKeyword, false)
-        update.selectedFiles = new Set(visible.map(f => f.id))
-        // Preserve the anchor for Shift-click even if sorting moved it.
-        if (!update.selectedFiles.has(state.lastClickedFile?.id)) {
-          update.lastClickedFile = visible[0] || { type: typeMap.remote }
-        }
-      } else if (state.remoteRestore?.selection === state.selectedFiles) {
-        const { names } = state.remoteRestore
-        const visible = this.getFileList(typeMap.remote, remote, state.remoteKeyword, serverOrder)
-          .filter(f => names.has(f.name))
-        if (visible.length) {
-          update.selectedType = typeMap.remote
-          update.selectedFiles = new Set(visible.map(file => file.id))
-          update.lastClickedFile = visible.find(f => f.name === task.item) || visible[0]
-          if (state.remoteRestore.reveal) update.remoteReveal = update.lastClickedFile
-        }
-      }
-      return update
-    }, () => {
+    const page = { remoteCursor, added, remotePath, cursor, serverOrder, task }
+    this.setState(state => appendRemotePage(state, page, this.buildTree, this.getFileList), () => {
       this.resolveLinks(added, remotePath, client, task.move)
       // History can refer to a row outside the selection, including
       // when the local pane is active. Validate it only at EOF.
@@ -968,23 +907,7 @@ export default class Sftp extends Component {
   }
 
   applyLinks = (path, links, done) => {
-    // Other pages can arrive while stat is pending. Only replace the exact
-    // entries from this batch, never a later listing of the same path.
-    this.setState(state => {
-      if (state.remotePath !== path) return null
-      const remote = state.remote.map(f => links.has(f) ? links.get(f) : f).filter(Boolean)
-      const update = { remote, remoteFileTree: this.buildTree(remote, typeMap.remote, path) }
-      if (state.selectedType === typeMap.remote && remote.length < state.remote.length) {
-        const selectedFiles = new Set([...state.selectedFiles].filter(id => update.remoteFileTree.has(id)))
-        if (selectedFiles.size !== state.selectedFiles.size) {
-          update.selectedFiles = selectedFiles
-          if (!selectedFiles.has(state.lastClickedFile?.id)) {
-            update.lastClickedFile = update.remoteFileTree.get(selectedFiles.values().next().value) || { type: typeMap.remote }
-          }
-        }
-      }
-      return update
-    }, done)
+    this.setState(state => resolvedLinks(state, path, links, this.buildTree), done)
   }
 
   getLocalHome = () => {
@@ -993,26 +916,7 @@ export default class Sftp extends Component {
     window.pre.homeOrTmp
   }
 
-  // The whole directory in one round trip when the backend supports it
-  // (`readdir` + per-entry `lstat` together). Falls back to the old "two calls
-  // per entry" path against an older server (electerm-web can serve a frontend
-  // that is newer than its backend).
-  getLocalList = async (localPath) => {
-    const entryPath = name => fileEntryPath({ type: typeMap.local, path: localPath, name })
-    if (window.fs.readdirStatAsync) {
-      const list = await window.fs.readdirStatAsync(localPath)
-      return list.map(d =>
-        getLocalFileInfoFromStat(entryPath(d.name), d)
-      )
-    }
-    const names = await window.fs.readdirAsync(localPath)
-    const results = await Promise.all(
-      names.map(name => {
-        return getLocalFileInfo(entryPath(name)).catch(console.log)
-      })
-    )
-    return results.filter(Boolean)
-  }
+  getLocalList = readLocalDirectory
 
   localList = (returnList, path) => this.listDirectory(typeMap.local, { returnList, path })
   remoteList = (returnList, path) => this.listDirectory(typeMap.remote, { returnList, path })
@@ -1039,20 +943,12 @@ export default class Sftp extends Component {
   navigate = (type, path, item) => this.listDirectory(type, { path, item, activate: true })
 
   browseDirectory = (type, name) => {
-    const { localPath, remotePath, synchronizedBrowsing } = this.state
-    if (!synchronizedBrowsing || this.remoteOnly || !this.shouldRenderRemote()) {
-      const path = this.state[type + 'Path']
-      if (!path) return
-      const next = name === undefined ? parentDirectory(path, type) : fileEntryPath({ type, path, name })
-      if (next !== path) return this.navigate(type, next)
-      return
-    }
-    const paths = synchronizedPaths(localPath, remotePath, name)
-    if (!paths) return this.warnBrowsing(name ?? '..')
-    return this.listDirectory(typeMap.remote, {
-      path: paths.remote,
-      paired: { localPath: paths.local, source: type }
-    })
+    const paired = this.state.synchronizedBrowsing && !this.remoteOnly && this.shouldRenderRemote()
+    const target = browseTarget(this.state, type, name, paired)
+    if (!target) return
+    if (target.warning !== undefined) return this.warnBrowsing(target.warning)
+    if (target.paired) return this.listDirectory(typeMap.remote, target)
+    return this.navigate(type, target.path)
   }
 
   warnBrowsing = description => notification.warning({
@@ -1108,43 +1004,22 @@ export default class Sftp extends Component {
       let cursor = null
       // Older web backends cannot release a page canceled by a local move.
       if (remote && this.canPage && !returnList && (!paired || client.canDiscardDirectory)) {
-        // Keep the current rows mounted until a refresh can fill the same
-        // viewport. Retry also goes beyond the point where reading failed.
         const end = current === request.path ? this.remoteTable.current?.visibleEnd() || 0 : 0
-        const expand = !!(retry?.expand || (end && !this.state.remoteServerOrder))
-        const previous = expand ? Infinity : retry ? this.state.remote.length : -1
-        let visible = 0
-        let anchorSelection
-        let anchors
-        files = []
+        const listing = createListing(this.state, end, retry)
         do {
-          const page = await client.listPage(request.path, cursor, expand)
+          const page = await client.listPage(request.path, cursor, listing.expand)
           if (!isCurrent()) {
             if (page.cursor && this.sftp === client && client.canDiscardDirectory) {
               client.discardDirectory(page.cursor).catch(window.store.onError)
             }
             return
           }
-          // A refresh may start with the viewport above a pending
-          // keyboard move. Keep its selection mounted until the fresh
-          // listing contains the original rows, or the move is cancelled.
           const pending = current === request.path && !item &&
             (retry ? this.state.remotePageError?.move : this.pendingMove)
-          const selection = pending?.selection === this.state.selectedFiles ? pending.selection : undefined
-          if (selection !== anchorSelection) {
-            anchorSelection = selection
-            anchors = selection && new Set(this.getSelectedFiles().map(file => file.name))
-            if (anchors) {
-              for (const file of files) anchors.delete(file.name)
-            }
-          }
-          for (const file of this.remoteFiles(page.items, request.path)) {
-            files.push(file)
-            anchors?.delete(file.name)
-            if (this.state.remoteShowHiddenFile || !file.name.startsWith('.')) visible++
-          }
+          listing.append(this.remoteFiles(page.items, request.path), this.state, pending, this.getSelectedFiles)
           cursor = page.cursor
-        } while (cursor && (files.length <= previous || visible < end || anchors?.size))
+        } while (cursor && listing.needsMore())
+        files = listing.files
         // The file socket processes this before any subsequent reads.
         client.acceptDirectory(cursor).catch(window.store.onError)
       } else if (remote) {
@@ -1229,93 +1104,19 @@ export default class Sftp extends Component {
     }
   }
 
-  showDirectory = (type, path, files, { navigate, activate, paired, item: requestedItem, cursor, keepOrder }, callback) => {
-    const pathKey = type + 'Path'
-    const current = this.state[pathKey]
-    const changed = current !== path
-    const history = this.histories[type].read()
-    const visit = history.find(entry => entry.path === path)
-    const item = requestedItem ?? visit?.item
-    const update = {
-      [type]: files,
-      [type + 'FileTree']: this.buildTree(files, type, path),
-      [type + 'Draft']: null,
-      [pathKey]: path,
-      inited: true
-    }
-    if (type === typeMap.remote) {
-      // Preserve a user-requested global sort on refresh or retry. A new
-      // directory starts in server order so it can be browsed immediately.
-      const remoteExplicitSort = !changed && this.state.remoteExplicitSort
-      Object.assign(update, {
-        remoteCursor: cursor,
-        remoteExplicitSort,
-        remoteRestore: null,
-        remoteServerOrder: !!(cursor || keepOrder) && !remoteExplicitSort,
-        remoteReading: false,
-        remotePageError: false
-      })
-    }
-    if (changed || navigate) {
-      update[pathKey + 'Temp'] = path
-      // Find may already be in use while the first listing is loading.
-      if (current) {
-        update[type + 'Keyword'] = ''
-        if (this.state.searchType === type) update.searchType = null
-      }
-    }
-    const visible = this.getFileList(type, files, update[type + 'Keyword'], update.remoteServerOrder)
-    const replace = !!((current && changed) || requestedItem)
-    const missingItem = item && !files.some(file => file.name === item)
-    const restore = new Set()
-    let names
-    let reveal = replace
-    // A local history request can finish after its pane was hidden.
-    if (replace && !(type === typeMap.local && this.remoteOnly)) {
-      const ownsSelection = paired ? paired.source === type : this.state.selectedType === type
-      const file = (activate || ownsSelection) && visible.find(file => file.name === item)
-      if (cursor && missingItem && (activate || ownsSelection)) restore.add(item)
-      // A requested history item can be several pages away. Route shortcuts
-      // to this pane immediately while its selection is being restored.
-      if (file || ownsSelection || restore.size) {
-        update.selectedFiles = new Set(file ? [file.id] : [])
-        update.selectedType = type
-        update.lastClickedFile = file || { type }
-      }
-      update[type + 'Reveal'] = file
-    } else if (this.state.selectedType === type) {
-      // Listings get fresh IDs on refresh. Keep only surviving selections.
-      const pending = this.state.remoteRestore
-      const recovering = type === typeMap.remote && pending?.selection === this.state.selectedFiles
-      reveal = recovering && pending.reveal
-      names = recovering
-        ? pending.names
-        : new Set(this.getSelectedFiles().map(f => f.name))
-      const selected = visible.filter(file => names.has(file.name))
-      if (cursor) {
-        for (const name of names) restore.add(name)
-        for (const file of files) restore.delete(file.name)
-      }
-      update.selectedFiles = new Set(selected.map(file => file.id))
-      const anchor = recovering ? item : this.state.lastClickedFile?.name
-      update.lastClickedFile = selected.find(f => f.name === anchor) || selected[0] || { type }
-      if (reveal && !restore.size && selected.length) update.remoteReveal = update.lastClickedFile
-    }
-    if (restore.size) {
-      // Keep the full set of names for retry, but expose no actionable
-      // subset until the remaining names are found or we reach EOF.
-      update.selectedFiles = new Set()
-      update.lastClickedFile = { type }
-      // Explicit history navigation reveals the target. Ordinary refreshes
-      // restore selection without scrolling away from the current viewport.
-      update.remoteRestore = { selection: update.selectedFiles, names: names || new Set(restore), reveal }
-    }
-    if ((changed && (current || !visit)) || (missingItem && !cursor)) {
-      this.histories[type].remember(path, missingItem && !cursor ? undefined : item)
-    }
+  showDirectory = (type, path, files, options, callback) => {
+    const history = this.histories[type]
+    const { update, item, restore, remember, historyItem } = directoryUpdate(this.state, type, path, files, options, {
+      visit: history.read().find(entry => entry.path === path),
+      remoteOnly: this.remoteOnly,
+      buildTree: this.buildTree,
+      getFileList: this.getFileList,
+      getSelectedFiles: this.getSelectedFiles
+    })
+    if (remember) history.remember(path, historyItem)
     this.setState(update, () => {
       callback?.()
-      if (!cursor) return
+      if (!options.cursor) return
       if (this.state.remoteKeyword || this.state.remoteExplicitSort || restore.size) {
         this.loadRemotePage({
           restore, item, selection: this.state.selectedFiles
@@ -1373,39 +1174,16 @@ export default class Sftp extends Component {
     input.click()
   }
 
-  parsePath = async (type, pth) => {
-    const reg = /^%([^%]+)%/
-    if (!reg.test(pth)) {
-      return pth
-    }
-    const m = pth.match(reg)
-    if (!m || !m[1]) {
-      return pth
-    }
-    const envName = m[1]
-    const envPath = await window.pre.runGlobalAsync('getEnv', envName)
-    if (envPath) {
-      return pth.replace(reg, envPath)
-    }
-    return pth
-  }
+  parsePath = (type, path) => expandPath(path)
 
   onGoto = async (type, e) => {
     e && e.preventDefault()
     if (type === typeMap.remote && !this.sftp) {
       return this.initData()
     }
-    const n = `${type}Path`
-    const nt = n + 'Temp'
-    let np = await this.parsePath(type, this.state[nt])
-    if (type === typeMap.remote) {
-      if (np !== this.state[n]) np = normalizeRemotePath(np)
-    } else if (np.length > 1 && np.endsWith('/')) {
-      // Strip trailing slash except for root path and Windows drive roots
-      if (!/^[a-zA-Z]:\/$/.test(np)) {
-        np = np.replace(/\/+$/, '')
-      }
-    }
+    const key = type + 'Path'
+    const path = await this.parsePath(type, this.state[key + 'Temp'])
+    const np = addressPath(type, path, this.state[key])
     if (!isValidPath(np)) {
       return notification.warning({
         message: 'path not valid'

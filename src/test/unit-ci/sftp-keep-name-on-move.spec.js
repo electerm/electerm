@@ -7,7 +7,7 @@ let code
 before(async () => {
   const input = require.resolve('../../client/components/sftp/file-item.jsx')
   // keep the real helpers that choose the destination path
-  const real = /file-read|resolve|sanitize-filename|safe-join|drop-route|drop-target-path/
+  const real = /file-transfers|constants\/transfer|build-const|file-read|resolve|sanitize-filename|safe-join|drop-route|drop-target-path/
   const { output } = await build({ input, external: id => id !== input && !real.test(id), write: false, output: { format: 'cjs' } })
   code = output[0].code
 })

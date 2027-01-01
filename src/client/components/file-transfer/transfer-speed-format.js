@@ -12,7 +12,7 @@ const hour = minute * 60
 const day = hour * 24
 const month = day * 30
 
-export default (bytes, startTime) => {
+export default function format (bytes, startTime) {
   let now = Date.now()
   if (now <= startTime) {
     now = startTime + 1
@@ -97,4 +97,31 @@ export const computeLeftTime = (bytes, total, startTime) => {
     leftTime: formatTime(allTimeNeed),
     leftTimeInt: allTimeNeed
   }
+}
+
+// Single files report a byte count. Folder events can arrive before the
+// total is known, in which case neither a percentage nor an ETA is valid.
+export function transferProgress (progress, fileSize, startTime) {
+  const folder = typeof progress === 'object' && progress !== null
+  const transferred = folder ? progress.transferred : progress
+  const totalBytes = folder && progress.total === null
+    ? null
+    : (folder && progress.total) || fileSize || 0
+  const update = {
+    status: 'active',
+    transferred,
+    totalBytes,
+    startTime,
+    speed: format(transferred, startTime)
+  }
+  if (totalBytes === null) {
+    update.percent = null
+    update.leftTime = null
+    update.leftTimeInt = null
+  } else {
+    update.percent = totalBytes === 0 ? 100 : Math.min(100, Math.floor(100 * transferred / totalBytes))
+    Object.assign(update, computeLeftTime(transferred, totalBytes, startTime))
+  }
+  update.passedTime = computePassedTime(startTime)
+  return update
 }

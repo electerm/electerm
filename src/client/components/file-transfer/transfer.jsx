@@ -1,32 +1,19 @@
 import { Component } from 'react'
 import copy from 'json-deep-copy'
 import { isFunction } from 'lodash-es'
-import generate from '../../common/uid'
 import { transferHistoryEntry, transferRefId } from '../../models/transfer.js'
-import { typeMap, transferTypeMap, fileOperationsMap, fileActions } from '../../common/constants'
-import format, { computeLeftTime, computePassedTime } from './transfer-speed-format'
+import { typeMap, fileOperationsMap, fileActions } from '../../common/constants'
+import format, { transferProgress } from './transfer-speed-format'
+import { transferChannel, renameTarget } from './transfer-actions.js'
+import { transferFtpFile, transferFtpFiles, transferFtpFolders, transferFtpFolder } from './ftp-folder.js'
 import {
   getLocalFileInfo,
   getRemoteFileInfo,
   getFolderFromFilePath
 } from '../sftp/file-read'
-import { fileEntryPath } from '../../common/resolve'
-import { tagFilename } from '../../common/sanitize-filename'
-import { isMac, isWin } from '../../common/platform'
-import planFtpFolder from './plan-ftp-folder'
 import { refsTransfers, refsStatic, getSftpRef } from '../common/ref'
 import { notification } from '../common/notification'
 import './transfer.styl'
-
-const { assign } = Object
-
-// The folder is the only queue entry that prevents a tab move. Keep it
-// there until every operation already started in this batch has settled.
-async function finishFolderBatch (tasks) {
-  const results = await Promise.allSettled(tasks)
-  const failure = results.find(result => result.status === 'rejected')
-  if (failure) throw failure.reason
-}
 
 export default class TransportAction extends Component {
   constructor (props) {
@@ -127,12 +114,6 @@ export default class TransportAction extends Component {
     )
   }
 
-  // insert = (insts) => {
-  //   const { fileTransfers } = window.store
-  //   const { index } = this.props
-  //   fileTransfers.splice(index, 1, ...insts)
-  // }
-
   remoteList = () => {
     window.store.remoteList(this.tabId)
   }
@@ -193,28 +174,7 @@ export default class TransportAction extends Component {
     }
     const { transfer } = this.props
     const fromFile = transfer.fromFile || this.fromFile || {}
-    const folderProgress = typeof transferred === 'object' && transferred !== null
-    const transferredValue = folderProgress ? transferred.transferred : transferred
-    const total = folderProgress && transferred.total === null
-      ? null
-      : (folderProgress && transferred.total) || fromFile.size || 0
-    const up = {
-      status: 'active',
-      transferred: transferredValue,
-      totalBytes: total,
-      startTime: this.startTime,
-      speed: format(transferredValue, this.startTime)
-    }
-    if (total === null) {
-      up.percent = null
-      up.leftTime = null
-      up.leftTimeInt = null
-    } else {
-      up.percent = total === 0 ? 100 : Math.min(100, Math.floor(100 * transferredValue / total))
-      assign(up, computeLeftTime(transferredValue, total, this.startTime))
-    }
-    up.passedTime = computePassedTime(up.startTime)
-    this.update(up)
+    this.update(transferProgress(transferred, fromFile.size, this.startTime))
   }
 
   cancel = (callback) => {
@@ -224,7 +184,6 @@ export default class TransportAction extends Component {
     this.onCancel = true
     this.transport && this.transport.destroy()
     this.transport = null
-    // window.store.cancelTransfer(this.props.transfer.id)
     refsStatic.get('transfer-queue')?.addToQueue(
       'delete',
       this.props.transfer.id
@@ -294,29 +253,12 @@ export default class TransportAction extends Component {
   }
 
   transferFile = async (transfer = this.props.transfer, onEnd = this.onEnd) => {
-    const {
-      fromPath,
-      typeFrom,
-      toFile = {}
-    } = transfer
-    const toPath = this.newPath || transfer.toPath
     const fromFile = transfer.fromFile || this.fromFile
-    const fromMode = fromFile.mode
-    const transferType = typeFrom === typeMap.local ? transferTypeMap.upload : transferTypeMap.download
-    const isDown = transferType === transferTypeMap.download
-    const localPath = isDown
-      ? toPath
-      : fromPath
-    const remotePath = isDown
-      ? fromPath
-      : toPath
-    const mode = toFile.mode || fromMode
+    const { action, ...channel } = transferChannel(transfer, fromFile, this.newPath || transfer.toPath)
     const sftp = getSftpRef(this.tabId).sftp
-    const transport = await sftp[transferType]({
-      remotePath,
-      localPath,
+    const transport = await sftp[action]({
+      ...channel,
       isDirectory: !!fromFile.isDirectory,
-      options: { mode },
       onData: this.onData,
       onError: this.onError,
       onEnd
@@ -401,12 +343,9 @@ export default class TransportAction extends Component {
       this.update({
         toFile
       })
-      if (transfer.resolvePolicy) {
-        this.onDecision(transfer.resolvePolicy)
-        return true
-      }
-      if (this.resolvePolicy) {
-        this.onDecision(this.resolvePolicy)
+      const policy = transfer.resolvePolicy || this.resolvePolicy
+      if (policy) {
+        this.onDecision(policy)
         return true
       }
       const transferWithToFile = {
@@ -468,213 +407,28 @@ export default class TransportAction extends Component {
     return sftp[type + 'List'](true, path)
   }
 
-  handleRename = (fromPath, isRemote) => {
-    const parts = getFolderFromFilePath(fromPath, isRemote)
-    const newName = tagFilename(parts, `(rename-${generate()})`)
-    const newPath = isRemote
-      ? fromPath.slice(0, fromPath.lastIndexOf('/') + 1) + newName
-      : fileEntryPath({ type: typeMap.local, path: parts.path, name: newName })
-    return {
-      newPath,
-      newName
-    }
-  }
+  handleRename = renameTarget
 
-  transferFileAsSubTransfer = async (transfer) => {
-    const {
-      fromPath,
-      toPath,
-      typeFrom,
-      fromFile: {
-        mode: fromMode,
-        size: fileSize
-      },
-      toFile = {}
-    } = transfer
-
-    const transferType = typeFrom === typeMap.local ? transferTypeMap.upload : transferTypeMap.download
-    const isDown = transferType === transferTypeMap.download
-    const localPath = isDown ? toPath : fromPath
-    const remotePath = isDown ? fromPath : toPath
-    const mode = toFile.mode || fromMode
+  transferFileAsSubTransfer = async transfer => {
     const sftp = getSftpRef(this.tabId).sftp
-    return new Promise((resolve, reject) => {
-      let transport
-
-      const onSubEnd = () => {
-        // FTP discovers nested folders as it goes. Count each file once
-        // and report bytes without guessing a percentage or ETA.
-        if (fileSize) {
-          this.transferred += fileSize
-          this.onData({ transferred: this.transferred, total: null })
-        }
-        if (transport) {
-          transport.destroy()
-          transport = null
-        }
-        resolve()
-      }
-
-      const onSubError = (error) => {
-        if (transport) {
-          transport.destroy()
-          transport = null
-        }
-        reject(error)
-      }
-
-      sftp[transferType]({
-        remotePath,
-        localPath,
-        options: { mode },
-        onData: () => {},
-        onError: onSubError,
-        onEnd: onSubEnd
-      }).then(transportInstance => {
-        transport = transportInstance
-      }).catch(onSubError)
+    return transferFtpFile(sftp, transfer, size => {
+      // FTP discovers nested folders as it goes. Report bytes without guessing a total.
+      this.transferred += size
+      this.onData({ transferred: this.transferred, total: null })
     })
   }
 
   getDefaultTransfer = () => {
-    const transfer = this.props.transfer
-    if (this.newPath) {
-      const modifiedTransfer = {
-        ...transfer,
-        toPath: this.newPath,
-        isRenamed: true
-      }
-      return modifiedTransfer
-    }
-    return transfer
+    const { transfer } = this.props
+    return this.newPath ? { ...transfer, toPath: this.newPath, isRenamed: true } : transfer
   }
 
-  // Handle file transfers in parallel batches
-  transferFiles = async (files, batch, transfer) => {
-    if (this.onCancel) {
-      return
-    }
+  transferFiles = (files, batch, transfer) => transferFtpFiles(this, files, batch, transfer)
 
-    const { fromPath } = transfer
+  transferFolders = (folders, batch, transfer) => transferFtpFolders(this, folders, batch, transfer)
 
-    // Process files in batches
-    for (let i = 0; i < files.length; i += batch) {
-      if (this.onCancel) {
-        return
-      }
-
-      const batchFiles = files.slice(i, i + batch)
-      const promises = batchFiles.map(({ file, destination }) => {
-        if (this.onCancel) {
-          return Promise.resolve(0)
-        }
-
-        const fromItemPath = fileEntryPath({ type: transfer.typeFrom, path: fromPath, name: file.name })
-
-        const itemTransfer = {
-          ...transfer,
-          fromPath: fromItemPath,
-          toPath: destination,
-          fromFile: file
-        }
-
-        return this.transferFileAsSubTransfer(itemTransfer)
-      })
-
-      await finishFolderBatch(promises)
-    }
-  }
-
-  // Handle folder transfers sequentially to prevent concurrency explosion
-  transferFolders = async (folders, batch, transfer) => {
-    if (this.onCancel) {
-      return
-    }
-
-    const { fromPath } = transfer
-
-    // Step 1: Create all folders concurrently in batches
-    for (let i = 0; i < folders.length; i += batch) {
-      if (this.onCancel) {
-        return
-      }
-
-      const batchFolders = folders.slice(i, i + batch)
-      const createFolderPromises = batchFolders.map(({ file, destination }) => {
-        // Create folder itself (don't process contents)
-        const createTransfer = {
-          ...transfer,
-          toPath: destination,
-          fromFile: file
-        }
-
-        return this.mkdir(createTransfer)
-      })
-
-      // Create all folders in this batch concurrently
-      await finishFolderBatch(createFolderPromises)
-    }
-
-    // Step 2: Process contents of each folder sequentially
-    for (const { file, destination } of folders) {
-      if (this.onCancel) {
-        return
-      }
-
-      const fromItemPath = fileEntryPath({ type: transfer.typeFrom, path: fromPath, name: file.name })
-
-      const itemTransfer = {
-        ...transfer,
-        fromPath: fromItemPath,
-        toPath: destination,
-        fromFile: file
-      }
-
-      // Transfer folder contents (set createFolder = false since we already created it)
-      await this.transferFolderRecursive(itemTransfer, false)
-    }
-  }
-
-  // Main recursive function using the separate handlers
-  transferFolderRecursive = async (transfer = this.getDefaultTransfer(), createFolder = true) => {
-    if (this.onCancel) {
-      return
-    }
-    const {
-      fromPath,
-      typeFrom,
-      tabId,
-      toFile,
-      isRenamed
-    } = transfer
-
-    if (createFolder && (!toFile || isRenamed)) {
-      const folderCreated = await this.mkdir(transfer)
-      if (!folderCreated) {
-        return
-      }
-    }
-
-    const list = await this.list(typeFrom, fromPath, tabId)
-    const smallFilesBatch = 30
-    const BigFilesBatch = 3
-    const foldersBatch = 50
-
-    const {
-      folders,
-      smallFiles,
-      largeFiles
-    } = planFtpFolder(list, transfer.toPath, {
-      windows: isWin && transfer.typeTo === typeMap.local,
-      mac: isMac && transfer.typeTo === typeMap.local
-    })
-
-    // Process files with parallel batching
-    await this.transferFiles(smallFiles, smallFilesBatch, transfer)
-    await this.transferFiles(largeFiles, BigFilesBatch, transfer)
-
-    // Process folders sequentially
-    await this.transferFolders(folders, foldersBatch, transfer)
+  transferFolderRecursive = (transfer = this.getDefaultTransfer(), createFolder = true) => {
+    return transferFtpFolder(this, transfer, createFolder)
   }
 
   onError = (e) => {
