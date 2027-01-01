@@ -1,6 +1,6 @@
 import { pickBy } from 'lodash-es'
 import deepCopy from 'json-deep-copy'
-import { connectionMap } from '../common/constants/connection.js'
+import { connectionMap } from '../common/constants/connection.ts'
 import { resolveSshAuth } from '../common/ssh-auth-fields.js'
 import type { DataId } from '../common/bookmark-types'
 import type { SessionFields } from './session-types'

@@ -8,7 +8,7 @@
  * The work happens in the main process (src/app/lib/native-rdp-win.js, exposed
  * as 'launchNativeRdp' in src/app/lib/ipc.js).
  */
-import { terminalRdpType } from '../../common/constants/connection.js'
+import { terminalRdpType } from '../../common/constants/connection.ts'
 import { canUseNativeRdp } from '../../common/platform.js'
 import message from '../common/message'
 

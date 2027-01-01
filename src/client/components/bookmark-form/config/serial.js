@@ -1,6 +1,6 @@
 import { formItemLayout } from '../../../common/form-layout.js'
-import { terminalSerialType } from '../../../common/constants/connection.js'
-import { commonBaudRates, commonDataBits, commonStopBits, commonParities } from '../../../common/constants/serial.js'
+import { terminalSerialType } from '../../../common/constants/connection.ts'
+import { commonBaudRates, commonDataBits, commonStopBits, commonParities } from '../../../common/constants/serial.ts'
 import defaultSettings from '../../../common/default-setting.js'
 import { createBaseInitValues, getTerminalBackgroundDefaults } from '../common/init-values.js'
 import { commonFields, lineEndingFields, triggersTab } from './common-fields.js'

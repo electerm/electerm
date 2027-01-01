@@ -1,4 +1,4 @@
-import { typeMap } from '../../common/constants/transfer.js'
+import { typeMap } from '../../common/constants/transfer.ts'
 import { fileEntryPath } from '../../common/resolve.js'
 import { isMac, isWin } from '../../common/platform.js'
 import planFtpFolder from './plan-ftp-folder.js'

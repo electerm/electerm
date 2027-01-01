@@ -1,4 +1,4 @@
-import { statusMap, terminalFtpType, terminalRdpType } from './constants/connection.js'
+import { statusMap, terminalFtpType, terminalRdpType } from './constants/connection.ts'
 import { canUseNativeRdp } from './platform.js'
 
 interface SessionTab {

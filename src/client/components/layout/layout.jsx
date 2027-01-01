@@ -8,7 +8,7 @@ import {
   footerHeight,
   remoteMonitorBarHeight,
   shortcutBarHeight
-} from '../../common/constants/layout.js'
+} from '../../common/constants/layout.ts'
 import layoutAlg from './layout-alg'
 import calcSessionSize from './session-size-alg'
 import { getTabBarLayout } from './layout-splits'

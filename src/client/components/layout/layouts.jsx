@@ -1,4 +1,4 @@
-import { splitConfig } from '../../common/constants/layout.js'
+import { splitConfig } from '../../common/constants/layout.ts'
 import LayoutItem from './layout-item'
 import pixed from './pixed'
 import { getSplitAxes } from './layout-splits.js'

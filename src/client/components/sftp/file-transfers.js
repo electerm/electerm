@@ -1,4 +1,4 @@
-import { fileOperationsMap, typeMap } from '../../common/constants/transfer.js'
+import { fileOperationsMap, typeMap } from '../../common/constants/transfer.ts'
 import { fileEntryPath, fileSeparator } from '../../common/resolve.js'
 import generate from '../../common/uid.js'
 import { getFolderFromFilePath, getLocalFileInfo } from './file-read.js'

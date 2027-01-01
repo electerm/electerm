@@ -7,7 +7,7 @@ export const defaultEnvLang = 'en_US.UTF-8'
 export const rendererTypes = {
   dom: 'dom',
   webGL: 'webGL'
-}
+} as const
 
 export const terminalTypes = [
   'xterm-256color',
@@ -19,4 +19,6 @@ export const terminalTypes = [
   'vt100',
   'ansi',
   'rxvt'
-]
+] as const
+
+export type RendererType = keyof typeof rendererTypes

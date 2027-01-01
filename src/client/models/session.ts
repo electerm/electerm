@@ -1,5 +1,5 @@
 import { pick } from 'lodash-es'
-import { typeMap } from '../common/constants/transfer.js'
+import { typeMap } from '../common/constants/transfer.ts'
 import getProxy from '../common/get-proxy.ts'
 import clone from '../common/to-simple-obj.ts'
 import type { DataId } from '../common/bookmark-types'
