@@ -64,11 +64,16 @@ type TabFields = VvSession['fields'] & typeof SPICE_DEFAULTS & {
 }
 
 // If an optional override is absent, the original field survives the spread.
-type WithOverrides<T> = T extends object ? Omit<TabFields, keyof T> & {
+type NamedOverrides<T> = Omit<TabFields, keyof T> & {
   [K in keyof T as K extends 'filePath' ? never : K]: K extends keyof TabFields
     ? {} extends Pick<T, K> ? T[K] | TabFields[K] : T[K]
     : T[K]
-} : never
+}
+
+// A dictionary may supply any field, but it guarantees none of them.
+type WithOverrides<T> = T extends object
+  ? string extends keyof T ? { [K in keyof TabFields]: TabFields[K] | T[string] } : NamedOverrides<T>
+  : never
 
 /**
  * Build tab options from a parse result.

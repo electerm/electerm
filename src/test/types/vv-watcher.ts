@@ -43,3 +43,11 @@ if (file.ok) {
   // @ts-expect-error The file may retain its default false value.
   tab.viewOnly satisfies true | undefined
 }
+
+if (file.ok) {
+  const overrides: Record<string, string> = { title: 'console' }
+  const tab = vvToTab(file, overrides)
+  tab.port satisfies number | string
+  // @ts-expect-error The dictionary need not contain a port.
+  tab.port.toUpperCase()
+}
