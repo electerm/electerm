@@ -34,6 +34,8 @@ test('shortcut helpers match the physical key, event type and platform modifier'
   assert.equal(keyPressed(event, 'V'), false)
   assert.equal(keyPressed(event, 'KeyV', 'keyup'), false)
   assert.equal(keyPressed({ type: 'click' }, 'KeyV'), false)
+  assert.equal(keyPressed({ type: 'storage', key: 'v' }, 'KeyV'), false)
+  assert.equal(shiftPressed({ type: 'keydown', shiftKey: 'yes' }), false)
   assert.equal(shiftPressed(event), true)
   assert.equal(shiftPressed({ type: 'focus' }), false)
   assert.equal(controlPressed(key({ metaKey: true })), isMacJs)

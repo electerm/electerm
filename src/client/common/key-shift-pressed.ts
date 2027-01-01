@@ -1,7 +1,3 @@
-/**
- * check if shift key is pressed
- */
+type ShiftEvent = { type?: string, shiftKey: boolean } | { type: string, shiftKey?: never }
 
-export default (e: Pick<globalThis.KeyboardEvent, 'shiftKey'> | Pick<Event, 'type'>) => {
-  return 'shiftKey' in e ? e.shiftKey : false
-}
+export default (event: ShiftEvent): boolean => event.shiftKey === true

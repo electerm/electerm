@@ -1,15 +1,7 @@
-/**
- * check if given key is pressed
- */
+type KeyEvent = Pick<globalThis.KeyboardEvent, 'key' | 'code' | 'type'> |
+  { type: string, key?: never, code?: never }
 
-type KeyEvent = Pick<globalThis.KeyboardEvent, 'key' | 'code' | 'type'> | Pick<Event, 'type'>
-
-export default (e: KeyEvent, key: string, type?: string) => {
-  const keyPressed = 'key' in e
-    ? e.code.toLowerCase() === key.toLowerCase()
-    : false
-  const typeMatch = type
-    ? e.type === type
-    : true
-  return typeMatch && keyPressed
+export default (event: KeyEvent, key: string, type?: string): boolean => {
+  if (!('key' in event) || typeof event.code !== 'string') return false
+  return (!type || event.type === type) && event.code.toLowerCase() === key.toLowerCase()
 }

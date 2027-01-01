@@ -15,5 +15,5 @@
     "verbatimModuleSyntax": true,
     "rewriteRelativeImportExtensions": true
   },
-  "include": ["src/client/**/*.ts", "src/client/**/*.tsx", "src/client/**/*.mts"]
+  "include": ["src/client/**/*.ts", "src/client/**/*.tsx", "src/client/**/*.mts", "src/test/types/**/*.ts"]
 }
