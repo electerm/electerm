@@ -29,7 +29,7 @@ import { normalizeImportIds, validateImportIds, type ImportRow } from '../common
 import { encodeSyncData, decryptSyncData, isJSONArray } from '../common/sync-data-codec'
 import syncSettings from './sync-settings.ts'
 
-import type { Identified } from '../common/bookmark-types'
+import type { DataId, Identified } from '../common/bookmark-types'
 import type { dbNamesForSync } from '../common/db-names'
 import type { SyncType } from '../common/constants/sync'
 import type { ClientStore, StoreConfig, SyncSettings } from '../types/platform'
@@ -528,12 +528,19 @@ export default function createSyncMethods () {
         serverData[n] = serverItems
 
         const localIds = new Set(localItems.map(item => item.id))
-        const serverIds = new Set(serverItems.map(item => item.id || item._id))
-        const onlyLocal = localItems.filter(item => !serverIds.has(item.id))
-        const onlyServer = serverItems.filter(item => {
+        // Match normalizeImportIds without copying rows or assigning new IDs.
+        const serverIds = new Set<DataId>()
+        const onlyServer: ImportRow[] = []
+        for (const item of serverItems) {
           const id = item.id || item._id
-          return id == null || !localIds.has(id)
-        })
+          if (id) {
+            if (serverIds.has(id)) throw new Error(`Duplicate ${n} ID`)
+            serverIds.add(id)
+            if (localIds.has(id)) continue
+          }
+          onlyServer.push(item)
+        }
+        const onlyLocal = localItems.filter(item => !serverIds.has(item.id))
 
         comparison.push({
           name: n,

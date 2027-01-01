@@ -466,7 +466,7 @@ export default function SyncForm (props) {
           >{e('clear')}
           </Button>
         </p>
-        <ServerDataStatus {...sprops} />
+        <ServerDataStatus key={syncType} {...sprops} />
         <p>
           {e('lastSyncTime')}: {timeFormatted}
         </p>

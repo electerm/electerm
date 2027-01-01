@@ -103,3 +103,15 @@ test('preview rejects malformed decoded data without displaying it or suggesting
   assert.equal(legacy.common, 2)
   assert.equal(legacy.onlyServer, 1)
 })
+
+test('preview rejects duplicate effective IDs the same way as download and permits unassigned IDs', async () => {
+  const { store, captured } = await setup()
+  const file = captured.reply.files['quickCommands.json']
+  file.content = '[{"id":42},{"_id":42}]'
+  await assert.rejects(store.previewServerDataWithCompare('github'), /Duplicate quickCommands ID/)
+  await assert.rejects(store.downloadSettingAction('github'), /Duplicate quickCommands ID/)
+  file.content = '[{"id":42},{"_id":"42"},{},{"id":""},{}]'
+  const { comparison: [preview] } = await store.previewServerDataWithCompare('github')
+  assert.equal(preview.common, 2)
+  assert.equal(preview.onlyServer, 3)
+})

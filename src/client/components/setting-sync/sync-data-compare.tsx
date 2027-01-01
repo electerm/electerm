@@ -6,35 +6,28 @@
 import { useState, useEffect } from 'react'
 import { Spin } from 'antd'
 import { getAIConfigsLabel } from '../../common/ai-feature'
+import type { ClientStore } from '../../types/platform'
+import type { SyncType } from '../../common/constants/sync'
 
+type Comparison = Awaited<ReturnType<ClientStore['previewServerDataWithCompare']>>['comparison']
 const e = window.translate
 
-export default function SyncDataCompare (props) {
-  const { store } = window
-  const { syncType } = props
-  const [loading, setLoading] = useState(false)
-  const [comparison, setComparison] = useState(null)
+export default function SyncDataCompare ({ syncType }: { syncType: SyncType }) {
+  const [comp, setComparison] = useState<Comparison | null>()
 
   useEffect(() => {
-    loadComparison()
+    let active = true
+    window.store.previewServerDataWithCompare(syncType).then(
+      result => { if (active) setComparison(result.comparison) },
+      () => { if (active) setComparison(null) }
+    )
+    return () => { active = false }
   }, [syncType])
 
-  async function loadComparison () {
-    setLoading(true)
-    try {
-      const result = await store.previewServerDataWithCompare(syncType)
-      setComparison(result)
-    } catch (err) {
-      console.error('Failed to load comparison:', err)
-    }
-    setLoading(false)
+  if (comp === undefined) return <Spin size='small' />
+  if (comp === null) {
+    return <p role='alert' className='mg1t sync-diff-text'>{e('compare')} · {e('error')}</p>
   }
-
-  if (!comparison) {
-    return null
-  }
-
-  const { comparison: comp } = comparison
 
   // Encrypted-but-unreadable server data counts as a difference: hiding it
   // behind "0 items" would suggest the server is empty and invite an upload
@@ -57,7 +50,8 @@ export default function SyncDataCompare (props) {
     profiles: e('profiles') || 'Profiles',
     aiConfigs: getAIConfigsLabel(),
     addressBookmarks: e('addressBookmarks') || 'Address Bookmarks',
-    workspaces: e('workspaces') || 'Workspaces'
+    workspaces: e('workspaces') || 'Workspaces',
+    triggers: e('triggers') || 'triggers'
   }
 
   const lines = diffs.map(item => {
@@ -85,21 +79,19 @@ export default function SyncDataCompare (props) {
 
   return (
     <div className='sync-data-compare mg1t mg2b'>
-      <Spin spinning={loading}>
-        <div className='sync-diff-text'>
-          {lines.map((line, i) => (
-            <p key={i} className='mg0'>
-              {line.text}
-              {line.hint && (
-                <span className='sync-suggest-action'> ({line.hint})</span>
-              )}
-              {line.action && (
-                <span className='sync-suggest-action'> {'->'} {line.action} ?</span>
-              )}
-            </p>
-          ))}
-        </div>
-      </Spin>
+      <div className='sync-diff-text'>
+        {lines.map((line, i) => (
+          <p key={i} className='mg0'>
+            {line.text}
+            {line.hint && (
+              <span className='sync-suggest-action'> ({line.hint})</span>
+            )}
+            {line.action && (
+              <span className='sync-suggest-action'> {'->'} {line.action} ?</span>
+            )}
+          </p>
+        ))}
+      </div>
     </div>
   )
 }

@@ -383,6 +383,38 @@ describe('AI Config and Suggestions', function () {
     }
   })
 
+  it('clears comparison on provider changes and reports invalid remote collections safely', async () => {
+    const webdav = await startWebdav()
+    try {
+      const status = { lastSyncTime: Date.now(), electermVersion: '1.0' }
+      webdav.files.set('/electerm/electerm-status.json', JSON.stringify(status))
+      webdav.files.set('/electerm/aiConfigs.json', '[{"id":"remote"}]')
+      await client.evaluate(({ webdavServerUrl, status }) => {
+        const { store } = window
+        store.setConfig({ dataSyncSelected: 'aiConfigs', syncSetting: { webdavServerUrl } })
+        store.syncServerStatus.webdav = status
+        store.syncServerStatus.custom = { ...status }
+        store.syncType = 'webdav'
+        store.openSettingSync()
+      }, { webdavServerUrl: webdav.url, status })
+      const compare = client.locator('.setting-wrap').getByText(e('compare'), { exact: true })
+      const suggestion = client.locator('.sync-suggest-action')
+      await compare.click()
+      await expect(suggestion).toContainText(e('download'))
+      await client.evaluate(() => { window.store.syncType = 'custom' })
+      await expect(suggestion).toHaveCount(0)
+      await client.evaluate(() => { window.store.syncType = 'webdav' })
+      webdav.files.set('/electerm/aiConfigs.json', '[{"id":"private"},{"_id":"private"}]')
+      await compare.click()
+      const error = client.locator('.sync-diff-text[role=alert]')
+      await expect(error).toContainText(e('error'))
+      await expect(error).not.toContainText('private')
+      await expect(suggestion).toHaveCount(0)
+    } finally {
+      await webdav.close()
+    }
+  })
+
   it('warns once when enabling automatic sync and uploads in the background across reloads', async function () {
     it.setTimeout(60000)
     const webdav = await startWebdav()

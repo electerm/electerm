@@ -1,4 +1,4 @@
-import { syncTypes } from '../../common/constants'
+import { syncTypes, type SyncType } from '../../common/constants'
 import { useState } from 'react'
 import { LoadingOutlined, ReloadOutlined, DiffOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
@@ -6,7 +6,13 @@ import SyncDataCompare from './sync-data-compare'
 
 const e = window.translate
 
-export default function ServerDataStatus (props) {
+interface ServerStatus {
+  lastSyncTime?: number | string
+  electermVersion?: string
+  deviceName?: string
+}
+
+export default function ServerDataStatus (props: { type: SyncType, status?: ServerStatus }) {
   const { store } = window
   const { type, status } = props
   const [loading, setLoading] = useState(false)
@@ -66,7 +72,7 @@ export default function ServerDataStatus (props) {
     )
   }
 
-  function renderStatus () {
+  function renderStatus (status: ServerStatus) {
     const {
       lastSyncTime,
       electermVersion,
@@ -83,7 +89,6 @@ export default function ServerDataStatus (props) {
           <b className='mg1r'>(v{electermVersion})</b>
           {renderReloadButton()}
         </p>
-        {showCompare && <SyncDataCompare syncType={type} />}
       </div>
     )
   }
@@ -92,9 +97,10 @@ export default function ServerDataStatus (props) {
     return renderNoCredentials()
   }
 
-  if (!status) {
-    return renderNoData()
-  }
-
-  return renderStatus()
+  return (
+    <>
+      {status ? renderStatus(status) : renderNoData()}
+      {showCompare && <SyncDataCompare syncType={type} />}
+    </>
+  )
 }
