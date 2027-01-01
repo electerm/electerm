@@ -14,8 +14,12 @@
 import newTerm from '../../common/new-terminal'
 import dangerousSessionFields from '../../common/dangerous-session-fields'
 
-export default function openWidgetTab (widgetId, tab) {
-  if (!tab || typeof tab !== 'object' || Array.isArray(tab)) {
+function isTabObject (tab: unknown): tab is Record<string, unknown> {
+  return !!tab && typeof tab === 'object' && !Array.isArray(tab)
+}
+
+export default function openWidgetTab (widgetId: string, tab: unknown) {
+  if (!isTabObject(tab)) {
     throw new Error('openTab needs a tab object')
   }
   const safeTab = Object.fromEntries(

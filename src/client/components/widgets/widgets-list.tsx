@@ -1,6 +1,10 @@
 /**
  * widgets list
  */
+import type { DataId } from '../../common/bookmark-types'
+import type { ClientStore } from '../../types/platform'
+import type { InstalledWidget, WidgetInstance } from '../../types/widgets'
+import { errorText } from '../../common/error-text'
 import ListItemActions from '../common/list-item-actions'
 import React, { useState, useEffect } from 'react'
 import {
@@ -36,10 +40,16 @@ const e = window.translate
 
 const WIDGET_WIKI = 'https://github.com/electerm/electerm/wiki/User-widget-guide'
 
-export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) {
+interface Props {
+  activeItemId?: DataId
+  store: ClientStore
+  onClickItem?(widget: InstalledWidget): void
+}
+
+export default auto(function WidgetsList ({ activeItemId, store, onClickItem }: Props) {
   const { widgetInstances } = store
   const [tab, setTab] = useState('widgets') // widgets, online or instances
-  const [widgets, setWidgets] = useState([])
+  const [widgets, setWidgets] = useState<InstalledWidget[]>([])
   const [keyword, setKeyword] = useState('')
   const [importOpen, setImportOpen] = useState(false)
 
@@ -56,15 +66,15 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
     }
   }
 
-  const handleSearch = (e) => {
+  const handleSearch = (e: React.ChangeEvent<globalThis.HTMLInputElement>) => {
     setKeyword(e.target.value)
   }
 
-  const handleTabChange = (key) => {
+  const handleTabChange = (key: string) => {
     setTab(key)
   }
 
-  const onClickWidget = (widget) => {
+  const onClickWidget = (widget: InstalledWidget) => {
     if (onClickItem) {
       return onClickItem(widget)
     }
@@ -76,7 +86,7 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
   }
 
   // Install: pick a widget folder, copy it whole into <data dir>/widgets/<id>/
-  const installFrom = async (dir, overwrite) => {
+  const installFrom = async (dir: string, overwrite: boolean) => {
     const result = await window.pre.runGlobalAsync('importWidget', dir, !!overwrite)
     if (result && result.needOverwrite) {
       Modal.confirm({
@@ -87,7 +97,7 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
         onOk: () => {
           installFrom(dir, true).catch(err => {
             console.error('import widget error', err)
-            message.error(err.message)
+            message.error(errorText(err))
           })
         }
       })
@@ -100,7 +110,7 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
   // folder inside it and copies that in, so the renderer only reads what came
   // back. Errors are thrown on purpose — the import modal shows them under the
   // input instead of in a toast that outlives the field.
-  const installFromSource = async (input, overwrite) => {
+  const installFromSource = async (input: string, overwrite: boolean) => {
     const result = await window.pre.runGlobalAsync(
       'importWidgetFromSource',
       input,
@@ -118,7 +128,7 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
         onOk: () => {
           installFromSource(input, true).catch(err => {
             console.error('import widget error', err)
-            message.error(err.message)
+            message.error(errorText(err))
           })
         }
       })
@@ -127,7 +137,7 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
     await afterInstall(result)
   }
 
-  const afterInstall = async (result) => {
+  const afterInstall = async (result: { id: string }) => {
     const installed = await window.store.listWidgets()
     setWidgets(installed)
     const item = installed.find(w => w.id === result.id)
@@ -144,17 +154,17 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
         title: e('import'),
         properties: ['openDirectory']
       })
-      if (!dirs || !dirs[0]) {
+      if (!Array.isArray(dirs) || !dirs[0]) {
         return
       }
       await installFrom(dirs[0], false)
     } catch (err) {
       console.error('import widget error', err)
-      message.error(err.message)
+      message.error(errorText(err))
     }
   }
 
-  const handleDelete = async (widget) => {
+  const handleDelete = async (widget: InstalledWidget) => {
     try {
       await window.pre.runGlobalAsync('deleteWidget', widget.id)
       // the launch list lives in the renderer, so uninstalling has to clear it
@@ -170,11 +180,11 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
       }
     } catch (err) {
       console.error('delete widget error', err)
-      message.error(err.message)
+      message.error(errorText(err))
     }
   }
 
-  const renderWidgetActions = (widget) => {
+  const renderWidgetActions = (widget: InstalledWidget) => {
     // a built-in that a user widget tried to shadow: the built-in wins, and the
     // ignored folder is reported here instead of vanishing
     if (widget.warning) {
@@ -210,9 +220,8 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
     )
   }
 
-  const renderWidgetItem = (widget, i) => {
+  const renderWidgetItem = (widget: InstalledWidget) => {
     const title = widget.info.name
-    const tag = ''
     const cls = classnames(
       'item-list-unit',
       {
@@ -233,7 +242,7 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
           title={widget.error || title}
           className='elli pd1y pd2x list-item-title'
         >
-          {tag}{titleHighlight || e('new')}
+          {titleHighlight || e('new')}
         </div>
         <ListItemActions>
           {renderWidgetActions(widget)}
@@ -243,8 +252,9 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
   }
 
   const renderWidgetsList = () => {
-    const filteredWidgets = keyword
-      ? widgets.filter(widget => widget.info.name.toLowerCase().includes(keyword.toLowerCase()))
+    const query = keyword.toLowerCase()
+    const filteredWidgets = query
+      ? widgets.filter(widget => widget.info.name.toLowerCase().includes(query))
       : widgets
 
     return (
@@ -311,7 +321,7 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
 
   // clicking a running instance shows its detail + log in the right column
   // (the widgets list above drills into the run form instead)
-  const onClickWidgetInstance = (instance) => {
+  const onClickWidgetInstance = (instance: WidgetInstance) => {
     window.store.selectWidgetInstance(instance)
   }
 

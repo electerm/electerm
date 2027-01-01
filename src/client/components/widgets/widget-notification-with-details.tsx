@@ -1,10 +1,18 @@
+import type { ReactNode } from 'react'
+import type { HostWidgetInstance } from '../../types/widgets'
 import { notification } from '../common/notification'
 import message from '../common/message'
 import { CopyOutlined } from '@ant-design/icons'
 import { copy } from '../../common/clipboard'
 import { maskUrl } from '../../common/mask-url'
 
-export function showMsg (text, type = 'success', serverInfo = null, duration = 10, description = '') {
+export function showMsg (
+  text: string | undefined,
+  type: 'success' | 'error' = 'success',
+  serverInfo: HostWidgetInstance['serverInfo'] = null,
+  duration = 10,
+  description = ''
+) {
   if (type === 'success' && !serverInfo && !description) {
     message.success(<span className='widget-run-message'>{text || window.translate('finished')}</span>, duration)
     return
@@ -16,7 +24,7 @@ export function showMsg (text, type = 'success', serverInfo = null, duration = 1
     }
   }
 
-  let desc = description
+  let desc: ReactNode = description
   if (serverInfo) {
     desc = (
       <div>

@@ -128,7 +128,7 @@ export default {
   // Drop one renderer-side entry. Only for reconciling a row whose instance the
   // main process no longer has (crash, re-import): everything else reads the
   // list back from the main process instead (refreshWidgetInstances).
-  dropWidgetInstance (instanceId: string) {
+  dropWidgetInstance (instanceId: WidgetInstance['id']) {
     const {
       widgetInstances
     } = window.store
@@ -146,7 +146,7 @@ export default {
    * row straight back — that is why the green "autoRun" tag is the tell. So
    * stop it *and* take it out of the launch list.
    */
-  async deleteWidgetInstance (instanceId: string) {
+  async deleteWidgetInstance (instanceId: WidgetInstance['id']) {
     const { store } = window
     const instance = store.widgetInstances.find(w => w.id === instanceId)
     if (!instance) {
@@ -180,7 +180,7 @@ export default {
     store.setSettingItem(getInitItem([], settingMap.widgets))
   },
 
-  async stopWidget (instanceId: string) {
+  async stopWidget (instanceId: WidgetInstance['id']) {
     const {
       store
     } = window
@@ -198,7 +198,7 @@ export default {
     return true
   },
 
-  async runWidgetFunc (instanceId: string, funcName: string, ...args: unknown[]) {
+  async runWidgetFunc (instanceId: WidgetInstance['id'], funcName: string, ...args: unknown[]) {
     return window.pre.runGlobalAsync('runWidgetFunc', instanceId, funcName, ...args)
   },
 

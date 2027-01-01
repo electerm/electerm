@@ -35,8 +35,11 @@ import {
 } from '@ant-design/icons'
 import { auto } from 'manate/react'
 import { copy } from '../../common/clipboard'
+import { errorText } from '../../common/error-text'
 import { maskUrl } from '../../common/mask-url'
 import parseWidgetLog from '../../common/parse-widget-log'
+import type { ClientStore } from '../../types/platform'
+import type { WidgetInstance } from '../../types/widgets'
 import WidgetAIConfig from './widget-ai-config'
 import './widgets.styl'
 
@@ -45,16 +48,16 @@ const e = window.translate
 const SECRET_KEY = /password|passwd|secret|token|apikey|api_key/i
 const CONN_MARK = { ok: '✓', fail: '✗', info: '•' }
 
-function pad (n, len = 2) {
+function pad (n: number, len = 2) {
   return String(n).padStart(len, '0')
 }
 
-function formatTime (ts) {
+function formatTime (ts: number) {
   const d = new Date(ts)
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`
 }
 
-function displayValue (key, value) {
+function displayValue (key: string, value: unknown) {
   if (SECRET_KEY.test(key)) {
     return value ? '••••••' : ''
   }
@@ -64,20 +67,27 @@ function displayValue (key, value) {
   return value === undefined || value === null ? '' : String(value)
 }
 
-export default auto(function WidgetInstanceDetail ({ instance, store }) {
-  const [pane, setPane] = useState('log')
-  const [data, setData] = useState({ logs: [], events: [] })
+interface Props {
+  instance: WidgetInstance
+  store: ClientStore
+}
+
+type Pane = 'log' | 'conn'
+
+export default auto(function WidgetInstanceDetail ({ instance, store }: Props) {
+  const [pane, setPane] = useState<Pane>('log')
+  const [data, setData] = useState<ReturnType<typeof parseWidgetLog>>({ logs: [], events: [] })
   // which confirm popup is open ('' | 'clear' | 'stop'), so its tooltip can
   // step aside — both are anchored to the same button, and the tooltip would
   // otherwise sit on top of the confirm button and swallow the click
-  const [confirming, setConfirming] = useState('')
+  const [confirming, setConfirming] = useState<'' | 'clear' | 'stop'>('')
   const [status, setStatus] = useState({
     loaded: false,
     loading: false,
     exists: true,
     error: ''
   })
-  const paneRef = useRef(null)
+  const paneRef = useRef<globalThis.HTMLDivElement>(null)
 
   const running = store.widgetInstances.some(w => w.id === instance.id)
   const logPath = store.widgetLogPath && window.reqs?.path?.join
@@ -94,11 +104,12 @@ export default auto(function WidgetInstanceDetail ({ instance, store }) {
       // read straight through: fs/promises has no `exists`, and the bridge
       // rejects unknown helpers — so a missing file is detected from ENOENT
       // rather than probed for, which also saves a round trip
-      const text = await window.fs.readFile(logPath)
+      const text = await window.fs.readFile?.(logPath)
+      if (text === undefined) throw new Error('could not read ' + logPath)
       setData(parseWidgetLog(text))
       setStatus({ loaded: true, loading: false, exists: true, error: '' })
     } catch (err) {
-      const msg = (err && err.message) || String(err)
+      const msg = errorText(err)
       if (/ENOENT|no such file/i.test(msg)) {
         // the normal first state of a fresh instance, not a failure
         setData({ logs: [], events: [] })
@@ -127,14 +138,14 @@ export default auto(function WidgetInstanceDetail ({ instance, store }) {
     }
     try {
       // the bridge resolves false instead of rejecting when the write fails
-      const ok = await window.fs.writeFile(logPath, '')
-      if (ok === false) {
+      const ok = await window.fs.writeFile?.(logPath, '')
+      if (!ok) {
         throw new Error('could not write ' + logPath)
       }
       setData({ logs: [], events: [] })
       setStatus(s => ({ ...s, exists: true, error: '' }))
     } catch (err) {
-      setStatus(s => ({ ...s, error: err.message || String(err) }))
+      setStatus(s => ({ ...s, error: errorText(err) }))
     }
   }
 
@@ -163,13 +174,14 @@ export default auto(function WidgetInstanceDetail ({ instance, store }) {
       children: <Tag color={running ? 'green' : undefined}>{e(running ? 'running' : 'stopped')}</Tag>
     }
   ]
-  if (instance.serverInfo && instance.serverInfo.url) {
+  const serverUrl = instance.serverInfo?.url
+  if (serverUrl) {
     infoItems.push({
       key: 'url',
       label: 'URL',
       children: (
-        <span className='wil-mono' title={maskUrl(instance.serverInfo.url)}>
-          {maskUrl(instance.serverInfo.url)}
+        <span className='wil-mono' title={maskUrl(serverUrl)}>
+          {maskUrl(serverUrl)}
         </span>
       )
     })
@@ -207,8 +219,7 @@ export default auto(function WidgetInstanceDetail ({ instance, store }) {
   }
 
   const renderPane = () => {
-    const isLog = pane === 'log'
-    const entries = isLog ? data.logs : data.events
+    const entries = pane === 'log' ? data.logs : data.events
     return (
       <>
         {
@@ -225,13 +236,14 @@ export default auto(function WidgetInstanceDetail ({ instance, store }) {
         }
         <div className='wil-pane' ref={paneRef}>
           {entries.map((entry, i) => {
-            const state = isLog
-              ? entry.level
+            const isLog = 'level' in entry
+            const outcome = isLog
+              ? null
               : (entry.ok === null ? 'info' : (entry.ok ? 'ok' : 'fail'))
             return (
               <div
                 key={i}
-                className={'wil-line wil-' + state}
+                className={'wil-line wil-' + (isLog ? entry.level : outcome)}
               >
                 <span
                   className='wil-time'
@@ -239,9 +251,7 @@ export default auto(function WidgetInstanceDetail ({ instance, store }) {
                 >
                   {formatTime(entry.ts)}
                 </span>
-                {isLog
-                  ? null
-                  : <span className='wil-mark'>{CONN_MARK[state]}</span>}
+                {outcome && <span className='wil-mark'>{CONN_MARK[outcome]}</span>}
                 {isLog ? null : <span className='wil-type'>{entry.type}</span>}
                 {isLog || !entry.from
                   ? null
@@ -283,13 +293,13 @@ export default auto(function WidgetInstanceDetail ({ instance, store }) {
               onClick={readLog}
             />
           </Tooltip>
-          {instance.serverInfo && instance.serverInfo.url
+          {serverUrl
             ? (
               <Tooltip title='Copy URL'>
                 <Button
                   size='small'
                   icon={<CopyOutlined />}
-                  onClick={() => copy(instance.serverInfo.url)}
+                  onClick={() => copy(serverUrl)}
                 />
               </Tooltip>
               )
@@ -345,7 +355,7 @@ export default auto(function WidgetInstanceDetail ({ instance, store }) {
         items={infoItems}
       />
       <WidgetAIConfig aiConfig={instance.aiConfig} store={store} />
-      <Segmented
+      <Segmented<Pane>
         className='wil-switch'
         size='small'
         value={pane}

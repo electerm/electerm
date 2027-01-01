@@ -12,7 +12,7 @@
  *     details?: [{ label, value, copy?, secret? }],
  *     table?: {
  *       columns: [{ key, title, copy?, secret? }],
- *       rows: [object],
+ *       rows: [value],
  *       rowButtons?: [{ label, action, danger? }]
  *     },
  *     buttons?: [{ label, action, danger? }],
@@ -29,13 +29,14 @@
  * details list or a table must not push it out of sight, since it is the part
  * of the result that asks the user to do something.
  */
-import React, { useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Alert,
   Button,
   Form,
   Space,
   Table,
+  type TableColumnType,
   Tooltip
 } from 'antd'
 import {
@@ -49,11 +50,14 @@ import {
   rememberValues
 } from '../../common/widget-form-memory'
 import { copy } from '../../common/clipboard'
+import { errorText } from '../../common/error-text'
+import type { InstalledWidget, WidgetConfig } from '../../types/widgets'
 import message from '../common/message'
 import openWidgetTab from './widget-open-tab'
 import WidgetAIConfig from './widget-ai-config'
 import WidgetBookmarks, { getBookmarkOffer } from './widget-bookmarks'
 import { widgetRowKey } from './row-key'
+import { widgetActionResult } from './widget-result'
 import {
   renderConfigItem,
   configInitialValues
@@ -61,17 +65,29 @@ import {
 
 const e = window.translate
 
+type ActionResult = ReturnType<typeof widgetActionResult>
+type ActionName = string | undefined
+interface ActionProps {
+  busy: boolean
+  onAction: (action: ActionName, ...row: [] | [unknown]) => void
+}
+interface ResultProps extends ActionProps {
+  result: ActionResult | null
+  onBack: () => void
+  canBack: boolean
+}
+
 // The form starts from the values the user last ran this widget with, so a
 // second visit does not have to be typed in again. `persist: false` in the
-// manifest turns that off (see common/widget-form-memory.js).
-function initialValues (info) {
+// manifest turns that off (see common/widget-form-memory.ts).
+function initialValues (id: string, info: InstalledWidget['info']) {
   return {
     ...configInitialValues(info.configs),
-    ...(info.persist === false ? {} : rememberedValues(info.id, info.configs))
+    ...(info.persist === false ? {} : rememberedValues(id, info.configs))
   }
 }
 
-function SecretValue ({ value, revealed, onToggle }) {
+function SecretValue ({ value, revealed, onToggle }: { value: unknown, revealed: boolean, onToggle: () => void }) {
   const text = value == null ? '' : String(value)
   return (
     <span className='cwf-secret'>
@@ -97,8 +113,8 @@ function SecretValue ({ value, revealed, onToggle }) {
   )
 }
 
-function ResultButtons ({ buttons, busy, onAction }) {
-  if (!buttons || !buttons.length) {
+function ResultButtons ({ buttons, busy, onAction }: ActionProps & { buttons: ActionResult['buttons'] }) {
+  if (!buttons.length) {
     return null
   }
   return (
@@ -107,7 +123,7 @@ function ResultButtons ({ buttons, busy, onAction }) {
         <Button
           key={i}
           size='small'
-          danger={!!button.danger}
+          danger={button.danger}
           type={button.primary ? 'primary' : 'default'}
           disabled={busy}
           onClick={() => onAction(button.action)}
@@ -119,12 +135,12 @@ function ResultButtons ({ buttons, busy, onAction }) {
   )
 }
 
-function ResultView ({ result, busy, onAction, onBack, canBack }) {
-  const [revealed, setRevealed] = useState({})
+function ResultView ({ result, busy, onAction, onBack, canBack }: ResultProps) {
+  const [revealed, setRevealed] = useState<Record<string, boolean>>({})
   // normalized once per result: fixBookmarkData copies every bookmark, and the
   // panel re-renders on every reveal toggle
   const bookmarkOffer = useMemo(
-    () => (result ? getBookmarkOffer(result.bookmarks, result.bookmarkGroups) : null),
+    () => (result ? getBookmarkOffer(result.raw.bookmarks, result.raw.bookmarkGroups) : null),
     [result]
   )
   if (!result) {
@@ -138,8 +154,8 @@ function ResultView ({ result, busy, onAction, onBack, canBack }) {
     buttons,
     aiConfig
   } = result
-  const known = msg || (details && details.length) || (table && table.rows) || (buttons && buttons.length) || aiConfig || bookmarkOffer
-  const toggle = (key) => setRevealed(old => ({ ...old, [key]: !old[key] }))
+  const known = msg || details.length || table || buttons.length || aiConfig || bookmarkOffer
+  const toggle = (key: string) => setRevealed(old => ({ ...old, [key]: !old[key] }))
 
   return (
     <div className='cwf-result'>
@@ -157,14 +173,14 @@ function ResultView ({ result, busy, onAction, onBack, canBack }) {
       )}
       {msg && (
         <Alert
-          type={messageType || 'info'}
+          type={messageType}
           showIcon
           title={msg}
           className='mg1b'
         />
       )}
       <WidgetBookmarks offer={bookmarkOffer} />
-      {details && details.length > 0 && (
+      {details.length > 0 && (
         <div className='cwf-details'>
           {details.map((item, i) => (
             <div className='cwf-detail' key={i}>
@@ -202,18 +218,18 @@ function ResultView ({ result, busy, onAction, onBack, canBack }) {
         </div>
       )}
       {table && (
-        <Table
+        <Table<unknown>
           className='cwf-table'
           size='small'
           rowKey={widgetRowKey}
           pagination={table.rows.length > 20 ? { pageSize: 20 } : false}
-          dataSource={table.rows || []}
-          columns={(table.columns || []).map((column, ci) => ({
-            title: column.title || column.key,
-            dataIndex: column.key,
+          dataSource={table.rows}
+          columns={table.columns.map<TableColumnType<unknown>>((column, ci) => ({
+            title: column.title,
+            dataIndex: column.dataIndex,
             key: column.key || ci,
             ellipsis: true,
-            render: (value) => {
+            render: (value: unknown) => {
               if (column.secret) {
                 return (
                   <SecretValue
@@ -243,20 +259,20 @@ function ResultView ({ result, busy, onAction, onBack, canBack }) {
               )
             }
           })).concat(
-            table.rowButtons && table.rowButtons.length
+            table.rowButtons.length
               ? [{
                   title: '',
                   key: '__actions',
-                  render: (_, row) => (
+                  render: (_: unknown, row: unknown) => (
                     <Space size={0}>
                       {table.rowButtons.map((button, i) => (
                         <Button
                           key={i}
                           size='small'
                           type='link'
-                          danger={!!button.danger}
+                          danger={button.danger}
                           disabled={busy}
-                          onClick={() => onAction(button.action, row, true)}
+                          onClick={() => onAction(button.action, row)}
                         >
                           {button.label}
                         </Button>
@@ -272,24 +288,24 @@ function ResultView ({ result, busy, onAction, onBack, canBack }) {
       <WidgetAIConfig aiConfig={aiConfig} store={window.store} />
       {!known && (
         <pre className='cwf-json'>
-          {typeof result === 'string' ? result : JSON.stringify(result, null, 2)}
+          {JSON.stringify(result.raw, null, 2)}
         </pre>
       )}
     </div>
   )
 }
 
-export default function CustomWidgetForm ({ widget }) {
+export default function CustomWidgetForm ({ widget }: { widget: InstalledWidget }) {
   const { id, info } = widget
-  const [form] = Form.useForm()
+  const [form] = Form.useForm<WidgetConfig>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [results, setResults] = useState([])
-  const startValues = useMemo(() => initialValues({ ...info, id }), [id, info])
+  const [results, setResults] = useState<ActionResult[]>([])
+  const startValues = useMemo(() => initialValues(id, info), [id, info])
 
   // Every edit is remembered, not just a submit: a value typed and left behind
   // is what the user expects to find when the panel is opened again.
-  const remember = (vals) => {
+  const remember = (vals: WidgetConfig) => {
     if (info.persist !== false) {
       rememberValues(id, info.configs, vals)
     }
@@ -301,7 +317,7 @@ export default function CustomWidgetForm ({ widget }) {
     return v
   }
 
-  const invoke = async (action, args, stack) => {
+  const invoke = async (action: ActionName, values: WidgetConfig, ...row: [] | [unknown]) => {
     if (typeof action !== 'string' || !action) {
       setError('This widget does not name an action for that button')
       return
@@ -309,8 +325,9 @@ export default function CustomWidgetForm ({ widget }) {
     setBusy(true)
     setError('')
     try {
+      const args = [...row, values]
       const raw = await window.pre.runGlobalAsync('callWidgetFunc', id, action, ...args)
-      const result = raw && typeof raw === 'object' ? { ...raw } : { message: String(raw == null ? '' : raw) }
+      const result: Record<string, unknown> = raw && typeof raw === 'object' ? { ...raw } : { message: String(raw ?? '') }
       if (result.openTab) {
         const tab = result.openTab
         delete result.openTab
@@ -320,22 +337,21 @@ export default function CustomWidgetForm ({ widget }) {
           result.messageType = 'success'
         }
       }
-      setResults(old => stack === 'push' ? [...old, result] : [result])
+      const view = widgetActionResult(result)
+      setResults(old => row.length ? [...old, view] : [view])
     } catch (err) {
       console.error(`widget ${id} action ${action} failed`, err)
-      setError(err && err.message ? err.message : String(err))
+      setError(errorText(err))
     } finally {
       setBusy(false)
     }
   }
 
-  const submit = async (formValues) => {
+  const submit = async (formValues: WidgetConfig) => {
     remember(formValues)
-    await invoke(info.action || 'run', [formValues], 'replace')
+    await invoke(info.action || 'run', formValues)
   }
 
-  const onButton = (action) => invoke(action, [values()], 'replace')
-  const onRowButton = (action, row) => invoke(action, [row, values()], 'push')
   const back = () => setResults(old => old.slice(0, -1))
 
   const result = results.length ? results[results.length - 1] : null
@@ -382,9 +398,7 @@ export default function CustomWidgetForm ({ widget }) {
         busy={busy}
         canBack={results.length > 1}
         onBack={back}
-        onAction={(action, row, isRow) => (
-          isRow ? onRowButton(action, row) : onButton(action)
-        )}
+        onAction={(action, ...row) => invoke(action, values(), ...row)}
       />
     </div>
   )

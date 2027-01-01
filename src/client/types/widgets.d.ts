@@ -1,3 +1,4 @@
+import type { OpenDialogOptions } from './platform'
 import type { WidgetAIConfig } from '../common/ai-feature'
 import type { DataId } from '../common/bookmark-types'
 import type { ProviderWidget } from '../common/credential-provider-utils'
@@ -7,7 +8,11 @@ import type { localizeWidgetInfo } from '../common/widget-i18n'
 export type WidgetConfig = WidgetValues
 
 type Manifest = Parameters<typeof localizeWidgetInfo>[0]
-type ConfigField = NonNullable<Manifest['configs']>[number] & { default?: unknown }
+export type ConfigField = NonNullable<Manifest['configs']>[number] & {
+  default?: unknown
+  required?: boolean
+  filters?: OpenDialogOptions['filters']
+}
 
 // Built-ins can supply bare strings. The host normalizes user manifests
 // to labeled objects before the renderer localizes them.
@@ -19,6 +24,11 @@ type WidgetInfo<Field> = Omit<Manifest, 'configs'> & {
   name: string
   type: 'once' | 'instance' | 'frontend'
   configs: Field[]
+  version?: string
+  singleInstance?: boolean
+  action?: string
+  persist?: boolean
+  ui?: string
   hasClientAssets?: boolean
   autoRun?: boolean
 }
@@ -33,7 +43,7 @@ export type InstalledWidget = ProviderWidget & {
 )
 
 export interface HostWidgetInstance {
-  instanceId: string
+  instanceId: DataId
   widgetId: string
   name: string
   startedAt: number
@@ -44,7 +54,7 @@ export interface HostWidgetInstance {
 
 // The renderer adds a localized title and the matching saved launch entry.
 export type WidgetInstance = Omit<HostWidgetInstance, 'instanceId' | 'name'> & {
-  id: string
+  id: DataId
   title: string
   autoRun: boolean
   autoRunId?: DataId

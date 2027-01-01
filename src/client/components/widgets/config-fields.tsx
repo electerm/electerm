@@ -1,8 +1,8 @@
 /**
  * One config entry -> one antd Form.Item.
  *
- * Shared by the built-in widget run form (widget-form.jsx) and the generated
- * form of a config-mode user widget (custom-widget-form.jsx), so a field type
+ * Shared by the built-in widget run form (widget-form.tsx) and the generated
+ * form of a config-mode user widget (custom-widget-form.tsx), so a field type
  * means the same thing in both places.
  *
  * Config entry shape (user widgets, see app/widgets/user-widget.js):
@@ -11,14 +11,18 @@
  * Built-in widgets use `name` as their label and pass plain strings as choices;
  * both forms are accepted here.
  */
-import React from 'react'
-import { Form, Input, InputNumber, Select, Button, Space } from 'antd'
+import type { ReactElement } from 'react'
+import { Form, Input, InputNumber, Select, Button, Space, type FormInstance } from 'antd'
 import { formItemLayout } from '../../common/form-layout'
 import { openDialog } from '../../services/dialogs.ts'
+import type { OpenDialogOptions } from '../../types/platform'
+import type { InstalledWidget, WidgetConfig } from '../../types/widgets'
 import SwitchLabel from '../common/switch'
 import { nanoid } from 'nanoid'
 
 const e = window.translate
+type ConfigField = InstalledWidget['info']['configs'][number]
+type FileFilter = NonNullable<OpenDialogOptions['filters']>[number]
 
 export const CONFIG_FIELD_TYPES = [
   'string',
@@ -32,15 +36,15 @@ export const CONFIG_FIELD_TYPES = [
   'color'
 ]
 
-function labelOf (config) {
+function labelOf (config: ConfigField) {
   return config.label || config.name
 }
 
-function placeholderOf (config) {
+function placeholderOf (config: ConfigField) {
   return config.placeholder || config.description || ''
 }
 
-function choicesOf (config) {
+function choicesOf (config: ConfigField) {
   return (config.choices || []).map(choice => (
     choice && typeof choice === 'object'
       ? choice
@@ -48,14 +52,14 @@ function choicesOf (config) {
   ))
 }
 
-export function configInitialValues (configs) {
-  return (configs || []).reduce((acc, config) => {
+export function configInitialValues (configs: readonly ConfigField[]) {
+  return (configs || []).reduce<WidgetConfig>((acc, config) => {
     acc[config.name] = config.default
     return acc
   }, {})
 }
 
-export function renderConfigItem (config, form) {
+export function renderConfigItem (config: ConfigField, form: FormInstance<WidgetConfig>) {
   const {
     name,
     type,
@@ -69,7 +73,7 @@ export function renderConfigItem (config, form) {
     ? [{ required: true, message: `${label} is required` }]
     : undefined
 
-  const wrap = (control, options = {}) => (
+  const wrap = (control: ReactElement, options: { noOuterName?: boolean } = {}) => (
     <Form.Item
       key={name}
       {...formItemLayout}
@@ -130,18 +134,18 @@ export function renderConfigItem (config, form) {
             onClick={async () => {
               // plain copy on purpose: the config object comes from the store,
               // and a proxied value makes ipcRenderer.invoke fail to clone it
-              const opts = {
+              const opts: OpenDialogOptions = {
                 title: String(label),
                 properties: [type === 'directory' ? 'openDirectory' : 'openFile']
               }
               if (type !== 'directory' && Array.isArray(config.filters) && config.filters.length) {
-                opts.filters = config.filters.map(filter => ({
+                opts.filters = config.filters.map((filter: FileFilter) => ({
                   name: String(filter.name),
                   extensions: filter.extensions.map(String)
                 }))
               }
               const files = await openDialog(opts)
-              if (files && files[0]) {
+              if (Array.isArray(files) && files[0]) {
                 form.setFieldValue(name, files[0])
               }
             }}

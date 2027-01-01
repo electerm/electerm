@@ -77,6 +77,7 @@ test('config mode renders the form and the action result', async () => {
     await page.waitForSelector('.cwf-result')
     await page.waitForFunction(() => document.body.textContent.includes('Searched demo.local'))
     assert.equal(await page.locator('.cwf-table .ant-table-row').count(), 1)
+    assert.equal(await page.locator('.cwf-table .ant-table-row .cwf-cell').nth(2).innerText(), 'demo.local')
 
     // secret details are masked until revealed, and the passphrase is not in
     // the persisted form copy in local storage
@@ -101,7 +102,23 @@ test('config mode renders the form and the action result', async () => {
     })
     assert.deepEqual(tab, { host: 'demo.local', port: 22, username: 'root', password: 'pw-123' })
 
-    // 4. a row action stacks its result, so there is a way back
+    // 4. A nested action can return array rows addressed by numeric columns.
+    const inspect = page.locator('.cwf-table .ant-table-row button', { hasText: 'Inspect' })
+    await inspect.waitFor()
+    assert.deepEqual(await page.locator('.cwf-table .cwf-cell').allInnerTexts(), ['demo.local', '22'])
+    await inspect.click()
+    await page.waitForFunction(() => document.body.textContent.includes('Endpoint demo.local:22'))
+    // Scalar rows, including falsy values, retain both the action arguments and Back navigation.
+    const readValue = page.locator('.cwf-table .ant-table-row button', { hasText: 'Read value' })
+    await readValue.first().waitFor()
+    assert.deepEqual(await page.locator('.cwf-table .cwf-cell').allInnerTexts(), ['sample', '0', 'false'])
+    await readValue.nth(2).click()
+    await page.waitForFunction(() => document.body.textContent.includes('Value false for demo.local'))
+    await page.locator('.cwf-result-head button').first().click()
+    await readValue.first().waitFor()
+    await page.locator('.cwf-result-head button').first().click()
+    await inspect.waitFor()
+    // Each row action stacks its result, so there is a way back.
     await page.locator('.cwf-result-head button').first().click()
     await page.waitForSelector('.cwf-table')
 

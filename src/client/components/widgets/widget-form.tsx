@@ -1,9 +1,10 @@
 /**
  * Widget form component
  */
-import React, { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { Form, Button, Tooltip, Alert } from 'antd'
 import { tailFormItemLayout } from '../../common/form-layout'
+import type { InstalledWidget, WidgetConfig } from '../../types/widgets'
 import HelpIcon from '../common/help-icon'
 import BatchOpEditor from '../batch-op/batch-op-editor'
 import {
@@ -17,12 +18,19 @@ import {
 
 const e = window.translate
 
-export default function WidgetForm ({ widget, onSubmit, loading, hasRunningInstance }) {
-  const [form] = Form.useForm()
+interface WidgetFormProps {
+  widget: InstalledWidget
+  onSubmit: (values: WidgetConfig) => void
+  loading: boolean
+  hasRunningInstance: boolean
+}
+
+export default function WidgetForm ({ widget, onSubmit, loading, hasRunningInstance }: WidgetFormProps) {
+  const [form] = Form.useForm<WidgetConfig>()
   const [showDownloadWarning, setShowDownloadWarning] = useState(false)
   // The run form starts from the values the last run used — a server widget is
   // normally started with the same host, port and directory every time. Secrets
-  // are excluded, see common/widget-form-memory.js.
+  // are excluded, see common/widget-form-memory.ts.
   const info = widget && widget.info
   const configs = (info && info.configs) || []
   const widgetId = widget && widget.id
@@ -32,19 +40,12 @@ export default function WidgetForm ({ widget, onSubmit, loading, hasRunningInsta
   }), [widgetId, configs])
 
   useEffect(() => {
-    let timer
-    if (loading) {
-      timer = setTimeout(() => {
-        setShowDownloadWarning(true)
-      }, 3000)
-    } else {
+    if (!loading) {
       setShowDownloadWarning(false)
+      return
     }
-    return () => {
-      if (timer) {
-        clearTimeout(timer)
-      }
-    }
+    const timer = setTimeout(() => setShowDownloadWarning(true), 3000)
+    return () => clearTimeout(timer)
   }, [loading])
 
   if (!widget) {
@@ -57,7 +58,7 @@ export default function WidgetForm ({ widget, onSubmit, loading, hasRunningInsta
   const txt = `${e(isInstanceWidget ? 'start' : 'run')} ${e('widgets')}`
   const isDisabled = loading || (singleInstance && hasRunningInstance)
 
-  const handleSubmit = async (values) => {
+  const handleSubmit = async (values: WidgetConfig) => {
     rememberValues(widgetId, configs, values)
     onSubmit(values)
   }

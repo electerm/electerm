@@ -11,7 +11,7 @@
  * The values arrive already whitelisted and trimmed by the main process
  * (app/widgets/ai-config.js), so this file only has to show them.
  */
-import React, { useState } from 'react'
+import { useState } from 'react'
 import { Button, Tag } from 'antd'
 import {
   CopyOutlined,
@@ -21,11 +21,12 @@ import {
 import { auto } from 'manate/react'
 import { copy } from '../../common/clipboard'
 import message from '../common/message'
-import { getAIConfigsLabel, matchesWidgetAIConfig } from '../../common/ai-feature'
+import { getAIConfigsLabel, matchesWidgetAIConfig, type WidgetAIConfig as AIConfig } from '../../common/ai-feature'
+import type { ClientStore } from '../../types/platform'
 
 const e = window.translate
 
-const ROWS = [
+const ROWS: [keyof AIConfig, string, boolean?][] = [
   ['nameAI', e('name')],
   ['baseURLAI', 'API URL'],
   ['apiPathAI', 'API PATH'],
@@ -35,7 +36,7 @@ const ROWS = [
   ['proxyAI', e('proxy')]
 ]
 
-function Secret ({ value }) {
+function Secret ({ value }: { value: string }) {
   const [revealed, setRevealed] = useState(false)
   return (
     <span className='wac-secret'>
@@ -63,7 +64,7 @@ function Secret ({ value }) {
   )
 }
 
-function WidgetConfigValue ({ value, secret }) {
+function WidgetConfigValue ({ value, secret }: { value?: string, secret?: boolean }) {
   if (!value) return e('notSet')
   if (secret) return <Secret value={value} />
   return (
@@ -83,7 +84,12 @@ function WidgetConfigValue ({ value, secret }) {
   )
 }
 
-export default auto(function WidgetAIConfig ({ aiConfig, store }) {
+interface Props {
+  aiConfig?: AIConfig | null
+  store: ClientStore
+}
+
+export default auto(function WidgetAIConfig ({ aiConfig, store }: Props) {
   if (!aiConfig) {
     return null
   }
