@@ -7,7 +7,15 @@ import {
 } from '../../client/common/ssh-auth-fields.ts'
 
 declare const input: unknown
-fixBookmarks(parseBookmarkImport(input).bookmarks)[0].id satisfies string | number
+const [unverified] = fixBookmarks(parseBookmarkImport(input).bookmarks)
+unverified.id satisfies string | number
+unverified.proxy.toUpperCase()
+// @ts-expect-error An imported RDP bookmark can still have a non-string mode.
+unverified.authType?.trim()
+// @ts-expect-error Only array-valued connectionHoppings are upgraded.
+unverified.connectionHoppings?.map(Object.keys)
+// @ts-expect-error The import can preserve existing runScripts of unknown shape.
+unverified.runScripts?.map(Object.keys)
 fixBookmarks([{ sshTunnel: 'dynamicForward', sshTunnelLocalPort: '1080', proxy: null }])
 const [imported] = fixBookmarks([{
   id: 7,

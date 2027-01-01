@@ -1,5 +1,5 @@
 // make old data imported compatible
-import { upgradeSshBookmark, type LegacySshBookmark, type UpgradedSshBookmark } from './ssh-auth-fields.ts'
+import { upgradeSshBookmark, type LegacySshBookmark, type Supplied, type UpgradedSshBookmark } from './ssh-auth-fields.ts'
 import { buildProxyString } from './build-proxy.ts'
 import { buildSshTunnels } from './build-ssh-tunnel.ts'
 import { buildRunScripts } from './build-run-scripts.ts'
@@ -13,7 +13,6 @@ type LegacyFields = Parameters<typeof buildRunScripts>[0] & {
   sshTunnelLocalPort?: number | string | null
 }
 
-type Supplied<T, K> = K extends keyof T ? T[K] : never
 type FixedBookmark<T extends LegacySshBookmark> = Without<UpgradedSshBookmark<T>, keyof LegacyFields | 'sshTunnels' | 'runScripts'> & {
   proxy: string
   sshTunnels?: ReturnType<typeof buildSshTunnels> | Supplied<T, 'sshTunnels'>

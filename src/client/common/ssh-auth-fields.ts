@@ -142,9 +142,13 @@ export interface LegacySshBookmark extends ImportedFields {
   connectionHoppings?: readonly unknown[] | null
 }
 
+// Import parsing checks IDs only. A dictionary can still supply arbitrary
+// non-array hops or an authentication mode untouched by the SSH upgrade.
+export type Supplied<T, K> = T extends unknown ? K extends keyof T ? T[K] : never : never
+
 export type UpgradedSshBookmark<T extends LegacySshBookmark> = Without<T, 'authType' | 'connectionHoppings'> & {
-  authType?: string | Extract<T['authType'], null>
-  connectionHoppings?: readonly ImportedFields[] | Extract<T['connectionHoppings'], null>
+  authType?: string | Supplied<T, 'authType'>
+  connectionHoppings?: readonly ImportedFields[] | Exclude<Supplied<T, 'connectionHoppings'>, readonly unknown[]>
 }
 
 export function upgradeSshBookmark<T extends LegacySshBookmark> (bookmark: T) {
