@@ -29,3 +29,7 @@ window.store.saveLayoutSplits()
 window.store.setLayoutSplit(0, '40%', 1200)
 // @ts-expect-error Persisted layout entries contain numbers.
 window.store.layoutSplits[layout] = ['0.4']
+
+window.store.layoutSplits.c2.slice()
+// @ts-expect-error A saved name may refer to a layout no longer supported.
+window.store.layoutSplits[layout].slice()

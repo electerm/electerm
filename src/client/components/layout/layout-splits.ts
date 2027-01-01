@@ -16,7 +16,7 @@ interface LayoutGrid {
 }
 
 // Every known layout needs an entry, but a saved layout name can be stale.
-type LayoutTable<T> = Record<SplitLayout, T> & Partial<Record<string, T>>
+export type LayoutTable<T> = Record<SplitLayout, T> & Partial<Record<string, T>>
 
 // Thickness of a divider. Must stay even: half of it is the inset applied to
 // each neighbouring pane, and the 4px box in drag-handle.styl is the same number.
@@ -76,8 +76,12 @@ const defaultFractions: LayoutTable<readonly number[]> = {
   r1c2: [0.5, 0.5]
 }
 
+function layoutKey (layout: string): SplitLayout {
+  return Object.hasOwn(layoutGrids, layout) ? layout as SplitLayout : 'c1'
+}
+
 export function getLayoutGrid (layout: string) {
-  return layoutGrids[layout] || layoutGrids.c1
+  return layoutGrids[layoutKey(layout)]
 }
 
 export function getSplitAxes (layout: string) {
@@ -85,7 +89,7 @@ export function getSplitAxes (layout: string) {
 }
 
 export function getDefaultSplits (layout: string) {
-  return (defaultFractions[layout] || defaultFractions.c1).slice()
+  return defaultFractions[layoutKey(layout)].slice()
 }
 
 // Stored fractions survive a window resize because they are relative, but they
@@ -93,16 +97,15 @@ export function getDefaultSplits (layout: string) {
 // strictly increasing list of the right length falls back to the even split.
 export function normalizeSplits (layout: string, splits: unknown): number[] {
   const axes = getSplitAxes(layout)
-  const fallback = getDefaultSplits(layout)
   if (!Array.isArray(splits) || splits.length !== axes.length) {
-    return fallback
+    return getDefaultSplits(layout)
   }
   const prevByAxis = { x: 0, y: 0 }
   for (let i = 0; i < axes.length; i++) {
     const v = splits[i]
     const axis = axes[i]
     if (!Number.isFinite(v) || v <= prevByAxis[axis] || v >= 1) {
-      return fallback
+      return getDefaultSplits(layout)
     }
     prevByAxis[axis] = v
   }
@@ -110,10 +113,12 @@ export function normalizeSplits (layout: string, splits: unknown): number[] {
 }
 
 function axisBoundaries (axis: Axis, total: number, axes: readonly Axis[], splits: readonly number[]) {
-  const inner = axes
-    .map((a, i) => (a === axis ? splits[i] * total : null))
-    .filter(v => v !== null)
-  return [0, ...inner, total]
+  const bounds = [0]
+  for (let i = 0; i < axes.length; i++) {
+    if (axes[i] === axis) bounds.push(splits[i] * total)
+  }
+  bounds.push(total)
+  return bounds
 }
 
 function cellStart (bounds: readonly number[], i: number) {
@@ -224,8 +229,13 @@ export function moveSplit (layout: string, splits: readonly number[] | undefined
   if (!axis || !(total > 0) || !Number.isFinite(value)) {
     return arr
   }
-  const count = axes.filter(a => a === axis).length
-  const rank = axes.slice(0, index).filter(a => a === axis).length
+  let count = 0
+  let rank = 0
+  for (let i = 0; i < axes.length; i++) {
+    if (axes[i] !== axis) continue
+    count++
+    if (i < index) rank++
+  }
   const prev = index > 0 && axes[index - 1] === axis ? arr[index - 1] : 0
   const next = index < axes.length - 1 && axes[index + 1] === axis ? arr[index + 1] : 1
   const lo = prev + minFraction(axis, total, count, rank)

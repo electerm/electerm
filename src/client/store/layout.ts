@@ -7,6 +7,7 @@ import {
 } from '../common/constants.ts'
 import * as ls from '../common/safe-local-storage.ts'
 import {
+  type LayoutTable,
   normalizeSplits,
   getDefaultSplits,
   moveSplit
@@ -19,10 +20,12 @@ function isRecord (value: unknown): value is Record<string, unknown> {
 export function loadLayoutSplits () {
   const value = ls.getItemJSON(layoutSplitsLsKey, {})
   const saved = isRecord(value) ? value : {}
-  return Object.keys(splitMap).reduce<Record<string, number[]>>((prev, layout) => ({
-    ...prev,
-    [layout]: normalizeSplits(layout, saved[layout])
-  }), {})
+  const splits: Partial<Record<string, number[]>> = {}
+  for (const layout of Object.keys(splitMap)) {
+    splits[layout] = normalizeSplits(layout, saved[layout])
+  }
+  // Every built-in layout was populated. Unknown saved names may be absent.
+  return splits as LayoutTable<number[]>
 }
 
 export default {
