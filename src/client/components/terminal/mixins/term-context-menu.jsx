@@ -442,7 +442,7 @@ export const contextMenuMixin = {
     )
   },
 
-  // ---- shortcut handlers, wired up by shortcutExtend ----
+  // ---- shortcut handlers, dispatched by handleKeyboardEvent ----
   clearShortcut (e) {
     e.stopPropagation()
     this.onClear()

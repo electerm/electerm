@@ -29,7 +29,7 @@ import { getOscTitle } from '../../common/osc-title.js'
 import isDark from '../../common/is-color-dark'
 import { startTabDrag, endTabDrag, dropTab } from './on-tab-drop.js'
 import iconsMap from '../sys-menu/icons-map.jsx'
-import { shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
+import { shortcutHandlers } from '../shortcuts/shortcut-handler.js'
 import getSourceBookmark from '../../common/get-source-bookmark'
 import { terminalBellMode, terminalBellModes } from '../../common/tab-bell'
 import { showOutputIcon } from '../../common/tab-attention'
@@ -42,6 +42,8 @@ class Tab extends Component {
     this.id = 'tab-' + this.props.tab.id
     refsTabs.add(this.id, this)
   }
+
+  getShortcut = shortcutHandlers.getShortcut
 
   tabRef = createRef()
 
@@ -493,4 +495,4 @@ class Tab extends Component {
   }
 }
 
-export default shortcutDescExtend(Tab)
+export default Tab

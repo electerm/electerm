@@ -3,10 +3,6 @@
  * (`ctrl+shift+v`, `meta+↑`, `mouseWheel`…), plus the one rule about paste
  * that the terminal applies on top of it.
  *
- * This lives apart from shortcut-handler.js so it can be unit tested: the
- * handler pulls in the client constants, and through them image assets, which
- * node cannot import.
- *
  * Paste is special in the alternate buffer. A full-screen app (tmux, vim,
  * less) owns the keyboard there, so a bare Ctrl+V has to reach it — vim binds
  * it to visual-block mode (#3115). Only a combo carrying an extra modifier,

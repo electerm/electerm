@@ -5,7 +5,7 @@
 
 import React from 'react'
 import { autoRun } from 'manate'
-import { shortcutExtend } from './shortcut-handler.js'
+import { shortcutHandlers } from './shortcut-handler.js'
 import { TabSwitcher } from './tab-switcher.js'
 import { getKeyCombo } from './terminal-key-combo.js'
 import { debounce, throttle } from 'lodash-es'
@@ -38,6 +38,8 @@ function sequentialShortcut (direction) {
 }
 
 class ShortcutControl extends React.PureComponent {
+  handleKeyboardEvent = shortcutHandlers.handleKeyboardEvent
+
   tabSwitcher = new TabSwitcher()
 
   componentDidMount () {
@@ -353,4 +355,4 @@ class ShortcutControl extends React.PureComponent {
   }
 }
 
-export default shortcutExtend(ShortcutControl)
+export default ShortcutControl

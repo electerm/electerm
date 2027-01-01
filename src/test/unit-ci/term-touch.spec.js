@@ -59,8 +59,7 @@ function makeTerm (over = {}) {
   }
 }
 
-// Mirrors applyMixins (see mixins/index.js), plus the per-instance fields that
-// terminal.jsx owns.
+// Supply the per-instance fields and callbacks normally provided by Term.
 async function makeCtx (over = {}) {
   const mixin = await loadMixin()
   const ctx = {

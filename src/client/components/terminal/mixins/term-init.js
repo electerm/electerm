@@ -146,7 +146,7 @@ export const initMixin = {
       this.applyTerminalTheme()
     }
     term.onSelectionChange(this.onSelectionChange)
-    term.attachCustomKeyEventHandler(this.handleKeyboardEvent.bind(this))
+    term.attachCustomKeyEventHandler(this.handleKeyboardEvent)
     this.initOsc8LinkHandler(term)
     // Every terminal starts on the built-in DOM renderer; only a really
     // visible one gets WebGL, activated lazily by the lifecycle controller on
