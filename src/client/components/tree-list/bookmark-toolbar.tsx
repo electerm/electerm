@@ -13,10 +13,18 @@ import time from '../../common/time'
 import download from '../../common/download'
 import Upload, { openFileSelect } from '../common/upload'
 import { beforeBookmarkUpload, bookmarkUpload } from './bookmark-upload'
+import type { StoreState } from '../../store/init-state'
 
 const e = window.translate
 
-export default function BookmarkToolbar (props) {
+interface Props extends Pick<StoreState, 'bookmarks' | 'bookmarkGroups'> {
+  onNewBookmark: () => void
+  onNewBookmarkGroup: () => void
+  onExport: () => void
+  onSshConfigs: () => void
+}
+
+export default function BookmarkToolbar (props: Props) {
   const {
     onNewBookmark,
     onNewBookmarkGroup,
@@ -42,31 +50,33 @@ export default function BookmarkToolbar (props) {
   const titleEdit = `${e('new')} ${e('bookmarkCategory')}`
   const items = [
     {
+      key: 'new-bookmark',
       label: titleNew,
       onClick: onNewBookmark,
       icon: <BookOutlined />
     },
     {
+      key: 'new-group',
       label: titleEdit,
       onClick: onNewBookmarkGroup,
       icon: <FolderOutlined />
     },
     {
+      key: 'edit',
       label: e('edit'),
       onClick: handleToggleEdit,
       icon: <EditOutlined />
     },
     {
+      key: 'import',
       label: e('import'),
       onClick: () => {
-        const fileInput = document.querySelector('.upload-bookmark-icon')
-        if (fileInput) {
-          fileInput.click()
-        }
+        document.querySelector<globalThis.HTMLElement>('.upload-bookmark-icon')?.click()
       },
       icon: <ImportOutlined />
     },
     {
+      key: 'overwrite',
       label: 'Import and replace bookmarks with matching IDs',
       onClick: async () => {
         const file = await openFileSelect()
@@ -75,11 +85,13 @@ export default function BookmarkToolbar (props) {
       icon: <ImportOutlined />
     },
     {
+      key: 'export',
       label: e('export'),
       onClick: onExport,
       icon: <ExportOutlined />
     },
     {
+      key: 'ssh-configs',
       label: e('loadSshConfigs'),
       onClick: onSshConfigs,
       icon: <CodeOutlined />

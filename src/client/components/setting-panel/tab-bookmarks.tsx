@@ -3,7 +3,7 @@ import { normalizeIcon } from '../../common/icon-value.ts'
 import SettingCol from './col'
 import BookmarkForm from '../bookmark-form'
 import TreeList from './bookmark-tree-list'
-import { getRowKey } from '../tree-list/tree-list-rows.js'
+import { getRowKey } from '../tree-list/tree-list-rows.ts'
 import {
   settingMap
 } from '../../common/constants'

@@ -1,25 +1,34 @@
-import { memo } from 'react'
+import { memo, type MouseEvent } from 'react'
+import type { StoredBookmarkGroup } from '../../store/init-state'
 
 import {
   CaretDownOutlined,
   CaretRightOutlined
 } from '@ant-design/icons'
 
-function areEqual (prevProps, nextProps) {
+interface Props {
+  group: StoredBookmarkGroup
+  hasChildren: boolean
+  shouldOpen: boolean
+  onExpand: (group: StoredBookmarkGroup) => void
+  onUnExpand: (group: StoredBookmarkGroup) => void
+}
+
+function areEqual (prevProps: Props, nextProps: Props) {
   return prevProps.group?.id === nextProps.group?.id &&
     prevProps.hasChildren === nextProps.hasChildren &&
     prevProps.shouldOpen === nextProps.shouldOpen
 }
 
-function TreeExpander (props) {
+function TreeExpander (props: Props) {
   const { group } = props
 
-  function onExpand (e) {
+  function onExpand (e: MouseEvent<globalThis.HTMLDivElement>) {
     e.stopPropagation()
     props.onExpand(group)
   }
 
-  function onUnExpand (e) {
+  function onUnExpand (e: MouseEvent<globalThis.HTMLDivElement>) {
     e.stopPropagation()
     props.onUnExpand(group)
   }

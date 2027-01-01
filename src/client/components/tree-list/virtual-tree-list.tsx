@@ -1,14 +1,24 @@
 import useDragWindow from '../common/use-drag-window'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import type { TreeRow } from './tree-list-rows'
 
-function getMetrics (container, rowHeight) {
+interface Props {
+  items: readonly TreeRow[]
+  rowHeight: number
+  containerRef: RefObject<globalThis.HTMLElement | null>
+  overscan?: number
+  renderItem: (item: TreeRow, index: number) => ReactNode
+  insertionGap?: { index: number, height: number } | null
+}
+
+function getMetrics (container: globalThis.HTMLElement | null, rowHeight: number) {
   return {
     scrollTop: container?.scrollTop || 0,
     viewportHeight: container?.clientHeight || rowHeight * 12
   }
 }
 
-export default function VirtualTreeList (props) {
+export default function VirtualTreeList (props: Props) {
   const {
     items,
     rowHeight,
@@ -46,7 +56,7 @@ export default function VirtualTreeList (props) {
     update()
     container.addEventListener('scroll', scheduleUpdate, { passive: true })
 
-    let resizeObserver
+    let resizeObserver: ResizeObserver | undefined
     if (window.ResizeObserver) {
       resizeObserver = new window.ResizeObserver(scheduleUpdate)
       resizeObserver.observe(container)
@@ -95,18 +105,19 @@ export default function VirtualTreeList (props) {
         indices.map(index => {
           const item = items[index]
           const top = index * rowHeight + (index >= gapIndex ? gapHeight : 0)
-          const count = item.descendantCount || 0
+          const count = item.isGroup ? item.descendantCount || 0 : 0
           const childGap = index < gapIndex && gapIndex <= index + count ? gapHeight : 0
+          const style: CSSProperties & { '--tree-subtree-offset'?: string } = {
+            top,
+            height: rowHeight,
+            '--tree-subtree-offset': count ? (count * rowHeight + childGap) + 'px' : undefined
+          }
           return (
             <div
               key={item.key}
               data-virtual-index={index}
               className={count ? 'tree-list-virtual-row has-visible-children' : 'tree-list-virtual-row'}
-              style={{
-                top,
-                height: rowHeight,
-                '--tree-subtree-offset': count ? (count * rowHeight + childGap) + 'px' : undefined
-              }}
+              style={style}
             >
               {renderItem(item, index)}
             </div>

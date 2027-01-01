@@ -12,23 +12,23 @@ export const treeEditorRowHeight = 32
 export const maxTreeIndentSteps = 5
 
 // indent steps a row at `depth` is allowed to claim
-export function treeIndentSteps (depth) {
+export function treeIndentSteps (depth: number) {
   return Math.min(Math.max(0, depth), maxTreeIndentSteps)
 }
 
 // left offset in px for a row whose content sits `depth` levels in
-export function treeIndentPx (depth) {
+export function treeIndentPx (depth: number) {
   return treeIndentSteps(depth) * treeLevelIndent
 }
 
 // a group row carries an extra treeLevelIndent of its own padding for the
 // expander column (.tree-list-row-group in tree-list.styl), so its outer
 // padding is one step less than the offset its content should end up at
-export function treeGroupPaddingPx (depth) {
+export function treeGroupPaddingPx (depth: number) {
   return Math.max(0, treeIndentPx(depth) - treeLevelIndent)
 }
 
 // true when this row would have indented further but was stopped by the cap
-export function isTreeIndentCapped (depth) {
+export function isTreeIndentCapped (depth: number) {
   return depth > maxTreeIndentSteps
 }

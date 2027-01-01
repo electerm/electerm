@@ -4,6 +4,8 @@ import {
   Empty
 } from 'antd'
 import { useState, useEffect } from 'react'
+import type { StoreState } from '../../store/init-state'
+import type { UncheckedEndpoint } from '../../models/profile'
 import * as ls from '../../common/safe-local-storage'
 import {
   sshConfigLoadKey
@@ -15,7 +17,9 @@ import './ssh-config.styl'
 
 const e = window.translate
 
-export default function LoadSshConfigs (props) {
+type Props = Pick<StoreState, 'sshConfigs' | 'showSshConfigModal'>
+
+export default function LoadSshConfigs (props: Props) {
   const [loading, setLoading] = useState(false)
   const { sshConfigs } = props
   const [localConfigs, setLocalConfigs] = useState(sshConfigs)
@@ -43,13 +47,13 @@ export default function LoadSshConfigs (props) {
     ls.setItem(sshConfigLoadKey, 'yes')
   }
 
-  const handleDeleteItem = function (index) {
+  const handleDeleteItem = function (index: number) {
     const newConfigs = [...localConfigs]
     newConfigs.splice(index, 1)
     setLocalConfigs(newConfigs)
   }
 
-  const handleUpdateItem = function (index, newItem) {
+  const handleUpdateItem = function (index: number, newItem: UncheckedEndpoint) {
     const newConfigs = [...localConfigs]
     newConfigs[index] = newItem
     setLocalConfigs(newConfigs)

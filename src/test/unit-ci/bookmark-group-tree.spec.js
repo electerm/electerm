@@ -14,7 +14,7 @@ before(async () => {
   mapBookmarkGroupTree = mod.mapBookmarkGroupTree
   findBookmarkGroupParent = mod.findBookmarkGroupParent
   getGroupBookmarkIds = mod.getGroupBookmarkIds
-  const rows = await import('../../client/components/tree-list/tree-list-rows.js')
+  const rows = await import('../../client/components/tree-list/tree-list-rows.ts')
   buildVisibleTreeRows = rows.buildVisibleTreeRows
   getRowKey = rows.getRowKey
 })

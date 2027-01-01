@@ -6,7 +6,7 @@ const { autoRun, manage } = require('manate')
 
 let code
 before(async () => {
-  const input = require.resolve('../../client/components/tree-list/move-item-modal.jsx')
+  const input = require.resolve('../../client/components/tree-list/move-item-modal.tsx')
   const { output } = await build({ input, external: id => id !== input, write: false, output: { format: 'cjs' } })
   code = output[0].code
 })
