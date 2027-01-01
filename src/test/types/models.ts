@@ -65,3 +65,30 @@ active.host?.toUpperCase()
 const renamed = reopenTab(active, { title: 'renamed' })
 renamed.id.toUpperCase()
 renamed.host?.toUpperCase()
+
+declare const destination: { host: string } | { type: 'serial', path: string }
+const choice = fixBookmarkData(destination)
+// @ts-expect-error Serial bookmarks have no default network port.
+choice.port.toFixed()
+if (choice.type === 'serial') {
+  choice.path.toUpperCase()
+  choice.baudRate.toFixed()
+} else {
+  choice.host.toUpperCase()
+  choice.port.toFixed()
+}
+declare const network: { type: 'ssh', host: string } | { type: 'ftp', host: string, port: string }
+const port = fixBookmarkData(network).port
+// @ts-expect-error The supplied FTP port may still be a string.
+port.toFixed()
+
+declare const original: { type: 'ssh', port: string } | { type: 'local' }
+const update: { port?: number } = {}
+const changed = reopenTab(original, update)
+// @ts-expect-error If no port is supplied an SSH tab retains its string port.
+changed.port?.toFixed()
+if (changed.type === 'local') changed.port?.toFixed()
+
+const mapped = [{ host: 'example' }].map(fixBookmarkData)
+mapped[0].host.toUpperCase()
+mapped[0].port.toFixed()

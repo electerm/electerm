@@ -101,10 +101,13 @@ type FixedBookmark<T, D = DefaultsFor<ProtocolOf<T>>> =
     hasHopping?: boolean
   }
 
-interface FixBookmarkData {
-  <const T extends object> (data: T & InputOptions): FixedBookmark<T>
-  <T extends string | number | boolean | null | undefined> (data: T): T
-}
+type Primitive = string | number | boolean | null | undefined
+
+// Keep the same inference for direct calls and Array.map. Each object
+// variant has its own implicit protocol and supplied options.
+type FixBookmarkData = <const T extends object | Primitive>(
+  data: T & (Primitive | (object & InputOptions))
+) => T extends object ? FixedBookmark<T> : T
 
 export const fixBookmarkData = ((data: unknown) => {
   if (!data || typeof data !== 'object') {
