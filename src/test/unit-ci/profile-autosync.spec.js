@@ -458,3 +458,22 @@ test('a failed profile refresh waits for another notification before retrying th
   assert.equal(store.config.fontSize, 18)
   assert.equal(window.upload.mock.callCount(), 1)
 })
+
+test('empty or malformed selections cannot transfer a status file alone or consume an interval', async t => {
+  const { store, ipc, locks } = await setup(t, 5)
+  for (const dataSyncSelected of [null, [], '', 'unknown']) {
+    locks.mock.resetCalls()
+    store.setConfig({ dataSyncSelected })
+    await store.runAutoSync(5)
+    await store.uploadSettingAction('cloud')
+    await store.downloadSettingAction('cloud')
+    assert.equal(window.upload.mock.callCount(), 0)
+    assert.equal(store.config.syncSetting.cloudLastSyncTime, undefined)
+    assert.ok(!ipc.mock.calls.some(call => call.arguments[0] === 'recordAutoSync'))
+  }
+  store.setConfig({ dataSyncSelected: 'settings' })
+  assert.equal(await store.uploadSettingAction('cloud', true), true)
+  assert.equal(window.upload.mock.callCount(), 1)
+  const { files } = window.upload.mock.calls[0].arguments[0].args[1]
+  assert.ok(files['userConfig.json'])
+})

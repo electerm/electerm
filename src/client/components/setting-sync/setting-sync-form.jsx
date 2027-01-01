@@ -375,7 +375,8 @@ export default function SyncForm (props) {
       </FormItem>
     )
   }
-  const { names } = window.store.getDataSyncNames()
+  const { names, syncConfig } = window.store.getDataSyncNames()
+  const nothingSelected = !names.length && !syncConfig
   const sprops = {
     type: syncType,
     canCompare: names.length > 0,
@@ -446,7 +447,7 @@ export default function SyncForm (props) {
           <Button
             type='dashed'
             onClick={upload}
-            disabled={disabled()}
+            disabled={nothingSelected || disabled()}
             className='mg1r mg1b sync-btn-up'
             icon={<ArrowUpOutlined />}
           >{e('uploadSettings')}
@@ -454,7 +455,7 @@ export default function SyncForm (props) {
           <Button
             type='dashed'
             onClick={download}
-            disabled={disabled()}
+            disabled={nothingSelected || disabled()}
             className='mg1r mg1b sync-btn-down'
             icon={<ArrowDownOutlined />}
           >{e('downloadSettings')}

@@ -214,6 +214,11 @@ function getUploadOptions (store: ClientStore, type: SyncType) {
   }
 }
 
+// Never send a status-only replacement or mark an empty transfer successful.
+function hasSyncData ({ names, syncConfig }: ReturnType<typeof syncSettings.getDataSyncNames>) {
+  return names.length > 0 || syncConfig
+}
+
 function autoUploadEnabled (store: ClientStore) {
   const settings = store.config.syncSetting
   return settings?.autoSync && settings.autoSyncDirection !== 'download'
@@ -411,6 +416,7 @@ export default function createSyncMethods () {
         const { autoSync, autoSyncInterval, autoSyncDirection } = store.config.syncSetting || {}
         if (!autoSync || autoSyncInterval !== interval || window.onSyncAll) return
         if (window.et.profileBusy?.()) return false
+        if (!hasSyncData(store.getDataSyncNames())) return
         const result = autoSyncDirection === 'download'
           ? await store.downloadSettingAll()
           : await store.uploadSettingAll()
@@ -577,6 +583,7 @@ export default function createSyncMethods () {
       const { store } = window
       const revision = window.et?.profileRevision
       const options = getUploadOptions(store, type)
+      if (!hasSyncData(options)) return false
       const { token, gistId, proxy, pass, names, syncConfig } = options
       if (!gistId && type !== syncTypes.custom && type !== syncTypes.cloud && type !== syncTypes.webdav) {
         return false
@@ -680,6 +687,8 @@ export default function createSyncMethods () {
     downloadSettingAction: guardTransfer(async (type, automatic) => {
       const { store } = window
       const revision = window.et?.profileRevision
+      const selection = store.getDataSyncNames()
+      if (!hasSyncData(selection)) return false
       const token = store.getSyncToken(type)
       const gistId = store.getSyncGistId(type)
       // if (!gistId && type !== syncTypes.cloud && type !== syncTypes.custom) {
@@ -702,7 +711,8 @@ export default function createSyncMethods () {
       if (webdav && !gist?.files) return
       // Validate the whole selection before replacing any local collection.
       // For example, groups can fail validation after bookmarks have decoded.
-      const { names, syncConfig } = store.getDataSyncNames()
+      if (!equal(selection, store.getDataSyncNames())) return false
+      const { names, syncConfig } = selection
       const staged = new Map<SyncName, Identified[]>()
       for (const n of names) {
         let str = gist?.files?.[`${n}.json`]?.content
