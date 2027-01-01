@@ -1,4 +1,4 @@
-import { desktopDbNames } from '../common/db-names.js'
+import { desktopDbNames } from '../common/db-names.ts'
 
 export function preloadDesktopProfile ({ et, pre }) {
   if (et.isWebApp || !et.openCommonChannel || pre.requireAuth) return

@@ -9,7 +9,7 @@
  * as 'launchNativeRdp' in src/app/lib/ipc.js).
  */
 import { terminalRdpType } from '../../common/constants/connection.ts'
-import { canUseNativeRdp } from '../../common/platform.js'
+import { canUseNativeRdp } from '../../common/platform.ts'
 import message from '../common/message'
 
 export { canUseNativeRdp }

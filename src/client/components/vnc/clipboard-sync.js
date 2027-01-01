@@ -3,7 +3,7 @@
  * `clipboardPasteFrom` and the `clipboard` event, when to use them is up to us.
  */
 
-import { isMacJs } from '../../common/platform.js'
+import { isMacJs } from '../../common/platform.ts'
 
 const capture = { capture: true }
 

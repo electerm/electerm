@@ -1,4 +1,4 @@
-import { canUseNativeRdp } from './platform.js'
+import { canUseNativeRdp } from './platform.ts'
 import { widgetThemeHost } from './widget-theme.js'
 
 const ports = new Set()

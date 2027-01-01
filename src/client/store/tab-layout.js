@@ -1,6 +1,6 @@
 import deepCopy from 'json-deep-copy'
 import { splitConfig, paneMap } from '../common/constants/layout.ts'
-import { layoutLsKey } from '../common/constants/storage.js'
+import { layoutLsKey } from '../common/constants/storage.ts'
 import { statusMap } from '../common/constants/connection.ts'
 import * as ls from '../common/safe-local-storage'
 import { distributeTabsEvenly } from '../common/distribute-tabs'

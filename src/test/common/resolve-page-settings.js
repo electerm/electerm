@@ -14,7 +14,7 @@ module.exports = function resolvePageSettings (name, context, next) {
     }
     if (name.startsWith('../../common/')) return resolveClientImport(name, context, next)
   }
-  if (name === './constants' && /\/common\/(setting-options|left-sidebar-icon-defs)\.js$/.test(parent)) {
+  if (name === './constants' && parent.endsWith('/common/left-sidebar-icon-defs.js')) {
     return stub('export const isWin = false, webAppHiddenSettings = [], settingMap = {}, noTerminalBgValue = "", textTerminalBgValue = "", terminalRemoteLabel = ""')
   }
   return next(name, context)

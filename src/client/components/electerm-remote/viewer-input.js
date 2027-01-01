@@ -1,6 +1,6 @@
 import { containRect, eventToRemotePos } from '../common/remote-pointer.js'
 import { swapCtrlCmdCode } from '../common/swap-ctrl-cmd.js'
-import { isMac } from '../../common/platform.js'
+import { isMac } from '../../common/platform.ts'
 
 const modifiers = [
   ['ctrlKey', 'ControlLeft', 'ControlRight'],

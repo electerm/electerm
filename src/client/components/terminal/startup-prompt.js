@@ -1,4 +1,4 @@
-import { isWin } from '../../common/platform.js'
+import { isWin } from '../../common/platform.ts'
 
 // Pacing: `settleIdleMs` of silence counts as "the shell is done",
 // `settleTimeoutMs` caps the wait so a script that never returns can not

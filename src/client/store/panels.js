@@ -7,7 +7,7 @@ import {
   cmdHistoryInRightPanelKey,
   quickCommandsInRightPanelKey,
   addPanelWidthLsKey
-} from '../common/constants/storage.js'
+} from '../common/constants/storage.ts'
 import * as ls from '../common/safe-local-storage'
 import { refsStatic, getTerminalRef } from '../components/common/ref'
 

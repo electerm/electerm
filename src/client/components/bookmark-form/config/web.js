@@ -1,5 +1,5 @@
 import { formItemLayout } from '../../../common/form-layout.js'
-import { terminalWebType } from '../../../common/constants.js'
+import { terminalWebType } from '../../../common/constants.ts'
 import { parseWebBookmarkUrl } from '../../../common/web-bookmark-url.ts'
 import { createBaseInitValues } from '../common/init-values.js'
 import { commonFields } from './common-fields.js'

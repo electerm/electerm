@@ -789,7 +789,7 @@ describe('install-command: testability guard', () => {
       'utf8'
     )
     assert.match(src, /HelpIcon link=\{installCommandHelpLink\}/)
-    const { installCommandHelpLink } = await import('../../client/common/constants/links.js')
+    const { installCommandHelpLink } = await import('../../client/common/constants/links.ts')
     assert.equal(
       installCommandHelpLink,
       'https://github.com/electerm/electerm/wiki/Install-electerm-command',

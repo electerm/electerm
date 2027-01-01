@@ -1,4 +1,7 @@
-import { isWin, webAppHiddenSettings, settingMap, noTerminalBgValue, textTerminalBgValue } from './constants'
+import type { DataId } from './bookmark-types'
+import { settingMap, webAppHiddenSettings } from './constants/settings.ts'
+import { noTerminalBgValue, textTerminalBgValue } from './constants/terminal.ts'
+import { isWin } from './platform.ts'
 
 export const commonSettingToggles = [
   'autoRefreshWhenSwitchToSftp',
@@ -20,7 +23,7 @@ export const commonSettingToggles = [
   'disableShortcutBar',
   'autoDistributeTabsWhenLayoutChange',
   'debug'
-]
+] as const
 
 export const terminalSettingToggles = [
   'cursorBlink',
@@ -36,26 +39,35 @@ export const terminalSettingToggles = [
   'autoReconnectTerminal',
   'restoreTerminalSessionOnReload',
   'useTerminalControlledTitle'
-]
+] as const
 
-export function isSettingAvailable (name) {
+export function isSettingAvailable (name: string) {
   return !(window.et.isWebApp && webAppHiddenSettings.includes(name)) &&
     !(isWin && name === 'useSystemTitleBar')
 }
 
-export function uiThemes (store) {
-  return store.getSidebarList(settingMap.terminalThemes).filter(d => d.id && d.name && d.uiThemeConfig)
+interface UiTheme {
+  id: DataId
+  name: string
+  uiThemeConfig: Record<string, string | undefined>
+}
+
+export function uiThemes<T extends Partial<UiTheme>> (store: {
+  getSidebarList(type: typeof settingMap.terminalThemes): readonly T[]
+}) {
+  return store.getSidebarList(settingMap.terminalThemes)
+    .filter((d): d is T & UiTheme => !!(d.id && d.name && d.uiThemeConfig))
 }
 
 export const cursorStyles = [
   { id: 'block', title: '▊' },
   { id: 'underline', title: '_' },
   { id: 'bar', title: '|' }
-]
-export const backspaceModes = ['^?', '^H']
-export const keywordColors = ['red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white']
+] as const
+export const backspaceModes = ['^?', '^H'] as const
+export const keywordColors = ['red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'] as const
 
-export function backgroundOptions (e, isGlobal) {
+export function backgroundOptions (e: typeof window.translate, isGlobal?: boolean) {
   const options = [
     { value: '', desc: e('default') },
     { value: noTerminalBgValue, desc: e('noTerminalBg') },
@@ -70,7 +82,7 @@ export function backgroundOptions (e, isGlobal) {
   return options
 }
 
-export const syncIntervalOptions = e => [
+export const syncIntervalOptions = (e: typeof window.translate) => [
   { value: 0, label: e('autoSyncOnChange') },
   { value: 5, label: '5 ' + e('minutes') },
   { value: 10, label: '10 ' + e('minutes') },
@@ -83,7 +95,7 @@ export const syncIntervalOptions = e => [
   { value: 1440, label: '24 ' + e('hours') }
 ]
 
-export const syncDirectionOptions = e => [
-  { value: 'upload', label: e('uploadSettings') },
-  { value: 'download', label: e('downloadSettings') }
+export const syncDirectionOptions = (e: typeof window.translate) => [
+  { value: 'upload' as const, label: e('uploadSettings') },
+  { value: 'download' as const, label: e('downloadSettings') }
 ]

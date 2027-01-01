@@ -241,3 +241,16 @@ test('desktop waits for a peer restore to finish and invalidates settings and ta
   assert.equal(revision, 2)
   assert.deepEqual(await startup, { init: et.desktopStartup.init, refreshConfig: true })
 })
+
+test('startup table names load before the shared UI dependencies', async t => {
+  const { resolve } = require('node:path')
+  const viteRoot = resolve(__dirname, '../../build/vite')
+  t.mock.method(process, 'cwd', () => viteRoot)
+  const { default: config } = await import('../../build/vite/conf.js')
+  const { groups } = config.build.rollupOptions.output.codeSplitting
+  const tables = groups.find(group => group.name === 'db-names')
+  const shared = groups.find(group => group.name === 'shared')
+  assert.ok(tables.test.test(require.resolve('../../client/common/db-names.ts')))
+  assert.ok(tables.priority > (shared.priority || 0))
+  assert.equal(tables.minSize, 0)
+})

@@ -1,5 +1,5 @@
 import normalizeRemotePath from './normalize-remote-path.ts'
-import { isWin } from './platform.js'
+import { isWin } from './platform.ts'
 
 /**
  * smart resolve function

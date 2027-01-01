@@ -3,7 +3,7 @@
  */
 
 import { isArray } from 'lodash-es'
-import { dbNames, dbNamesForSync } from './db-names.js'
+import { dbNames, dbNamesForSync } from './db-names.ts'
 import handleError from './error-handler'
 import generate from './uid'
 import safeParse from './to-simple-obj'

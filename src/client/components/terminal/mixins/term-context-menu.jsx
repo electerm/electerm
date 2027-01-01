@@ -4,7 +4,7 @@ import { readClipboardAsync, readClipboard, copy } from '../../../common/clipboa
 import createSftp from '../../../common/sftp.js'
 import { inputToCursor } from '../typed-line.js'
 import message from '../../common/message'
-import { isWin, isMac, isMacJs, connectionMap } from '../../../common/constants.js'
+import { isWin, isMac, isMacJs, connectionMap } from '../../../common/constants.ts'
 import iconsMap from '../../sys-menu/icons-map.jsx'
 import { refsStatic, getSftpRef } from '../../common/ref.js'
 import AIIcon from '../../icons/ai-icon.jsx'

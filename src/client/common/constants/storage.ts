@@ -1,8 +1,8 @@
 export { termLSPrefix } from '../safe-local-storage.js'
 
 // Keep the original keys for existing single-window profiles and web.
-export const windowStorageKeys = new Set()
-function windowKey (key) {
+export const windowStorageKeys = new Set<string>()
+function windowKey (key: string) {
   const id = window.pre?.windowSlot ? key + ':' + window.pre.windowSlot : key
   windowStorageKeys.add(id)
   return id

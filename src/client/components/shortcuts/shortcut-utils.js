@@ -1,4 +1,4 @@
-import { isMacJs } from '../../common/platform.js'
+import { isMacJs } from '../../common/platform.ts'
 import shortcutsDefaultsGen from './shortcuts-defaults.js'
 import { fromAccelerator } from './native-hotkey.js'
 import { matchesShortcut, numberedTabCombos, shortcutAlternatives } from './terminal-key-combo.js'

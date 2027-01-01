@@ -9,7 +9,7 @@ const { shortcutPlatform } = require('../../client/components/shortcuts/shortcut
 async function compile (name) {
   const input = require.resolve(`../../client/components/${name}.jsx`)
   const terminal = /mixins[/\\]|[/\\]term-|right-click-(behavior|report)|typed-line|interactive-prompt-state/
-  const shortcuts = /shortcut-handler|shortcut-utils|shortcuts-defaults|terminal-key-combo|native-hotkey|get-key-char|platform\.js/
+  const shortcuts = /shortcut-handler|shortcut-utils|shortcuts-defaults|terminal-key-combo|native-hotkey|get-key-char|platform\.[jt]s/
   const { output } = await build({
     input,
     external: id => id !== input && !terminal.test(id) && !shortcuts.test(id),
@@ -39,7 +39,7 @@ function load (code, store = {}) {
     './startup-queue.js': { StartupQueue: class { dispose () {} } },
     '../common/ref.js': { refs: { add: refs.set.bind(refs), remove: refs.delete.bind(refs) }, refsStatic: new Map(), pendingTabMoves: new WeakMap() },
     '../common/ref': { refsTabs: { add () {} } },
-    '../../common/constants.js': { paneMap: { terminal: 'terminal' }, connectionMap: { serial: 'serial' } },
+    '../../common/constants.ts': { paneMap: { terminal: 'terminal' }, connectionMap: { serial: 'serial' } },
     '../../common/ai-feature.js': { isAIDisabled: () => true }
   }
   runInNewContext(code, {

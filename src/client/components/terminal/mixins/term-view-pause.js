@@ -1,5 +1,5 @@
 import { refsStatic } from '../../common/ref.js'
-import { rendererTypes } from '../../../common/constants.js'
+import { rendererTypes } from '../../../common/constants.ts'
 import { getKeyCombo, matchesShortcut } from '../../shortcuts/terminal-key-combo.js'
 
 export const viewPauseMixin = {

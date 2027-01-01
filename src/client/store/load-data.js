@@ -2,7 +2,7 @@
  * load data from db
  */
 
-import { dbNames, desktopDbNames } from '../common/db-names.js'
+import { dbNames, desktopDbNames } from '../common/db-names.ts'
 import { fetchInitDataAll } from '../common/db'
 import { dismissLoading } from '../common/dismiss-loading'
 import { resolveLaunchFile } from '../common/resolve.js'

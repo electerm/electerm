@@ -1,7 +1,7 @@
 import { formItemLayout } from '../../../common/form-layout.js'
 import { terminalSerialType } from '../../../common/constants/connection.ts'
 import { commonBaudRates, commonDataBits, commonStopBits, commonParities } from '../../../common/constants/serial.ts'
-import defaultSettings from '../../../common/default-setting.js'
+import defaultSettings from '../../../common/default-setting.ts'
 import { createBaseInitValues, getTerminalBackgroundDefaults } from '../common/init-values.js'
 import { commonFields, lineEndingFields, triggersTab } from './common-fields.js'
 import { serialEncoding, serialEncodingOptions } from '../common/encodes.js'

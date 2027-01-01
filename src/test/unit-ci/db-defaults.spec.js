@@ -346,7 +346,7 @@ describe('built in seed items stay deletable', () => {
   })
 
   it('still protects the real built in items', async () => {
-    const { undeletableIds } = await import('../../client/common/constants/settings.js')
+    const { undeletableIds } = await import('../../client/common/constants/settings.ts')
     // 'default' is both the default bookmark group and the default theme id
     assert.deepEqual(undeletableIds, new Set([
       'setting-sync',
@@ -357,7 +357,7 @@ describe('built in seed items stay deletable', () => {
   })
 
   it('seeded ids never collide with the undeletable ones', async () => {
-    const { undeletableIds } = await import('../../client/common/constants/settings.js')
+    const { undeletableIds } = await import('../../client/common/constants/settings.ts')
     const seededIds = [
       ...entry('quickCommands').data.map(q => q._id),
       ...entry('bookmarks').data.map(b => b._id)

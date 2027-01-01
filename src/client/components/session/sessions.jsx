@@ -6,7 +6,7 @@ import classNames from 'classnames'
 import {
   termControlHeight,
   splitConfig
-} from '../../common/constants.js'
+} from '../../common/constants.ts'
 import pixed from '../layout/pixed'
 
 export default class Sessions extends Component {

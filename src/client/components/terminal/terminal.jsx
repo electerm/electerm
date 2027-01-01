@@ -10,7 +10,7 @@ import './terminal.styl'
 import {
   paneMap,
   connectionMap
-} from '../../common/constants.js'
+} from '../../common/constants.ts'
 import {
   AimOutlined
 } from '@ant-design/icons'

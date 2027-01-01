@@ -1,7 +1,7 @@
 import { auto } from 'manate/react'
 import Layouts from './layouts'
 import TabsWrap from '../tabs/index'
-import { isMac } from '../../common/platform.js'
+import { isMac } from '../../common/platform.ts'
 import {
   splitConfig,
   quickCommandBoxHeight,

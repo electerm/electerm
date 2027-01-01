@@ -74,7 +74,7 @@ export default defineConfig({
               // basic.js installs window.pre before UI dependencies execute.
               // Its table names must not drag in the shared React chunk.
               name: 'db-names',
-              test: /client[\\/]common[\\/]db-names\.js$/,
+              test: /client[\\/]common[\\/]db-names\.[jt]s$/,
               minSize: 0,
               priority: 21
             },

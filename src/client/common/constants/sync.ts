@@ -8,15 +8,19 @@ export const syncTypes = buildConst([
   'webdav'
 ])
 
-export const allowedSyncTypes = () => {
+export type SyncType = keyof typeof syncTypes
+
+export const allowedSyncTypes = (): SyncType[] => {
   const custom = window.et.syncTypes
   if (!Array.isArray(custom)) {
-    return Object.keys(syncTypes)
+    return Object.keys(syncTypes) as SyncType[]
   }
-  const list = custom.filter(type => syncTypes[type])
+  const list = custom.filter((type: unknown): type is SyncType =>
+    typeof type === 'string' && Object.hasOwn(syncTypes, type)
+  )
   return list.length
     ? list
-    : Object.keys(syncTypes)
+    : Object.keys(syncTypes) as SyncType[]
 }
 
 export const syncTokenCreateUrls = {
@@ -25,7 +29,7 @@ export const syncTokenCreateUrls = {
   custom: 'https://github.com/electerm/electerm/wiki/Custom-sync-server',
   cloud: 'https://sync.electerm.org',
   webdav: 'https://github.com/electerm/electerm/wiki/WebDAV-sync'
-}
+} satisfies Record<SyncType, string>
 
 export const syncDataMaps = {
   settings: ['config'],
@@ -37,4 +41,4 @@ export const syncDataMaps = {
   addressBookmarks: ['addressBookmarks'],
   workspaces: ['workspaces'],
   triggers: ['triggers']
-}
+} as const

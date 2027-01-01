@@ -217,7 +217,7 @@ describe('term-touch: word selection', () => {
   // Use the published xterm buffer and word lookup. Only the DOM geometry and
   // selection calls are mocked so these tests run without opening a browser.
   async function wordContext (t, text, options = {}) {
-    const { default: defaults } = await import('../../client/common/default-setting.js')
+    const { default: defaults } = await import('../../client/common/default-setting.ts')
     const terminal = new Terminal({ cols: 80, rows: 24, wordSeparator: defaults.terminalWordSeparator, ...options })
     t.after(() => terminal.dispose())
     await new Promise(resolve => terminal.write(text, resolve))

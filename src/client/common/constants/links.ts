@@ -21,4 +21,4 @@ export const terminalSettingWikiLinks = {
     'https://github.com/electerm/electerm/wiki/Mouse-events-require-alt',
   sftpPathFollowSsh:
     'https://github.com/electerm/electerm/wiki/Warning-about-sftp-follow-ssh-path-function'
-}
+} as const
