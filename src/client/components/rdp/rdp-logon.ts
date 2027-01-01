@@ -11,11 +11,9 @@
  * screen and the user types it there.
  */
 
-/**
- * @param {object} [tab] rdp bookmark or session tab
- * @return {{nla: boolean, password: string}}
- */
-export function logonSettings (tab = {}) {
+import type { Endpoint } from '../../models/profile'
+
+export function logonSettings (tab: Endpoint = {}) {
   // absent means on: every bookmark created before the switch existed
   const nla = tab.nla !== false
   return {

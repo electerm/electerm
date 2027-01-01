@@ -200,7 +200,7 @@ test('connection refusal retries are bounded and stop when the viewer closes', a
 })
 
 test('bookmark validation and signaling agree on private IPv4 and loopback addresses', async () => {
-  const client = await import('../../client/components/electerm-remote/lan.js')
+  const client = await import('../../client/components/electerm-remote/lan.ts')
   const valid = [loopback, '10.0.0.1', '172.16.0.1', '172.31.255.254', '192.168.1.5']
   const invalid = [
     '0.0.0.0', '172.15.0.1', '172.32.0.1', '192.169.0.1', '203.0.113.2', '::1',

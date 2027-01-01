@@ -1,14 +1,17 @@
 import { parseQuickConnect, isRemoteLanAddress } from '../../common/parse-quick-connect.ts'
+import type { BookmarkFormValues } from '../../types/bookmark-form'
 
-export function staticEndpoint (value) {
-  if (!/^electerm-remote:\/\//i.test(value)) return
+type StaticEndpoint = Pick<BookmarkFormValues, 'type' | 'host' | 'port' | 'remoteRoom' | 'remoteFingerprint'>
+
+export function staticEndpoint (value?: string): StaticEndpoint | undefined {
+  if (!value || !/^electerm-remote:\/\//i.test(value)) return
   const parsed = parseQuickConnect(value)
-  if (parsed?.remoteRoom?.length === 64) return parsed
+  if (parsed?.type === 'electerm-remote' && parsed.remoteRoom?.length === 64) return parsed
 }
 
 // Both the header's Copy menu and Save must see the normalized address.
 // Explicitly clear the old room when editing an Internet bookmark into LAN.
-export function remoteFormValues (values) {
+export function remoteFormValues (values: BookmarkFormValues): BookmarkFormValues {
   if (values.remoteFingerprint) values = { ...values, remoteFingerprint: '' }
   const endpoint = staticEndpoint(values.host)
   if (endpoint) return { ...values, ...endpoint }

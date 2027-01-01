@@ -3,36 +3,42 @@ import {
   InputNumber,
   Space,
   Button,
-  Table
+  Table,
+  type TableColumnsType
 } from 'antd'
 import { MinusCircleFilled, CheckOutlined } from '@ant-design/icons'
 import { formItemLayout, tailFormItemLayout } from '../../common/form-layout'
 
-import resolutions from './resolutions'
+import resolutions, { type Dimensions, type Resolution } from './resolutions'
 
 const FormItem = Form.Item
 const e = window.translate
 
-export default function ResolutionForm (props) {
+interface Props {
+  list: readonly Resolution[]
+  initialValues: Dimensions
+  submit(data: Dimensions): void
+  remove(id: string): void
+}
+
+type Row = (Resolution | typeof resolutions[number]) & { index: number, readonly?: boolean }
+
+export default function ResolutionForm (props: Props) {
   const {
     list,
     initialValues
   } = props
-  const [formChild] = Form.useForm()
-  function handleFinish (data) {
+  const [formChild] = Form.useForm<Dimensions>()
+  function handleFinish (data: Dimensions) {
     props.submit(data)
     formChild.resetFields()
   }
 
-  function remove (id) {
-    props.remove(id)
-  }
-  const cols = [
+  const cols: TableColumnsType<Row> = [
     {
       title: 'NO.',
       dataIndex: 'index',
-      key: 'index',
-      render: (k) => k
+      key: 'index'
     }, {
       title: 'Resolutions',
       key: 'customResolutions',
@@ -43,14 +49,14 @@ export default function ResolutionForm (props) {
       title: e('del'),
       key: 'op',
       dataIndex: 'id',
-      render: (id, item) => {
+      render: (_, item) => {
         if (item.readonly) {
           return '-'
         }
         return (
           <MinusCircleFilled
             className='pointer'
-            onClick={() => remove(id)}
+            onClick={() => props.remove(item.id)}
           />
         )
       }
@@ -64,7 +70,7 @@ export default function ResolutionForm (props) {
     ]
     return (
       <FormItem {...tailFormItemLayout}>
-        <Table
+        <Table<Row>
           columns={cols}
           className='mg3b'
           pagination={false}

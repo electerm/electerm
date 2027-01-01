@@ -53,6 +53,7 @@ import type { ItermTheme, StoredTheme } from '../common/terminal-theme'
 import type { Tunnel } from '../types/bookmark-form'
 import type { Endpoint, Profile, UncheckedEndpoint } from '../models/profile'
 import type { StoredWorkspace } from './workspace'
+import type { ActiveRemoteSession, HostPreferences, PasswordMode, RemoteInvitation, RemoteLimit, RemoteStep, TrustedServer } from '../types/remote-desktop'
 import type { StoreConfig } from '../types/platform'
 
 const e = window.translate
@@ -103,6 +104,8 @@ export interface Bookmark extends Endpoint {
 // addTab normalizes these fields before a tab enters the store. Protocols
 // supply additional fields, and local tabs may have no explicit type.
 export interface StoreTab extends Bookmark {
+  remoteRoom?: string
+  remoteFingerprint?: string
   id: string
   batch: number
   triggerOverrides?: Partial<Record<DataId, boolean>>
@@ -394,18 +397,18 @@ export default function initState () {
     // info/help modal
     showInfoModal: false,
     remoteHost: {
-      verification: null as StoreRecord | null,
+      verification: null as TrustedServer | null,
       trustRevision: 0,
-      step: 'idle',
+      step: 'idle' as RemoteStep,
       otherWindow: false,
-      error: '',
-      preferences: null as StoreRecord | null,
-      listeningPreferences: null as StoreRecord | null,
-      passwordMode: 'temporary',
+      error: '' as string | RemoteLimit,
+      preferences: null as HostPreferences | null,
+      listeningPreferences: null as Omit<HostPreferences, 'autoStart'> | null,
+      passwordMode: 'temporary' as PasswordMode,
       savingPassword: false,
-      invitation: null as StoreRecord | null
+      invitation: null as RemoteInvitation | null
     },
-    remoteSessions: [] as StoreRecord[],
+    remoteSessions: [] as ActiveRemoteSession[],
     infoModalTab: infoTabs.info as keyof typeof infoTabs,
     commandLineHelp: '',
 

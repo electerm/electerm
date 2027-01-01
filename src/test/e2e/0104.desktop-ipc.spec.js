@@ -5,6 +5,7 @@ const { randomInt } = require('node:crypto')
 const { once } = require('node:events')
 const fs = require('node:fs')
 const http = require('node:http')
+const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
@@ -612,6 +613,46 @@ test('VNC exchanges the RFB greeting through the global proxy', async () => {
     await app?.close()
     for (const socket of sockets) socket.destroy()
     proxy.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('SPICE sends a link header on demand and the remote viewer waits for input', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-graphics-'))
+  const sockets = new Set()
+  let header = ''
+  const server = net.createServer(socket => {
+    sockets.add(socket)
+    socket.on('error', () => {})
+    socket.on('data', bytes => {
+      header = (header + bytes.toString('ascii', 0, 4)).slice(0, 4)
+    })
+  })
+  let app
+  try {
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    app = await electron.launch(isolatedAppOptions(root))
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
+    await page.evaluate(() => {
+      window.store.addTab({ type: 'electerm-remote', host: '127.0.0.1' })
+    })
+    await expect(page.locator('.session-current .remote-wait input')).toBeVisible()
+    expect(await page.evaluate(() => !!(window.novnc || window.spiceHtml5))).toBe(false)
+    await page.evaluate(port => {
+      window.store.addTab({ type: 'spice', host: '127.0.0.1', port })
+    }, server.address().port)
+    // This listener reads only the link header. The mount has no size until
+    // a server supplies a display surface.
+    await expect(page.locator('.session-current .spice-session-wrap')).toBeVisible()
+    await expect(page.locator('.session-current .spice-session-mount')).toBeAttached()
+    await expect.poll(() => header, { timeout: 15000 }).toBe('REDQ')
+    expect(await page.evaluate(() => !!window.novnc)).toBe(false)
+  } finally {
+    await app?.close()
+    for (const socket of sockets) socket.destroy()
+    server.close()
     fs.rmSync(root, { recursive: true, force: true })
   }
 })

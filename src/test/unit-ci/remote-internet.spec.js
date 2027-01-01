@@ -162,7 +162,7 @@ test('a daily quota reached during an invitation reaches the host', async t => {
 
 test('limit notices stay in English and use the localized deployment link', async t => {
   const { renderToStaticMarkup } = require('react-dom/server')
-  const { limitNotice } = await import('../../client/components/electerm-remote/limits.js')
+  const { limitNotice } = await import('../../client/components/electerm-remote/limits.ts')
   t.after(() => { delete global.window })
   const messages = new Map()
   for (const language of ['en_us', 'zh_cn', 'de_de']) {
@@ -235,7 +235,7 @@ function mockProfile (t) {
 test('pinned invitations and bookmarks preserve only valid custom WSS fingerprints', async () => {
   const client = await import('../../client/common/parse-quick-connect.ts')
   const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
-  const { remoteFormValues } = await import('../../client/components/electerm-remote/bookmark.js')
+  const { remoteFormValues } = await import('../../client/components/electerm-remote/bookmark.ts')
   const pin = createHash('sha256').update('test key').digest('base64url')
   const base = 'electerm-remote://203.0.113.10:8443/'
   for (const path of ['join/' + room, 'host/' + room.repeat(2)]) {
@@ -487,7 +487,7 @@ test('static links are scoped to the normalized server and retired on deletion',
 })
 
 test('static bookmarks round trip and reject temporary or malformed links', async () => {
-  const { remoteFormValues, staticEndpoint } = await import('../../client/components/electerm-remote/bookmark.js')
+  const { remoteFormValues, staticEndpoint } = await import('../../client/components/electerm-remote/bookmark.ts')
   const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
   const url = 'electerm-remote://example.org:8443/host/' + room.repeat(2)
   const values = remoteFormValues({ host: url, password: 'private', port: 7443 })

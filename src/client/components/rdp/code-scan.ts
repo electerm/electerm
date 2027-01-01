@@ -1,7 +1,7 @@
 import { swapCtrlCmdCode } from '../common/swap-ctrl-cmd.ts'
 
 // from https://raw.githubusercontent.com/citronneur/mstsc.js/client/js/keyboard.js
-const KeyMap = {
+const KeyMap: Partial<Record<string, number>> = {
   '': 0x0000,
   Escape: 0x0001,
   Digit1: 0x0002,
@@ -156,7 +156,7 @@ const KeyMap = {
   MediaSelect: 0xE06D
 }
 
-export function getScancode (code, swapCtrlCmd = false) {
+export function getScancode (code: string, swapCtrlCmd = false) {
   return KeyMap[swapCtrlCmd ? swapCtrlCmdCode(code) : code]
 }
 

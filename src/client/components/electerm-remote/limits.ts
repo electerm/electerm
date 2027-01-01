@@ -1,4 +1,5 @@
 import { createElement } from 'react'
+import type { RemoteLimit } from '../../types/remote-desktop'
 
 export function serverLink () {
   return createElement('a', {
@@ -8,9 +9,9 @@ export function serverLink () {
   }, window.translate('remoteDeployServer'))
 }
 
-export function limitNotice ({ limit, amount }) {
-  const n = unit => amount ? ' (' + amount + unit + ')' : ''
-  const labels = {
+export function limitNotice ({ limit, amount }: RemoteLimit) {
+  const n = (unit: string) => amount ? ' (' + amount + unit + ')' : ''
+  const labels: Record<string, string> = {
     daily: 'Daily server traffic limit' + n(' GB') + ' reached. Resets at 00:00 UTC.',
     expired: 'Session time limit' + n(' s') + ' reached. Ask the host to start sharing again.',
     sessions: 'Concurrent session limit' + n('') + ' reached.',

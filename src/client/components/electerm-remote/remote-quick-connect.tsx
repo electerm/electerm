@@ -7,13 +7,19 @@ import { passwordLabel } from './labels'
 
 const e = window.translate
 
-export default function RemoteQuickConnect ({ host, displayHost, port, temporary }) {
+export interface LanEndpoint {
+  host: string
+  displayHost: string
+  port: number
+}
+
+export default function RemoteQuickConnect ({ host, displayHost, port, temporary }: LanEndpoint & { temporary: string }) {
   const label = `${e('quickConnect')} · ${passwordLabel('temporary')}`
-  const format = host => stringifyQuickConnect({ type: terminalRemoteType, host, port, password: temporary })
+  const format = (host: string) => stringifyQuickConnect({ type: terminalRemoteType, host, port, password: temporary })
   return <CopyField label={label} value={format(host)} display={format(displayHost)} />
 }
 
-export function CopyField ({ label, value, display = value }) {
+export function CopyField ({ label, value, display = value }: { label: string, value: string, display?: string }) {
   const copyLabel = `${e('copy')} · ${label}`
   const copyLink = () => copy(value)
 

@@ -1,4 +1,6 @@
 import { PureComponent, createRef } from 'react'
+import type { RemoteControlOptions, RemoteSessionProps } from '../../types/remote-session'
+import type { FileSession } from '../../types/socket'
 import { createTerm } from '../terminal/terminal-apis'
 import { graphicsSessionOptions } from '../../models/session.ts'
 import { graphicsTarget } from '../terminal/terminal-transport.js'
@@ -17,21 +19,41 @@ import RemoteFloatControl from '../common/remote-float-control'
 import RemoteSessionShell from '../common/remote-session-shell'
 import { eventToRemotePos } from '../common/remote-pointer'
 import SwitchLabel from '../common/switch'
+import type { SpiceMainConn } from 'spice-client'
 import './spice.styl'
 
+declare global {
+  export interface Window {
+    spiceHtml5?: Pick<typeof import('spice-client'), 'SpiceMainConn' | 'sendCtrlAltDel'>
+  }
+}
+
 async function loadSpiceModule () {
-  if (window.spiceHtml5) return
+  if (window.spiceHtml5) return window.spiceHtml5
   const mod = await import('spice-client')
   window.spiceHtml5 = {
     SpiceMainConn: mod.SpiceMainConn,
     sendCtrlAltDel: mod.sendCtrlAltDel
   }
+  return window.spiceHtml5
 }
 
-export default class SpiceSession extends PureComponent {
-  constructor (props) {
+interface State {
+  loading: boolean
+  connected: boolean
+  scaleViewport: boolean
+}
+
+export default class SpiceSession extends PureComponent<RemoteSessionProps, State> {
+  declare viewSize?: { width: number, height: number }
+  declare pid?: string
+  declare channelLifetime?: AbortController
+  declare spiceConn: SpiceMainConn | null
+  declare screenId: string
+
+  constructor (props: RemoteSessionProps) {
     const scaleViewportId = `spice-scale-view-${props.tab.host}`
-    const scaleViewport = ls.getItemJSON(scaleViewportId, false)
+    const scaleViewport = !!ls.getItemJSON(scaleViewportId, false)
     super(props)
     this.state = {
       loading: false,
@@ -42,7 +64,7 @@ export default class SpiceSession extends PureComponent {
     this.screenId = `spice-screen-${props.tab.id}`
   }
 
-  domRef = createRef()
+  domRef = createRef<globalThis.HTMLDivElement>()
 
   componentDidMount () {
     this.remoteInit()
@@ -59,7 +81,7 @@ export default class SpiceSession extends PureComponent {
   // remote surface pixels. On high resolution remote screens the pointer then
   // only reaches the top-left region. Convert display coords to surface coords
   // before the lib's handlers run (same mapping as rdp, see remote-pointer.js).
-  handleMouseScaleFix = (e) => {
+  handleMouseScaleFix = (e: globalThis.MouseEvent) => {
     const canvas = this.domRef.current?.querySelector('canvas')
     if (!canvas || !canvas.width || !canvas.height) return
     const { x, y } = eventToRemotePos(e, canvas, canvas.width, canvas.height)
@@ -97,14 +119,14 @@ export default class SpiceSession extends PureComponent {
     }
   }
 
-  setStatus = status => {
+  setStatus = (status: string) => {
     const id = this.props.tab?.id
     this.props.editTab(id, {
       status
     })
   }
 
-  buildWsUrl = (port, type = 'spice', extra = '') => {
+  buildWsUrl = (port: number | undefined, type = 'spice', extra = '') => {
     const { host, tokenElecterm } = this.props.config
     const { id } = this.props.tab
     if (window.et.buildWsUrl) {
@@ -141,7 +163,7 @@ export default class SpiceSession extends PureComponent {
     return !!this.state.scaleViewport
   }
 
-  handleViewportResize = (width, height) => {
+  handleViewportResize = (width: number, height: number) => {
     this.viewSize = { width, height }
   }
 
@@ -151,7 +173,7 @@ export default class SpiceSession extends PureComponent {
     }
   }
 
-  handleScaleViewChange = (v) => {
+  handleScaleViewChange = (v: boolean) => {
     const scaleViewportId = `spice-scale-view-${this.props.tab.host}`
     ls.setItemJSON(scaleViewportId, v)
     this.setState({
@@ -159,7 +181,7 @@ export default class SpiceSession extends PureComponent {
     })
   }
 
-  getControlProps = (options = {}) => {
+  getControlProps = (options: RemoteControlOptions = {}) => {
     const {
       fixedPosition = true,
       showExitFullscreen = true,
@@ -230,7 +252,7 @@ export default class SpiceSession extends PureComponent {
     const opts = graphicsSessionOptions(tab, config, id)
 
     if (lifetime.signal.aborted) return
-    const r = await createTerm(opts, lifetime.signal)
+    const r: FileSession | undefined = await createTerm(opts, lifetime.signal)
       .catch(err => {
         const text = err.message
         handleErr({ message: text })
@@ -245,8 +267,9 @@ export default class SpiceSession extends PureComponent {
     const { pid, port } = r
     this.pid = pid
 
+    let module
     try {
-      await loadSpiceModule()
+      module = await loadSpiceModule()
     } catch (e) {
       if (lifetime.signal.aborted) return
       lifetime.abort()
@@ -262,7 +285,7 @@ export default class SpiceSession extends PureComponent {
       () => this.buildWsUrl(port, 'spice', `&width=${width}&height=${height}`))
 
     try {
-      const SpiceMainConn = window.spiceHtml5.SpiceMainConn
+      const { SpiceMainConn } = module
       const spiceOpts = {
         uri: wsUrl,
         password: password || '',
@@ -274,7 +297,7 @@ export default class SpiceSession extends PureComponent {
           })
           this.setStatus(statusMap.success)
         },
-        onerror: (e) => {
+        onerror: (e: unknown) => {
           console.error('[SPICE] Connection error:', e)
           this.setState({ loading: false })
           this.setStatus(statusMap.error)

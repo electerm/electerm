@@ -24,6 +24,7 @@
  * prompt, and no dialog holds a connection open.
  */
 
+import type { DataId } from './bookmark-types'
 import { Button } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import Modal from '../components/common/modal'
@@ -42,7 +43,7 @@ import {
 const e = window.translate
 
 type Provider = NonNullable<ReturnType<typeof providerOf>>
-type Tab = ProviderTab & { id?: string }
+type Tab = ProviderTab & { id?: DataId }
 type Target = ReturnType<typeof credentialTarget>
 interface Login { login: string, password: string }
 type LookupRequest = Target & { uuid?: string }
@@ -126,7 +127,7 @@ const NEW_ENTRY = 'new'
 // per tab: the answer used last, so reconnecting a tab does not ask again
 const RECENT_TTL = 10 * 60 * 1000
 const RECENT_MAX = 20
-const recent = new Map<string, Served & { host?: string, at: number }>()
+const recent = new Map<DataId, Served & { host?: string, at: number }>()
 
 function remember (tab: Tab, creds: Served) {
   if (!tab.id || !creds?.password) {
@@ -308,7 +309,7 @@ export async function credentialsFromProvider (tab: Tab): Promise<Answer> {
 }
 
 // tab id -> { username, password } typed at a prompt, until the tab connected
-const typed = new Map<string, Credentials>()
+const typed = new Map<DataId, Credentials>()
 
 /**
  * From the prompt dialog: remember a typed user name / password.
@@ -316,7 +317,7 @@ const typed = new Map<string, Credentials>()
  * @param {object} options the prompt (session-interactive options)
  * @param {string[]} results the answers
  */
-export function rememberTyped (tabId: string | undefined, options: PromptOptions | undefined, results: readonly string[]) {
+export function rememberTyped (tabId: DataId | undefined, options: PromptOptions | undefined, results: readonly string[]) {
   if (!cached?.save || !tabId) {
     return
   }

@@ -6,18 +6,71 @@ import safeJoin from '../../common/safe-join.ts'
 import sanitizeFilename from '../../common/sanitize-filename.ts'
 import uid from '../../common/uid.ts'
 import { chooseSaveDirectory } from '../../common/choose-save-folder.ts'
+import { errorText } from '../../common/error-text.ts'
+import type { ClipboardData, Session } from 'ironrdp-wasm'
+import type { FileOperations } from '../../types/filesystem'
+import type { ContentsRequest, ContentsResponse, FileCommands, IronRdp, RemoteFile } from '../../types/rdp'
 
 const SIZE = 1
 const RANGE = 2
 const CHUNK_SIZE = 256 * 1024
 const NO_FILE_REPLY = 'The RDP clipboard did not respond. Check file sharing and reconnect before retrying.'
 
-function copyStarted (uploads) {
+export interface TransferRow {
+  name: string
+  size: number
+  bytes: number
+  status: 'offering' | 'ready' | 'active' | 'done' | 'unsupported' | 'error'
+  savedPath?: string
+  error?: string
+}
+
+export interface TransferState {
+  uploads: TransferRow[]
+  downloads: TransferRow[]
+  downloading: boolean
+}
+
+interface Upload extends TransferRow {
+  file: File
+  ranges: { start: number, end: number }[]
+}
+
+interface Download extends TransferRow {
+  index: number
+  clipDataId?: number | null
+}
+
+interface DownloadBatch {
+  cancelled?: boolean
+  locked?: boolean
+  next?: { files: readonly RemoteFile[], clipDataId?: number | null }
+}
+
+interface PendingRequest {
+  id: number
+  resolve(data: Uint8Array): void
+  reject(error: Error): void
+}
+
+type ReadText = () => string | null | Promise<string | null>
+type SessionGetter = () => Pick<Session, 'onClipboardPaste' | 'invokeExtension'> | null
+type ChangeHandler = (state: TransferState) => void
+type FileLogger = ReturnType<typeof createFileLogger>
+type DownloadFs = Pick<FileOperations, 'openCustom' | 'writeCustom' | 'closeCustom' | 'publishFile' | 'unlink'>
+
+// Older web hosts advertise a subset of filesystem operations. Check all
+// five before creating a partial file, including the cleanup operation.
+function supportsDownloads (fs: Partial<FileOperations>): fs is DownloadFs {
+  return !!(fs.openCustom && fs.writeCustom && fs.closeCustom && fs.publishFile && fs.unlink)
+}
+
+function copyStarted (uploads: Upload[]) {
   return uploads.some(f => f.status === 'active' || f.status === 'done')
 }
 
 export function createFileLogger () {
-  return (msg, type = 'info') => {
+  return (msg: string, type: 'info' | 'warn' | 'error' = 'info') => {
     const timestamp = new Date().toISOString()
     console.log(`[RDP-FILE-TRANSFER][${type}][${timestamp}] ${msg}`)
   }
@@ -25,7 +78,7 @@ export function createFileLogger () {
 
 // Windows can retry a range or read ahead. Count each byte only once, even
 // if the last range was requested first.
-function recordRange (item, start, end) {
+function recordRange (item: Upload, start: number, end: number) {
   const ranges = []
   for (const range of item.ranges) {
     if (range.end < start || range.start > end) {
@@ -43,9 +96,9 @@ function recordRange (item, start, end) {
 
 // Match safeJoin's UTF-8 budget on every platform so retries keep their suffix.
 const encoder = new TextEncoder()
-const nameLength = name => encoder.encode(name).length
+const nameLength = (name: string) => encoder.encode(name).length
 
-function destinationName (name, index) {
+function destinationName (name: string, index: number) {
   const suffix = index ? ` (${index})` : ''
   const dot = name.lastIndexOf('.')
   const ext = dot > 0 && nameLength(name.slice(dot) + suffix) < 255 ? name.slice(dot) : ''
@@ -64,23 +117,43 @@ function destinationName (name, index) {
 
 // Never truncate an existing file, including another file in this batch
 // whose name sanitizes to the same local name.
-async function publishDownload (source, folder, name, batch) {
+async function publishDownload (fs: DownloadFs, source: string, folder: string, name: string, batch: DownloadBatch) {
   // Include any device-name escape in the budget before adding copy numbers.
   const safeName = sanitizeFilename(name)
   for (let i = 0; ; i++) {
     if (batch.cancelled) return
     const path = safeJoin(folder, destinationName(safeName, i))
     try {
-      await window.fs.publishFile(source, path)
+      await fs.publishFile(source, path)
       return path
     } catch (err) {
-      if (i >= 100 || !err.message.startsWith('EEXIST')) throw err
+      if (i >= 100 || !errorText(err).startsWith('EEXIST')) throw err
     }
   }
 }
 
 export class FileTransferManager {
-  constructor (getSession, log, onChange, readText) {
+  declare getSession: SessionGetter
+  declare log: FileLogger
+  declare onChange: ChangeHandler | null
+  declare readText: ReadText
+  declare rdp: IronRdp
+  declare uploads: Upload[]
+  declare downloads: Download[]
+  declare uploadLocks: Map<number, Upload[]>
+  declare pendingFormats: number
+  declare streamId: number
+  declare ready: boolean
+  declare retryInitial?: boolean
+  declare awaitingLateReply?: boolean
+  declare uploadTimer?: ReturnType<typeof setTimeout>
+  declare request?: PendingRequest | null
+  declare batch?: DownloadBatch | null
+  declare textAtCopy?: string | null | Promise<string | null | undefined>
+
+  constructor (getSession: SessionGetter, log: FileLogger, onChange: ChangeHandler | null, readText: ReadText) {
+    if (!window.ironRdp) throw new Error('IronRDP is not loaded')
+    this.rdp = window.ironRdp
     this.getSession = getSession
     this.log = log
     this.onChange = onChange
@@ -104,7 +177,7 @@ export class FileTransferManager {
 
   notify () {
     // Keep the live File handles and range bookkeeping out of React state.
-    const row = ({ name, size, bytes, status, savedPath, error }) =>
+    const row = ({ name, size, bytes, status, savedPath, error }: TransferRow) =>
       ({ name, size, bytes, status, savedPath, error })
     this.onChange?.({
       uploads: this.uploads.map(row),
@@ -114,16 +187,16 @@ export class FileTransferManager {
   }
 
   createExtensions () {
-    const { Extension } = window.ironRdp
+    const { Extension } = this.rdp
     return [
-      new Extension('files_available_callback', (files, id) => {
+      new Extension('files_available_callback', (files: RemoteFile[], id?: number | null) => {
         if (!this.getSession()) return
         // A focus event must not replace this offer with pre-existing text.
         this.textAtCopy = this.localText()
         this.remoteFiles(files, id)
       }),
-      new Extension('file_contents_request_callback', request => this.sendContents(request)),
-      new Extension('file_contents_response_callback', response => {
+      new Extension('file_contents_request_callback', (request: ContentsRequest) => this.sendContents(request)),
+      new Extension('file_contents_response_callback', (response: ContentsResponse) => {
         if (response.streamId !== this.request?.id) return
         if (response.isError) {
           this.request.reject(new Error('The remote desktop could not read this file. Copy it again and retry.'))
@@ -132,11 +205,11 @@ export class FileTransferManager {
         }
       }),
       // A locked paste can keep pulling ranges after the clipboard changes.
-      new Extension('lock_callback', id => {
+      new Extension('lock_callback', (id: number) => {
         if (this.uploads.length) this.uploadLocks.set(id, this.uploads)
       }),
-      new Extension('unlock_callback', id => this.uploadLocks.delete(id)),
-      new Extension('format_list_response_callback', ok => {
+      new Extension('unlock_callback', (id: number) => this.uploadLocks.delete(id)),
+      new Extension('format_list_response_callback', (ok: boolean) => {
         if (ok) this.ready = true
         this.retryInitial = !this.ready
         if (this.pendingFormats) this.pendingFormats--
@@ -147,11 +220,11 @@ export class FileTransferManager {
           this.finishOffer(ok ? null : 'The remote desktop declined the file clipboard.')
         }
       }),
-      new Extension('locks_expired_callback', ids => {
-        if (this.batch?.next && ids.includes(this.batch.next.clipDataId)) {
+      new Extension('locks_expired_callback', (ids: number[]) => {
+        if (this.batch?.next?.clipDataId != null && ids.includes(this.batch.next.clipDataId)) {
           this.batch.next = { files: [] }
         }
-        if (this.downloads.some(f => ids.includes(f.clipDataId) && f.status !== 'done')) {
+        if (this.downloads.some(f => f.clipDataId != null && ids.includes(f.clipDataId) && f.status !== 'done')) {
           const next = this.batch?.next
           this.resetTransfers()
           this.remoteFiles(next?.files, next?.clipDataId)
@@ -160,16 +233,18 @@ export class FileTransferManager {
     ]
   }
 
-  invoke (name, value) {
-    this.getSession().invokeExtension(new window.ironRdp.Extension(name, value))
+  invoke<K extends keyof FileCommands> (name: K, value: FileCommands[K]) {
+    const session = this.getSession()
+    if (!session) throw new Error('RDP session ended')
+    session.invokeExtension(new this.rdp.Extension(name, value))
   }
 
   // FormatListResponse carries no ID. While offering files, text sync is
   // paused, so only the last outstanding response belongs to this offer.
   // A timeout ends the UI wait but its reply still has a place in the count.
-  finishOffer (error) {
+  finishOffer (error: string | null) {
     clearTimeout(this.uploadTimer)
-    this.uploadTimer = null
+    this.uploadTimer = undefined
     for (const file of this.uploads) {
       if (file.status !== 'offering') continue
       file.status = error ? 'error' : 'ready'
@@ -182,7 +257,7 @@ export class FileTransferManager {
     try {
       return await this.readText()
     } catch (err) {
-      this.log(`Local clipboard read failed: ${err.message}`, 'warn')
+      this.log(`Local clipboard read failed: ${errorText(err)}`, 'warn')
     }
   }
 
@@ -204,7 +279,7 @@ export class FileTransferManager {
       return
     }
     if (this.uploads.length || downloads.some(f => f.status !== 'done')) this.remoteFiles([])
-    const data = new window.ironRdp.ClipboardData()
+    const data = new this.rdp.ClipboardData()
     if (text) data.addText('text/plain', text)
     this.pendingFormats++
     try {
@@ -215,7 +290,7 @@ export class FileTransferManager {
     }
   }
 
-  uploadFiles (files) {
+  uploadFiles (files: readonly File[]) {
     if (!files.length || !this.getSession() || this.batch) return false
     if (!this.ready) {
       throw new Error('The RDP clipboard is not ready. Check that clipboard sharing is enabled and try again.')
@@ -227,7 +302,7 @@ export class FileTransferManager {
       throw new Error('Wait for the current upload to finish or clear it first.')
     }
     const descriptors = files.map(({ name, size, lastModified }) => ({ name, size, lastModified }))
-    const uploads = files.map(file => ({
+    const uploads = files.map<Upload>(file => ({
       file,
       name: file.name,
       size: file.size,
@@ -251,11 +326,11 @@ export class FileTransferManager {
     return true
   }
 
-  async sendContents ({ index, streamId, flags, position, size, dataId }) {
+  async sendContents ({ index, streamId, flags, position, size, dataId }: ContentsRequest) {
     if (!this.getSession()) return
     const current = () => dataId == null ? this.uploads[index] : this.uploadLocks.get(dataId)?.[index]
     const item = current()
-    const submit = (data, error = false) => this.invoke('submit_file_contents', {
+    const submit = (data: Uint8Array, error = false) => this.invoke('submit_file_contents', {
       stream_id: streamId,
       is_error: error,
       data
@@ -281,31 +356,33 @@ export class FileTransferManager {
         return submit(new Uint8Array(), true)
       }
     } catch (err) {
-      this.log(`Failed to send file: ${err.message}`, 'error')
+      this.log(`Failed to send file: ${errorText(err)}`, 'error')
       if (this.getSession()) {
         try {
           submit(new Uint8Array(), true)
         } catch (e) {
-          this.log(e.message, 'error')
+          this.log(errorText(e), 'error')
         }
       }
       if (!item || current() !== item) return
       item.status = 'error'
-      item.error = err.message
+      item.error = errorText(err)
     }
     this.notify()
   }
 
-  remoteClipboardChanged (data) {
+  remoteClipboardChanged (data: ClipboardData) {
     if (data.isEmpty()) return
     // Any new remote content replaces file offers, including screenshots.
     if (this.uploads.length || this.batch || this.downloads.some(f => f.status !== 'done')) this.remoteFiles([])
     for (const item of data.items()) {
-      if (item.mimeType() === 'text/plain') window.pre.writeClipboard(item.value())
+      if (item.mimeType() !== 'text/plain') continue
+      const text: unknown = item.value()
+      if (typeof text === 'string') window.pre.writeClipboard(text)
     }
   }
 
-  remoteFiles (files, clipDataId) {
+  remoteFiles (files: readonly RemoteFile[] = [], clipDataId?: number | null) {
     // A clipboard lock keeps the old file indices valid for this batch.
     // Retain only the newest offer until the active transfer settles.
     if (this.batch?.locked) {
@@ -324,11 +401,11 @@ export class FileTransferManager {
     this.notify()
   }
 
-  async requestContents (item, flags, position, size) {
+  async requestContents (item: Download, flags: typeof SIZE | typeof RANGE, position: number, size: number) {
     const id = ++this.streamId
-    let timer
+    let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      return await new Promise((resolve, reject) => {
+      return await new Promise<Uint8Array>((resolve, reject) => {
         this.request = { id, resolve, reject }
         timer = setTimeout(() => reject(new Error('File request timed out. Copy the file again and retry.')), 30000)
         this.invoke('request_file_contents', {
@@ -346,45 +423,47 @@ export class FileTransferManager {
     }
   }
 
-  async writeContents (fd, item, batch) {
+  async writeContents (fs: DownloadFs, fd: number, item: Download, batch: DownloadBatch) {
     while (!batch.cancelled && item.bytes < item.size) {
       const length = Math.min(CHUNK_SIZE, item.size - item.bytes)
       const chunk = await this.requestContents(item, RANGE, item.bytes, length)
       if (batch.cancelled) return
       if (!chunk.length || chunk.length > length) throw new Error('Invalid file data')
-      await window.fs.writeCustom(fd, window.fs.encodeUint8Array(chunk))
+      await fs.writeCustom(fd, window.fs.encodeUint8Array(chunk))
       if (batch.cancelled) return
       item.bytes += chunk.length
       this.notify()
     }
   }
 
-  async downloadFile (folder, item, batch) {
+  async downloadFile (folder: string, item: Download, batch: DownloadBatch) {
     const data = await this.requestContents(item, SIZE, 0, 8)
     if (batch.cancelled) return
     if (data.length !== 8) throw new Error('Invalid file size')
     item.size = Number(new DataView(data.buffer, data.byteOffset, 8).getBigUint64(0, true))
     if (!Number.isSafeInteger(item.size)) throw new Error('File is too large')
+    const { fs } = window
+    if (!supportsDownloads(fs)) throw new Error('This host does not support RDP file downloads')
     const temp = safeJoin(folder, `.electerm-${uid()}.part`)
-    const fd = await window.fs.openCustom(temp, 'wx', 0o600)
+    const fd = await fs.openCustom(temp, 'wx', 0o600)
     try {
-      await this.writeContents(fd, item, batch).finally(() => window.fs.closeCustom(fd))
-      const path = await publishDownload(temp, folder, item.name, batch)
+      await this.writeContents(fs, fd, item, batch).finally(() => fs.closeCustom(fd))
+      const path = await publishDownload(fs, temp, folder, item.name, batch)
       if (path) {
         item.savedPath = path
         item.status = 'done'
       }
     } finally {
-      await window.fs.unlink(temp).catch(err => this.log(`Temporary file cleanup failed: ${err.message}`, 'warn'))
+      await fs.unlink(temp).catch((err: unknown) => this.log(`Temporary file cleanup failed: ${errorText(err)}`, 'warn'))
     }
   }
 
-  async downloadFiles (index) {
+  async downloadFiles (index?: number) {
     if (!this.getSession() || this.batch) return
     const selection = index === undefined ? this.downloads : this.downloads.slice(index, index + 1)
     const files = selection.filter(f => f.status === 'ready' || f.status === 'error')
     if (!files.length) return
-    const batch = this.batch = {}
+    const batch: DownloadBatch = this.batch = {}
     this.notify()
     try {
       const folder = await chooseSaveDirectory({ noBrowserTransfer: true })
@@ -400,8 +479,8 @@ export class FileTransferManager {
         } catch (err) {
           if (batch.cancelled) break
           item.status = 'error'
-          item.error = err.message
-          this.log(`Download failed: ${err.message}`, 'error')
+          item.error = errorText(err)
+          this.log(`Download failed: ${item.error}`, 'error')
         }
       }
     } finally {
@@ -430,7 +509,7 @@ export class FileTransferManager {
   resetTransfers () {
     this.cancelDownload()
     clearTimeout(this.uploadTimer)
-    this.uploadTimer = null
+    this.uploadTimer = undefined
     this.batch = null
     this.uploads = []
   }
