@@ -4,7 +4,7 @@
  */
 import { useRef, useLayoutEffect, type RefObject, type TransitionEvent } from 'react'
 import type { ClientStore } from '../../types/platform'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { LoadingOutlined, BorderOutlined } from '@ant-design/icons'
 import './qm.styl'
 

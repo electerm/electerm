@@ -32,7 +32,7 @@ function load (code, store = {}, et = {}) {
   const stubs = {
     react: require('react'),
     'react/jsx-runtime': require('react/jsx-runtime'),
-    'manate/react/class-components': require('react'),
+    '@electerm/manate/react/class-components': require('react'),
     'lodash-es': require('lodash-es'),
     classnames: require('classnames'),
     './tab-switcher.ts': require('../../client/components/shortcuts/tab-switcher.ts'),

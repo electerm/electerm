@@ -6,7 +6,7 @@ const { resolve } = require('path')
 const from = resolve(__dirname, '../../../README.md')
 const to = resolve(__dirname, '../web-app/README.md')
 
-const EXTRA_LINE = 'This is react components pack for electerm sub projects'
+const EXTRA_LINE = 'Electerm React components share a store with the host app. Use the same instance of `@electerm/manate` 3.x for the store and its React bindings. When upgrading, replace `manate` imports, including `manate/react` and `manate/react/class-components`, with their `@electerm/manate` equivalents.'
 
 const content = fs.readFileSync(from, 'utf8')
 const lines = content.split('\n')

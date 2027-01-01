@@ -1,4 +1,4 @@
-import { action } from 'manate'
+import { action } from '@electerm/manate'
 import type { DragEvent } from 'react'
 import { isDropAfterHalf } from '../../common/drop-position.ts'
 import { isTouchDrag } from '../../common/touch-drag.ts'

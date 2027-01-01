@@ -18,7 +18,7 @@ import {
   EyeInvisibleOutlined,
   EyeOutlined
 } from '@ant-design/icons'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { copy } from '../../common/clipboard'
 import message from '../common/message'
 import { getAIConfigsLabel, matchesWidgetAIConfig, type WidgetAIConfig as AIConfig } from '../../common/ai-feature'

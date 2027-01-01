@@ -1,6 +1,6 @@
 import type { ChatEntry } from '../../store/ai-chat'
 import { useLayoutEffect, useRef } from 'react'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import AIChatHistoryItem from './ai-chat-history-item'
 import AiChatEmpty from './ai-chat-empty'
 

@@ -14,7 +14,7 @@ async function setup () {
   }
   const window = { store }
   const stubs = {
-    manate: require('manate'),
+    '@electerm/manate': require('@electerm/manate'),
     '../common/constants/settings.ts': require('../../client/common/constants/settings.ts'),
     '../components/terminal/automation/trigger-engine.ts': await import('../../client/components/terminal/automation/trigger-engine.ts'),
     '../components/common/ref': { getTerminalRef: id => ({ refreshTriggers: () => refreshed.push(id) }) }

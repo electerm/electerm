@@ -1,4 +1,4 @@
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { lazy, Suspense, useEffect, useMemo, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react'
 import type { ClientStore } from '../../types/platform'
 import { dropTab, isTabDrag, onTabDropRequest } from '../tabs/on-tab-drop.ts'

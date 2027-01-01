@@ -22,7 +22,7 @@ test('counts bookmark tabs across panes by typed ID, ignoring unrelated tabs', (
 })
 
 test('tab activity does not invalidate the bookmark counts observed by Manate', async () => {
-  const { manage, run, runInAction } = await import('manate')
+  const { manage, run, runInAction } = await import('@electerm/manate')
   const store = manage({
     tabs: [{ from: 'bookmarks', srcId: 'first' }]
   })

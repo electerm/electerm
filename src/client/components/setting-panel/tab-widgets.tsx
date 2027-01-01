@@ -4,7 +4,7 @@ import SettingCol from './col'
 import WidgetControl from '../widgets/widget-control'
 import WidgetInstanceDetail from '../widgets/widget-instance-detail'
 import WidgetsList from '../widgets/widgets-list'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import {
   settingMap
 } from '../../common/constants'

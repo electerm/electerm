@@ -1,4 +1,4 @@
-import { action as manateAction, type writeEmitter } from 'manate'
+import { action as manateAction, type writeEmitter } from '@electerm/manate'
 import { requestAgentNotificationPermission } from '../common/ai-feature'
 import { lastAiChatSessionIdKey, aiChatModeLsKey, aiAutoCompressLsKey } from '../common/constants/storage.ts'
 import { settingMap } from '../common/constants/settings.ts'

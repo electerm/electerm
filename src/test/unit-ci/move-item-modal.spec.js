@@ -2,7 +2,7 @@ const { before, test } = require('node:test')
 const assert = require('node:assert/strict')
 const { runInNewContext } = require('node:vm')
 const { build } = require('rolldown')
-const { autoRun, manage } = require('manate')
+const { autoRun, manage } = require('@electerm/manate')
 
 let code
 before(async () => {
@@ -16,8 +16,8 @@ before(async () => {
 function confirmMove (store, destination, search = '', nodes = []) {
   const module = {}
   const stubs = {
-    manate: require('manate'),
-    'manate/react': { auto: component => component },
+    '@electerm/manate': require('@electerm/manate'),
+    '@electerm/manate/react': { auto: component => component },
     react: { useEffect () {}, useState: initial => [initial === undefined ? destination : search] },
     'react/jsx-runtime': require('react/jsx-runtime'),
     '../bookmark-form/common/bookmark-group-tree-format': () => nodes

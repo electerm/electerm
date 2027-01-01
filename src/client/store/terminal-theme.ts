@@ -2,7 +2,7 @@
  * theme related functions
  */
 
-import { exclude } from 'manate'
+import { exclude } from '@electerm/manate'
 import {
   settingMap
 } from '../common/constants'

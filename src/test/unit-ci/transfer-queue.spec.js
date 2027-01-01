@@ -9,7 +9,7 @@ test('inserting a transfer unblocks the next operation and synchronous updates l
   const store = { fileTransfers: [] }
   const Queue = await load('../components/file-transfer/transfer-queue.tsx', { store }, {
     react: require('react'),
-    manate: { autoRun, action: fn => fn },
+    '@electerm/manate': { autoRun, action: fn => fn },
     '../common/ref': { refsStatic: { add () {} } }
   })
   const queue = new Queue({})

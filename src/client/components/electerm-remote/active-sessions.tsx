@@ -1,4 +1,4 @@
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { Button } from 'antd'
 import { ArrowDownOutlined, ArrowUpOutlined, DisconnectOutlined } from '@ant-design/icons'
 import { maskIPv4 } from '../../common/is-ip.ts'

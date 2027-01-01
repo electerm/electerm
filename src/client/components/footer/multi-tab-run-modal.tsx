@@ -10,7 +10,7 @@
  * command line, such as a quick command.
  */
 
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import type { ReactNode } from 'react'
 import type { ClientStore } from '../../types/platform'
 import {

@@ -25,6 +25,9 @@
   "engines": {
     "node": ">=18.0.0"
   },
+  "peerDependencies": {
+    "@electerm/manate": "^3.0.0"
+  },
   "files": [
     "client",
     "README.md",

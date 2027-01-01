@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from 'react'
 import { Modal } from 'antd'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { getAIConfigsLabel, isAIDisabled } from '../../common/ai-feature'
 import { settingMap } from '../../common/constants'
 import { requireTermOfUse } from '../../common/term-of-use'

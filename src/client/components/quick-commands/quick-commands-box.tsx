@@ -9,7 +9,7 @@
  */
 
 import { useState, type ChangeEvent, type CSSProperties } from 'react'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import {
   quickCommandLabelsLsKey,
   pinnedQuickCommandBarKey

@@ -6,7 +6,7 @@ import { bindWebdavCredentials } from '../common/webdav-origin'
 import { debounce } from 'lodash-es'
 import equal from 'fast-deep-equal'
 import copy from 'json-deep-copy'
-import { action } from 'manate'
+import { action } from '@electerm/manate'
 import {
   settingMap, packInfo, syncTypes
 } from '../common/constants'

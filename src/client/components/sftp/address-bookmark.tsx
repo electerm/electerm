@@ -2,7 +2,7 @@ import type { Side } from '../../models/transfer'
 import type { AddressBookmark } from '../../store/init-state'
 import type { ClientStore } from '../../types/platform'
 import { useState } from 'react'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import {
   StarOutlined,
   PlusSquareOutlined

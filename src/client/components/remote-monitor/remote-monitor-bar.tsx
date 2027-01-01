@@ -1,4 +1,4 @@
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import { Button, Popover } from 'antd'
 import {
   CloseOutlined,

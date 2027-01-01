@@ -15,7 +15,7 @@ import {
   MinusOutlined
 } from '@ant-design/icons'
 import { Popover, Tooltip } from 'antd'
-import { auto } from 'manate/react'
+import { auto } from '@electerm/manate/react'
 import classnames from 'classnames'
 import {
   paneMap,
