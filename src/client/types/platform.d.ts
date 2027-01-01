@@ -179,8 +179,7 @@ export interface PendingStoreMethods {
   migrateAIConfigs(data: Pick<StoreState, 'aiConfigs' | 'aiChatHistory'>): Promise<void>
   startAutoRunWidgets(mcpLaunch?: boolean): Promise<void>
   toggleAIConfig(openEditor?: boolean): void
-  runAutoSync(interval: number): Promise<boolean | undefined>
-  updateLastDataUpdateTime(): void
+  importLegacyAIConfig(settings: Partial<StoreConfig>): Partial<StoreConfig>
   refreshWidgetInstances(): Promise<void>
 }
 

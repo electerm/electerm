@@ -1,0 +1,75 @@
+const assert = require('node:assert/strict')
+const { test } = require('node:test')
+const load = require('../common/load-store-actions')
+
+async function setup () {
+  const items = [{ id: '42' }, { id: 12 }, { id: 42 }, { id: 'stray' }, { id: 'a' }]
+  const order = [42, 'a', '42', 42]
+  const captured = {}
+  const store = {
+    config: { syncSetting: { autoSync: true } },
+    syncServerStatus: {},
+    getDataSyncNames: () => ({ names: ['quickCommands'] }),
+    getItems: () => items,
+    setItems: (name, rows) => { captured[name] = rows },
+    getSyncToken () {},
+    getSyncGistId: () => 'test',
+    getSyncProxy () {},
+    getSyncPassword () {},
+    setConfig () {}
+  }
+  const window = { store, et: { isWebApp: true }, pre: { osInfo: () => [] } }
+  const createSyncMethods = await load('sync', window, {
+    '../common/constants': { packInfo: {}, syncTypes: { github: 'github' }, settingMap: {} },
+    '../common/db': { getData: () => order },
+    '../common/fetch-from-server': async ({ func, args }) => {
+      if (func === 'update') captured.upload = args[1].files
+      return captured.reply || { id: 'test' }
+    },
+    '../common/download': (name, text) => { captured.backup = JSON.parse(text) },
+    '../common/validate-import-ids.ts': require('../../client/common/validate-import-ids.ts'),
+    '../common/init-data.ts': require('../../client/common/init-data.ts'),
+    '../common/sync-data-codec': require('../../client/common/sync-data-codec.ts'),
+    '../common/parse-json-safe': require('../../client/common/parse-json-safe.ts').default,
+    '../components/setting-sync/transfer-confirmation': { confirmUnencryptedTransfer: async () => true },
+    './backup-settings.ts': { isPlainRecord: require('lodash-es').isPlainObject },
+    'json-deep-copy': require('json-deep-copy'),
+    // The store constructs both options objects inside the VM. Compare them across realms.
+    'fast-deep-equal': require('node:util').isDeepStrictEqual,
+    'lodash-es': require('lodash-es'),
+    manate: require('manate'),
+    dayjs: require('dayjs')
+  })
+  Object.assign(store, createSyncMethods())
+  captured.reply = {
+    id: 'test',
+    files: {
+      'quickCommands.json': { content: JSON.stringify(items) },
+      'quickCommands.order.json': { content: JSON.stringify(order) }
+    }
+  }
+  return { store, captured, items }
+}
+
+test('upload, backup and restore preserve first order positions, missing IDs and distinct numeric keys', async () => {
+  const { store, captured, items } = await setup()
+  const expected = [12, 'stray', 42, 'a', '42']
+  const ids = rows => Array.from(rows, item => item.id)
+  assert.equal(await store.uploadSettingAction('github'), true)
+  assert.deepEqual(ids(JSON.parse(captured.upload['quickCommands.json'].content)), expected)
+  await store.handleExportAllData()
+  assert.deepEqual(ids(captured.backup.quickCommands), expected)
+  await store.downloadSettingAction('github')
+  assert.deepEqual(ids(captured.quickCommands), expected)
+  assert.deepEqual(ids(items), ['42', 12, 42, 'stray', 'a'])
+})
+
+test('preview reads one snapshot and counts only rows shared with the selected table', async () => {
+  const { store, captured } = await setup()
+  captured.reply.files['quickCommands.json'].content = JSON.stringify([{ id: 42 }, { id: 'server' }])
+  const { comparison } = await store.previewServerDataWithCompare('github')
+  assert.equal(comparison.length, 1)
+  assert.equal(comparison[0].common, 1)
+  assert.equal(comparison[0].onlyLocal, 4)
+  assert.equal(comparison[0].onlyServer, 1)
+})

@@ -112,6 +112,8 @@ export interface SerialPortInfo {
 }
 
 interface AsyncCommands {
+  autoSyncDue(interval: number): boolean
+  recordAutoSync(): void
   init(): StartupGlobals
   checkDbUpgrade(): false | { dbVersion: string, packVersion: string }
   checkMigrate(): boolean

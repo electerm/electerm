@@ -1,3 +1,4 @@
+import type { SyncType } from '../common/constants/sync'
 import type { DataId } from '../common/bookmark-types'
 import type { DbName } from '../common/db-names'
 import type { Dictionary, SyncHelpers } from './ipc'
@@ -22,7 +23,8 @@ declare global {
     }
   }
 
-  export interface Window extends DbWatchers {
+  export interface Window extends DbWatchers, Partial<Record<`${SyncType}IsSyncing`, boolean>> {
+    onSyncAll?: boolean
     api?: HostApi
     migrating?: boolean
     initFolder?: string

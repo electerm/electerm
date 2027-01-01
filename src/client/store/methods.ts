@@ -1,7 +1,7 @@
 import loadData from './load-data.ts'
 import event from './event.ts'
 import dbUpgrade from './db-upgrade.ts'
-import createSyncMethods from './sync.js'
+import createSyncMethods from './sync.ts'
 import appUpgrade from './app-upgrade.ts'
 import bookmarkGroup from './bookmark-group.ts'
 import bookmark from './bookmark.ts'
@@ -41,7 +41,8 @@ export type StoreMethods = typeof layout & typeof common & typeof event & typeof
   typeof tab & typeof tabLayout & typeof tabActivity & typeof workspace &
   typeof quickCommand & typeof commandHistory & typeof batchInputHistory &
   typeof transferHistory & typeof transferList & typeof trigger &
-  typeof loadData & typeof dbUpgrade & ReturnType<typeof createSettingMethods>
+  typeof loadData & typeof dbUpgrade & ReturnType<typeof createSettingMethods> &
+  ReturnType<typeof createSyncMethods>
 
 // Compose once per renderer. Factories keep pending work private to a
 // feature, while ordinary method groups need no setup or store reference.
