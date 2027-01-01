@@ -17,6 +17,14 @@ export interface PackageInfo {
   version: string
   homepage: string
   releases: string
+  dependencies: Record<string, string>
+  devDependencies?: Record<string, string>
+  languageRepo: string
+  privacyNoticeLink: string
+  author: { name: string, email: string, url: string }
+  bugs: { url: string }
+  sponsorLink: string
+  docsLink: string
 }
 
 // The preload sends versions as JSON. common/pre.ts parses it before
@@ -125,6 +133,7 @@ type AIReply =
   | { error?: never, isStream: false, response: unknown, usage?: unknown }
 
 interface AsyncCommands {
+  getEnv(key: string): string | undefined | Dictionary
   watchFile(path: string): unknown
   unwatchFile(path: string): unknown
   openFileWithEditor(path: string, command: string): unknown
@@ -241,6 +250,7 @@ export interface IpcBridge {
   runSync<Name extends string>(
     name: Name, ...args: SharedArgs<Command<SyncCommands, NoInfer<Name>>>
   ): ReturnType<Command<SyncCommands, Name>>
+  runGlobalAsync(name: 'getEnv'): Promise<Dictionary>
   runGlobalAsync(name: 'windowStorage'): Promise<WindowStorage | null | undefined>
   runGlobalAsync<Name extends string>(
     name: Name, ...args: SharedArgs<Command<AsyncCommands, NoInfer<Name>>>

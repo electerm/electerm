@@ -93,6 +93,7 @@ export interface ClientEnvironment extends IconPaths {
   defaultAIPreset?: import('../components/ai/ai-presets').AIPreset
   SyncTermOfUse?: string
   hideLocalTerminal?: boolean
+  sysMenus?: readonly string[]
   saveTextNative?(filename: string, text: string): unknown
   saveBlobNative?(filename: string, blob: Blob): unknown
   isMobileApp?: boolean

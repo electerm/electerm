@@ -129,6 +129,16 @@ export interface HistoryEntry {
   count?: number
 }
 
+interface UpgradeInfo extends StoreRecord {
+  showUpgradeModal?: boolean
+  upgradePercent?: number
+  checkingRemoteVersion?: boolean
+  shouldUpgrade?: boolean
+  upgrading?: boolean
+  noUpdateMessage?: string
+  noUpdateMessageExpires?: number
+}
+
 interface TabActivity {
   type: 'feed' | 'password'
   timer?: ReturnType<typeof setTimeout>
@@ -390,7 +400,7 @@ export default function initState () {
     showFileModal: false,
 
     // update
-    upgradeInfo: {} as StoreRecord,
+    upgradeInfo: {} as UpgradeInfo,
 
     // serial list related
     serials: [] as import('../types/ipc').SerialPortInfo[],

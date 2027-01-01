@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 
 let idleActivity, recordOutput, remainingIdleMs, observeOutputActivity
 before(async () => {
-  ;({ idleActivity, recordOutput, remainingIdleMs, observeOutputActivity } = await import('../../client/components/footer/terminal-view-activity.mjs'))
+  ;({ idleActivity, recordOutput, remainingIdleMs, observeOutputActivity } = await import('../../client/components/footer/terminal-view-activity.mts'))
 })
 
 function activityAt (...times) {
