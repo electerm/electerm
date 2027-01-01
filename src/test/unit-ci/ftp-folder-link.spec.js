@@ -242,6 +242,21 @@ test('a file in an open linked folder can be copied without listing its ancestor
   ])
 })
 
+test('copy a real subfolder selected inside an open directory link', async () => {
+  const { ftp, client } = createFtp()
+  const list = client.list
+  client.list = async path => {
+    if (path === '/www') return [{ name: 'images', type: 2 }]
+    if (path === '/www/images') return [{ name: 'logo', type: 1 }]
+    return list(path)
+  }
+  const writes = []
+  client.ensureDir = async path => writes.push(path)
+  ftp.copyFile = async (from, to) => writes.push([from, to])
+  await ftp.cp('/www/images', '/backup')
+  assert.deepEqual(writes, ['/backup', ['/www/images/logo', '/backup/logo']])
+})
+
 test('directory copies require the immediate listings but tolerate restricted ancestors', async () => {
   const { ftp, client } = createFtp()
   const writes = []

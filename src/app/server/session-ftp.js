@@ -40,20 +40,19 @@ async function canEnterDirectory (remotePath, client) {
 
 // FTP PWD can report a logical path through a link. Check the components
 // where the two paths diverge before creating anything under the source.
-async function copyEntry (base, remotePath, client, destination) {
+async function copyDestination (base, remotePath, client) {
   if (remotePath === '/') return { type: FileType.Directory }
   let current = base
   for (const name of path.relative(base, remotePath).split('/')) {
     current = path.join(current, name)
     let item
     try {
-      item = await listedEntry(current, client, destination)
+      item = await listedEntry(current, client, true)
     } catch (error) {
       // Accounts can have access to a subtree without LIST on its ancestors.
       // The source entry was checked separately. Always require the final
       // destination lookup, and finish planning the entire tree before writes.
-      const ancestor = !destination || current !== remotePath
-      if (ancestor && error instanceof FTPError && error.code === 550) continue
+      if (current !== remotePath && error instanceof FTPError && error.code === 550) continue
       throw error
     }
     if (!item) {
@@ -193,21 +192,19 @@ class Ftp extends TerminalBase {
         throw new Error(`Cannot copy ${source} into itself: ${dest}`)
       }
       const item = await listedEntry(source, sourceClient)
-      // A single file only needs access to its two containing folders.
-      // Their common ancestor may disallow LIST entirely.
+      // A real directory inside a linked folder is a valid source. Only
+      // inspect the destination ancestors that could redirect a tree copy.
       let base = path.dirname(dest)
       if (item.type === FileType.Directory) {
-        const parent = path.dirname(source)
-        base = parent
+        base = path.dirname(source)
         while (base !== '/' && !dest.startsWith(base + '/')) base = path.dirname(base)
-        if (base !== parent) await copyEntry(base, parent, sourceClient, false)
       }
       let target = dest
-      let existing = await copyEntry(base, dest, sourceClient, true)
+      let existing = await copyDestination(base, dest, sourceClient)
       if (existing?.type === FileType.Directory) {
         target = path.join(dest, path.basename(source))
         if (target === source) throw new Error(`Cannot copy ${source} onto itself`)
-        existing = await copyEntry(dest, target, sourceClient, true)
+        existing = await copyDestination(dest, target, sourceClient)
       }
       if (existing && item.type !== FileType.Directory && path.basename(source) === path.basename(target)) {
         const sourceParent = await this.realpath(path.dirname(source), sourceClient)
