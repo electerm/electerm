@@ -183,7 +183,7 @@ test('CLI and quick-connect keep explicit identity lists when inferring SSH auth
 
 test('CLI, MCP and quick-connect preserve standalone SSH identity and certificate settings', async () => {
   const { cliSshAuthFields, resolveSshAuth } = await import('../../client/common/ssh-auth-fields.ts')
-  const { fixBookmarkData } = await import('../../client/components/bookmark-form/fix-bookmark-default.js')
+  const { fixBookmarkData } = await import('../../client/components/bookmark-form/fix-bookmark-default.ts')
   const { parseQuickConnect } = require('../../app/common/parse-quick-connect')
   const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
   const pin = { agentIdentity: 'SHA256:' + 'A'.repeat(43) }

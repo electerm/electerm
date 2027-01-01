@@ -2,12 +2,14 @@ const { before, describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
 let formatBookmarkGroups
+let loadedBookmarkGroups
 
 before(async () => {
   const mod = await import(
-    '../../client/components/bookmark-form/common/bookmark-group-tree-format.js'
+    '../../client/components/bookmark-form/common/bookmark-group-tree-format.ts'
   )
   formatBookmarkGroups = mod.default
+  loadedBookmarkGroups = mod.loadedBookmarkGroups
 })
 
 const group = (id, extra = {}) => ({ id, title: id, bookmarkIds: [], ...extra })
@@ -91,6 +93,15 @@ describe('bookmark group tree format', () => {
     const [tree, map] = formatBookmarkGroups(groups, '', true)
     assert.deepStrictEqual(tree.map(n => n.title), ['default', 'A'])
     assert.equal(map.get('A'), groups[1])
+  })
+
+  test('pickers skip serialized placeholders and reuse the loaded groups', () => {
+    const groups = [group(1), group('1')]
+    assert.equal(loadedBookmarkGroups(groups), groups)
+    const [tree, map] = formatBookmarkGroups([JSON.stringify(group('loading')), ...groups], '', true)
+    assert.deepEqual(flatKeys(tree), [1, '1'])
+    assert.deepEqual([...map.keys()], [1, '1'])
+    assert.deepEqual(formatBookmarkGroups(['{}']), [])
   })
 
   test('an empty or missing list yields an empty tree', () => {

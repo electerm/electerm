@@ -1103,7 +1103,7 @@ describe('SSH agent auth', () => {
     })
     t.after(() => server.close())
     const { cliSshAuthFields } = await import('../../client/common/ssh-auth-fields.ts')
-    const { fixBookmarkData } = await import('../../client/components/bookmark-form/fix-bookmark-default.js')
+    const { fixBookmarkData } = await import('../../client/components/bookmark-form/fix-bookmark-default.ts')
     const options = {
       host: '127.0.0.1',
       port: server.port,

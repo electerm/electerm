@@ -18,7 +18,7 @@ import copy from 'json-deep-copy'
 // Select + the AI category formatters). The modal itself must stay mounted to
 // serve its imperative `show()`, but its children never render while closed,
 // so deferring here keeps that whole subtree out of the startup bundle.
-const AICategorySelect = lazy(() => import('./common/ai-category-select.jsx'))
+const AICategorySelect = lazy(() => import('./common/ai-category-select'))
 
 const e = window.translate
 

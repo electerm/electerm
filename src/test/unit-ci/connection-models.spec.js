@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 
 test('bookmark defaults fill missing values only and preserve the legacy form API', async () => {
   const { fixBookmarkData, validateBookmarkData } = await import('../../client/models/bookmark.ts')
-  const legacy = await import('../../client/components/bookmark-form/fix-bookmark-default.js')
+  const legacy = await import('../../client/components/bookmark-form/fix-bookmark-default.ts')
   assert.equal(legacy.default.fixBookmarkData, fixBookmarkData)
   const input = {
     host: 'target',

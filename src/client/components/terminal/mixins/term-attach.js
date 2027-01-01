@@ -7,7 +7,7 @@ import { createTriggerManager } from '../automation/index.ts'
 import { isWin } from '../../../common/constants.ts'
 import { isUnsafeFilename } from '../../../common/file-drop-utils.ts'
 import { createCdCommand } from '../ssh-reload-state.js'
-import { serialEncodes, serialEncoding } from '../../bookmark-form/common/encodes.js'
+import { serialEncodes, serialEncoding } from '../../bookmark-form/common/encodes.ts'
 
 const feedDelay = 1000
 

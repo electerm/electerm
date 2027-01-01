@@ -113,6 +113,11 @@ export interface SerialPortInfo {
   serialNumber?: string
 }
 
+export interface SshAgentListing {
+  canManage: boolean
+  identities: { type: string, comment: string, fingerprint: string }[]
+}
+
 type AIReply =
   | { error: string, stack?: string, isStream?: never, response?: never }
   | { error?: never, isStream: true, response?: never, sessionId: string, hasMore: boolean, content: string }
@@ -146,6 +151,9 @@ interface AsyncCommands {
   doUpgrade(): unknown
   initCommandLine(): CommandLine | false | undefined
   loadSshConfig(): Record<string, unknown>[]
+  checkHost(host: string, port: string | number): { ok: boolean, ping: boolean, port: boolean, error?: string }
+  listAgentIdentities(socket?: string): SshAgentListing | undefined
+  changeSshProvider(action: 'load' | 'unload', pin?: string): boolean | undefined
   windowReady(): PendingLaunch[]
   getPendingDeepLink(): Extract<PendingLaunch, { channel: 'open-tab' }>['data'] | undefined
   getPendingVvFile(): CommandLine | undefined

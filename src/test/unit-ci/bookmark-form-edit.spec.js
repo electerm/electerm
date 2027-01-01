@@ -16,8 +16,25 @@ const displayed = {
   watchers: []
 }
 
+test('unmounted controls keep composite settings, skip conditional fields and respect cleared values', async () => {
+  const { includeDeferredFields } = await import('../../client/components/bookmark-form/common/edit-fields.ts')
+  const tabs = [{
+    fields: [
+      { type: 'execSettings' },
+      { type: 'input', name: 'port', showWhen: () => true },
+      { type: 'input', name: 'title' }
+    ]
+  }]
+  const defaults = { execLinux: 'sh', execLinuxArgs: ['-l'], title: 'initial', port: 22, unrelated: true }
+  const submitted = { execLinux: undefined, title: '' }
+  assert.deepEqual(includeDeferredFields(tabs, defaults, submitted), {
+    execLinux: undefined, execLinuxArgs: ['-l'], title: ''
+  })
+  assert.equal(Object.hasOwn(submitted, 'execLinuxArgs'), false)
+})
+
 test('unvisited controls supply only their own values and never override edits', async () => {
-  const { includeDeferredFields } = await import('../../client/components/bookmark-form/common/edit-fields.js')
+  const { includeDeferredFields } = await import('../../client/components/bookmark-form/common/edit-fields.ts')
   const tabs = [
     {
       fields: [
@@ -55,7 +72,7 @@ test('unvisited controls supply only their own values and never override edits',
 })
 
 test('renaming an imported SSH bookmark preserves the host and appearance saved by a peer', async () => {
-  const { bookmarkEditFields } = await import('../../client/components/bookmark-form/common/edit-fields.js')
+  const { bookmarkEditFields } = await import('../../client/components/bookmark-form/common/edit-fields.ts')
   const { sshFormValues } = await import('../../client/common/ssh-auth-fields.ts')
   const { id, ...fields } = original
   let row = { _id: id, ...fields }
@@ -92,7 +109,7 @@ test('renaming an imported SSH bookmark preserves the host and appearance saved 
 })
 
 test('repeated form saves can revert to defaults without rewriting untouched jump hosts', async () => {
-  const { bookmarkEditFields, normalizeBookmark } = await import('../../client/components/bookmark-form/common/edit-fields.js')
+  const { bookmarkEditFields, normalizeBookmark } = await import('../../client/components/bookmark-form/common/edit-fields.ts')
   const initial = normalizeBookmark({ ...displayed, connectionHoppings: [{ host: 'jump.example' }] })
   const saved = normalizeBookmark({ ...structuredClone(initial), title: 'Changed', color: '#123456' })
   assert.deepEqual(bookmarkEditFields(initial, saved, connectionKeys), { title: 'Changed', color: '#123456' })
