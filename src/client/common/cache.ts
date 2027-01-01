@@ -94,7 +94,7 @@ class MapCache<T> {
   }
 }
 
-interface CommandSuggestion {
+export interface CommandSuggestion {
   command: string
   type: 'AI'
 }

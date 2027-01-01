@@ -12,7 +12,7 @@ async function fixture (t, { mobile = true } = {}) {
     store
   })
   global.document = new EventTarget()
-  const { watchShortcutKeyboard } = await import('../../client/components/terminal/shortcut-bar-keyboard.js')
+  const { watchShortcutKeyboard } = await import('../../client/components/terminal/shortcut-bar-keyboard.ts')
   let loads = 0
   const stop = watchShortcutKeyboard(() => { loads++ })
   t.after(() => {
@@ -164,7 +164,7 @@ test('desktop still accepts a touch resize without a focused terminal and ignore
 test('resuming the mobile bar samples an already shifted viewport and stops tracking when hidden', async t => {
   const { resize, stop } = await fixture(t)
   stop()
-  const { watchShortcutOffset } = await import('../../client/components/terminal/shortcut-bar-keyboard.js')
+  const { watchShortcutOffset } = await import('../../client/components/terminal/shortcut-bar-keyboard.ts')
   const vv = window.visualViewport
   Object.assign(vv, { offsetTop: 35, height: 500 })
   const offsets = []
@@ -183,7 +183,7 @@ test('resuming the mobile bar samples an already shifted viewport and stops trac
 test('resuming the mobile bar after a pinch does not reserve space for zoom', async t => {
   const { stop, resize } = await fixture(t)
   stop()
-  const { watchShortcutOffset } = await import('../../client/components/terminal/shortcut-bar-keyboard.js')
+  const { watchShortcutOffset } = await import('../../client/components/terminal/shortcut-bar-keyboard.ts')
   const vv = window.visualViewport
   const offsets = []
   const show = () => watchShortcutOffset(offset => offsets.push(offset))

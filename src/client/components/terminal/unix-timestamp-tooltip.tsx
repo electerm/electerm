@@ -5,12 +5,17 @@
  * Registered via refsStatic as 'unix-timestamp-tooltip'.
  */
 
-import { Component } from 'react'
+import { Component, type MouseEvent } from 'react'
 import { CopyOutlined } from '@ant-design/icons'
 import { refsStatic } from '../common/ref'
 import { copy } from '../../common/clipboard'
 
-export default class UnixTimestampTooltip extends Component {
+export default class UnixTimestampTooltip extends Component<unknown, {
+  visible: boolean
+  x: number
+  y: number
+  text: string
+}> {
   state = {
     visible: false,
     x: 0,
@@ -31,7 +36,7 @@ export default class UnixTimestampTooltip extends Component {
     document.removeEventListener('mousemove', this.onMouseMove)
   }
 
-  detectUnixTimestamp (txt) {
+  detectUnixTimestamp (txt: string) {
     if (!/^\d+$/.test(txt)) return null
     const num = parseInt(txt, 10)
     // seconds: 9-10 digits, year ~2001-2286
@@ -45,12 +50,12 @@ export default class UnixTimestampTooltip extends Component {
     return null
   }
 
-  onMouseMove = (e) => {
+  onMouseMove = (e: globalThis.MouseEvent) => {
     this._mouseX = e.clientX
     this._mouseY = e.clientY
   }
 
-  onSelection = (txt) => {
+  onSelection = (txt: string) => {
     const ts = this.detectUnixTimestamp(txt)
     if (ts) {
       this.setState({ visible: true, x: this._mouseX, y: this._mouseY, text: ts })
@@ -70,7 +75,7 @@ export default class UnixTimestampTooltip extends Component {
    * preventDefault also keeps the terminal selection and focus untouched.
    * The whole tooltip is the hit area, the icon is just the affordance.
    */
-  handleCopy = (e) => {
+  handleCopy = (e: MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
     copy(this.state.text)

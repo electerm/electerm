@@ -1,12 +1,25 @@
-import React from 'react'
+import type { MouseEvent } from 'react'
 import { CloseCircleOutlined } from '@ant-design/icons'
 
-const SuggestionItem = ({ item, onSelect, onDelete }) => {
+export interface Suggestion {
+  id: string
+  command: string
+  type: 'AI' | 'H' | 'B' | 'Q' | 'PW'
+  hint?: string
+}
+
+interface Props {
+  item: Suggestion
+  onSelect(item: Suggestion): void
+  onDelete(item: Suggestion): void
+}
+
+const SuggestionItem = ({ item, onSelect, onDelete }: Props) => {
   const handleClick = () => {
     onSelect(item)
   }
 
-  const handleDelete = (e) => {
+  const handleDelete = (e: MouseEvent) => {
     e.stopPropagation()
     onDelete(item)
   }

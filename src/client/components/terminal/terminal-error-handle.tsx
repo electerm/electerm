@@ -10,6 +10,10 @@ export default memo(function TerminalErrorHandle ({
   errorMessage,
   showEditBookmarkButton,
   onEditBookmark
+}: {
+  errorMessage?: string
+  showEditBookmarkButton: boolean
+  onEditBookmark(): void
 }) {
   if (!errorMessage) {
     return null

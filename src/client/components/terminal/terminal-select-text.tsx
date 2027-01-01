@@ -30,16 +30,25 @@
  * selection the user is in the middle of making.
  */
 
-import { memo } from 'react'
+import { memo, type MouseEvent, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 
 const e = window.translate
 
-export default memo(function TerminalSelectText (props) {
+interface Props {
+  visible: boolean
+  text: string
+  textareaRef: Ref<globalThis.HTMLTextAreaElement>
+  onSelectAll(): void
+  onCopy(): void
+  onClose(): void
+}
+
+export default memo(function TerminalSelectText (props: Props) {
   if (!props.visible) {
     return null
   }
-  const blockMenu = ev => ev.stopPropagation()
+  const blockMenu = (ev: MouseEvent) => ev.stopPropagation()
   return createPortal(
     <div
       className='terminal-select-text'

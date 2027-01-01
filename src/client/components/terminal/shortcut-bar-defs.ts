@@ -1,14 +1,25 @@
 /**
  * shortcut-bar data: the candidate button library, the default selection, and
  * localStorage persistence. Pure data (no React) so it can be shared by the
- * bar (shortcut-bar.jsx) and the edit modal (shortcut-bar-edit.jsx).
+ * bar (shortcut-bar.tsx) and the edit modal (shortcut-bar-edit.tsx).
  */
 
-import * as ls from '../../common/safe-local-storage'
-import { shortcutBarLsKey } from '../../common/constants'
+import * as ls from '../../common/safe-local-storage.ts'
+import { shortcutBarLsKey } from '../../common/constants/storage.ts'
+
+export interface ShortcutButton {
+  id: string
+  label: string
+  data: string
+  custom?: boolean
+}
+
+interface ComboKey extends ShortcutButton {
+  ctrl?: string
+}
 
 // build control bytes at runtime — keeps source free of literal control chars
-// exported so shortcut-bar.jsx can honor DECCKM for arrow / Home / End keys.
+// exported so shortcut-bar.tsx can honor DECCKM for arrow / Home / End keys.
 export const ESC = String.fromCharCode(0x1b)
 const DEL = String.fromCharCode(0x7f)
 
@@ -63,7 +74,7 @@ const punctButtons = punctChars.split('').map(ch => ({
 
 // --- custom combo builder data ---------------------------------------------
 // Bare keys + modifiers for the edit modal's custom combo builder
-// (shortcut-bar-edit.jsx). Unlike `candidates`, keyOptions holds raw keys
+// (shortcut-bar-edit.tsx). Unlike `candidates`, keyOptions holds raw keys
 // (letters, digits, nav, f-keys, punctuation) with no pre-applied modifier —
 // the modal composes Ctrl/Alt/Shift/Meta onto them, so the user can build
 // combos like Ctrl+Shift+C or Alt+Up without typing escape sequences.
@@ -84,7 +95,7 @@ const digitKeys = '0123456789'.split('').map(ch => ({
 }))
 
 // bare keys (no Ctrl pre-applied) for the combo builder
-const keyOptions = [
+const keyOptions: ComboKey[] = [
   ...navButtons,
   ...letterKeys,
   ...digitKeys,
@@ -98,19 +109,20 @@ const modifierOptions = [
   { id: 'alt', label: 'Alt' },
   { id: 'shift', label: 'Shift' },
   { id: 'meta', label: 'Meta' }
-]
+] as const
 
-const MODIFIER_IDS = new Set(modifierOptions.map(m => m.id))
+export type Modifier = typeof modifierOptions[number]['id']
+const MODIFIER_IDS = new Set<string>(modifierOptions.map(m => m.id))
 
 // the builder's second slot accepts either a modifier (Ctrl/Alt/Shift/Meta)
 // or a bare key, so we need to tell them apart.
-function isModifier (id) {
+function isModifier (id: string): id is Modifier {
   return MODIFIER_IDS.has(id)
 }
 
 // compose the bytes to send for a (mods, key) combo.
 // Ctrl+letter -> the control byte; Alt -> ESC prefix; Shift+letter -> uppercase
-function applyMods (mods, key) {
+function applyMods (mods: readonly Modifier[], key: ComboKey) {
   const ctrl = mods.includes('ctrl')
   const alt = mods.includes('alt')
   const shift = mods.includes('shift')
@@ -131,7 +143,7 @@ function applyMods (mods, key) {
 // prefix only, the trailing key is sent plain.
 //   mods [ctrl], prefix A, key D -> Ctrl+A then D
 //   mods [ctrl, shift], key D    -> Ctrl+Shift+D
-function buildComboData (mods, key, prefix) {
+function buildComboData (mods: readonly Modifier[], key: ComboKey, prefix?: ComboKey) {
   if (prefix) {
     return applyMods(mods, prefix) + key.data
   }
@@ -141,7 +153,7 @@ function buildComboData (mods, key, prefix) {
 // human-readable label, e.g.
 //   mods ['ctrl','shift'] + key A        -> "Ctrl+Shift+A"
 //   mods ['ctrl'] + prefix A + key D     -> "Ctrl+A D"
-function buildComboLabel (mods, key, prefix) {
+function buildComboLabel (mods: readonly Modifier[], key: ComboKey, prefix?: ComboKey) {
   const byId = new Map(modifierOptions.map(m => [m.id, m.label]))
   const head = mods.map(m => byId.get(m) || m)
   return prefix
@@ -150,8 +162,8 @@ function buildComboLabel (mods, key, prefix) {
 }
 
 // full library, de-duplicated by id
-const candidates = []
-const seenIds = new Set()
+const candidates: ShortcutButton[] = []
+const seenIds = new Set<string>()
 ;[...navButtons, ...ctrlButtons, ...fKeys, ...punctButtons].forEach(b => {
   if (!seenIds.has(b.id)) {
     seenIds.add(b.id)
@@ -201,19 +213,27 @@ export function defaultActive () {
   const byId = new Map(candidates.map(c => [c.id, c]))
   return DEFAULT_ACTIVE_IDS
     .map(id => byId.get(id))
-    .filter(Boolean)
+    .filter(b => b !== undefined)
     .map(b => ({ ...b }))
 }
 
-export function loadActive () {
+function isShortcutButton (value: unknown): value is ShortcutButton {
+  return !!value && typeof value === 'object' &&
+    'id' in value && typeof value.id === 'string' &&
+    'label' in value && typeof value.label === 'string' &&
+    'data' in value && typeof value.data === 'string' &&
+    (!('custom' in value) || typeof value.custom === 'boolean')
+}
+
+export function loadActive (): ShortcutButton[] {
   const saved = ls.getItemJSON(shortcutBarLsKey, null)
-  if (Array.isArray(saved) && saved.length) {
+  if (Array.isArray(saved) && saved.length && saved.every(isShortcutButton)) {
     return saved
   }
   return defaultActive()
 }
 
-export function saveActive (arr) {
+export function saveActive (arr: readonly ShortcutButton[]) {
   ls.setItemJSON(shortcutBarLsKey, arr)
 }
 

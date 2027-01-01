@@ -1,4 +1,4 @@
-import { memo, useEffect } from 'react'
+import { memo, useEffect, type MouseEvent } from 'react'
 import { Button } from 'antd'
 import {
   ReloadOutlined,
@@ -6,6 +6,18 @@ import {
 } from '@ant-design/icons'
 
 const e = window.translate
+
+interface SessionStatusProps {
+  active: boolean
+  terminalInput?: globalThis.HTMLTextAreaElement
+  stopped: boolean
+  countdown: number | null
+  reloadLabel?: string
+  reloadShortcut: string
+  closeShortcut: string
+  onReload(): void
+  onClose(): void
+}
 
 /**
  * Shown over a dead terminal pane. Deliberately a DOM overlay and not
@@ -21,7 +33,7 @@ const e = window.translate
  * auto reconnect on never sees a countdown and a notice at the same time.
  *
  * `stopped` covers a session that never came up as well as one that died, so a
- * failed connection gets the same two ways out. `terminal-error-handle.jsx`
+ * failed connection gets the same two ways out. `terminal-error-handle.tsx`
  * renders alongside it in that case and keeps the message: this box is centred
  * and that alert is pinned to the top of the pane, so neither hides the other.
  */
@@ -35,7 +47,7 @@ export default memo(function SessionStatusOverlay ({
   closeShortcut,
   onReload,
   onClose
-}) {
+}: SessionStatusProps) {
   const reconnecting = countdown !== null && countdown !== undefined
   const visible = stopped || reconnecting
   useEffect(() => {
@@ -43,7 +55,7 @@ export default memo(function SessionStatusOverlay ({
 
     // A failed start can leave focus on body. After a disconnect, it can
     // still be on this pane's xterm textarea, which handles keys at target.
-    const onKeyDown = event => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing ||
           event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
           (event.target !== document.body && event.target !== terminalInput)) return
@@ -65,7 +77,7 @@ export default memo(function SessionStatusOverlay ({
   // would point activeTabId back at the tab we are in the middle of replacing
   // (reload) or removing (close) - leaving it naming a tab that no longer
   // exists. The keyboard shortcuts never had this problem: no click, no bubble.
-  const stop = fn => event => {
+  const stop = (fn: () => void) => (event: MouseEvent) => {
     event.stopPropagation()
     fn()
   }

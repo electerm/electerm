@@ -4,38 +4,45 @@
  * On touch devices, tapping a terminal pops the system input panel.
  * Without a physical keyboard, modifier / function keys are hard to type, so
  * this renders a slim, horizontally-scrollable bar pinned just outside the
- * page content (its space is reserved by layout.jsx, so it never overlaps the
+ * page content (its space is reserved by layout.tsx, so it never overlaps the
  * terminal, footer or any other UI).
  *
  *   - first (fixed) button collapses the bar
- *   - second (fixed) button opens the edit modal (shortcut-bar-edit.jsx)
+ *   - second (fixed) button opens the edit modal (shortcut-bar-edit.tsx)
  *   - tapping a shortcut sends it to the active terminal via runQuickCommand
  *   - pressing AND holding one repeats it, like a physical key: a tap has to
  *     send exactly one key, but holding Bksp to erase a word or ↓ to walk
  *     back through the scrollback is impossible without auto-repeat. The
- *     timing lives in shortcut-bar-press.js
+ *     timing lives in shortcut-bar-press.ts
  *   - while the system input panel overlays the page without resizing the
  *     layout viewport (iOS / HarmonyOS do this, Android resizes instead), the
  *     bar lifts itself above the panel — see the visualViewport effect below
  *
- * Only loaded on touch devices — see shortcut-bar-entry.jsx.
- * Data + persistence live in shortcut-bar-defs.js.
+ * Only loaded on touch devices — see shortcut-bar-entry.tsx.
+ * Data + persistence live in shortcut-bar-defs.ts.
  */
 
 import { auto } from 'manate/react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { DownOutlined, EditOutlined } from '@ant-design/icons'
 import { getTerminalRef } from '../common/ref'
 import { backspaceSequence } from '../../common/terminal-key-sequences.ts'
-import { shortcutBarHeight } from '../../common/constants'
+import { shortcutBarHeight } from '../../common/constants/layout.ts'
 import { pinchStartEvent } from '../../common/pinch-zoom.ts'
+import type { ClientStore } from '../../types/platform'
 import ShortcutBarEdit from './shortcut-bar-edit'
 import { isMobileClient } from '../../common/mobile-client.ts'
-import { watchShortcutOffset } from './shortcut-bar-keyboard.js'
-import { candidates, loadActive, saveActive, ESC } from './shortcut-bar-defs'
+import { watchShortcutOffset } from './shortcut-bar-keyboard.ts'
+import { candidates, loadActive, saveActive, ESC, type ShortcutButton } from './shortcut-bar-defs'
 import { createKeyRepeat } from './shortcut-bar-press'
 import './shortcut-bar.styl'
+
+declare global {
+  export interface WindowEventMap {
+    [pinchStartEvent]: globalThis.CustomEvent<globalThis.TouchList>
+  }
+}
 
 const e = window.translate
 
@@ -60,7 +67,7 @@ function activeTerm () {
   return getTerminalRef(store.activeTabId)
 }
 
-function sendToTerminal (button) {
+function sendToTerminal (button: ShortcutButton) {
   const term = activeTerm()
   if (term && typeof term.runQuickCommand === 'function') {
     const resolved = button.id === 'backspace'
@@ -111,7 +118,7 @@ function reclaimTerminalFocus () {
 // honor the active terminal's DECCKM state for the cursor / Home / End keys.
 // custom combos can be multi-key sequences (Ctrl+A then ↑), so match the
 // trailing key too — not only the whole payload.
-function resolveCursorMode (data, term) {
+function resolveCursorMode (data: string, term: ReturnType<typeof activeTerm>) {
   if (!term?.term?.modes?.applicationCursorKeysMode) {
     return data
   }
@@ -126,7 +133,7 @@ function resolveCursorMode (data, term) {
   return data
 }
 
-function ShortcutBar (props) {
+function ShortcutBar (props: { store: ClientStore }) {
   const { store } = props
   const [buttons, setButtons] = useState(loadActive)
   const [editing, setEditing] = useState(false)
@@ -138,9 +145,9 @@ function ShortcutBar (props) {
   }, [store.activeTabId, store.inActiveTerminal])
 
   useEffect(() => {
-    function onTerminalFocus (ev) {
+    function onTerminalFocus (ev: Event) {
       const el = ev.target
-      if (el && el.closest && el.closest('.term-wrap')) {
+      if (el instanceof globalThis.Element && el.closest('.term-wrap')) {
         if (window.store.inActiveTerminal) {
           window.store.shortcutBarVisible = true
         }
@@ -175,7 +182,7 @@ function ShortcutBar (props) {
   }, [trackViewport])
 
   // keep the offset in a CSS var consumed by shortcut-bar.styl, and expose the
-  // lifted height so layout.jsx can shrink the terminal accordingly.
+  // lifted height so layout.tsx can shrink the terminal accordingly.
   useEffect(() => {
     const offset = store.shortcutBarVisible ? kbOffset : 0
     document.documentElement.style.setProperty('--shortcut-bar-kb-offset', offset + 'px')
@@ -184,7 +191,7 @@ function ShortcutBar (props) {
 
   // reserve layout space + lift the footer while the bar is shown.
   // expose the bar height as a CSS var so the .styl + footer-lift rule stay
-  // in sync with the shortcutBarHeight constant consumed by layout.jsx.
+  // in sync with the shortcutBarHeight constant consumed by layout.tsx.
   useEffect(() => {
     const on = !!store.shortcutBarVisible
     document.body.classList.toggle('shortcut-bar-on', on)
@@ -205,52 +212,49 @@ function ShortcutBar (props) {
   }
 
   // edits inside the modal persist live; the modal closes via its own X button.
-  function handleSave (next) {
+  function handleSave (next: ShortcutButton[]) {
     setButtons(next)
     saveActive(next)
   }
 
   // ---- press-and-hold auto-repeat ----
   // A tap is a plain click, so it stays one key. On top of that, a press that
-  // is held repeats its key (see shortcut-bar-press.js) — the only way to hold
+  // is held repeats its key (see shortcut-bar-press.ts) — the only way to hold
   // Bksp or an arrow key without a physical keyboard.
-  const repeatRef = useRef(null)
+  const repeatRef = useRef<ReturnType<typeof createKeyRepeat<ShortcutButton>> | null>(null)
   // id of the button currently repeating, so only it shows the pressed state
-  const [repeatingId, setRepeatingId] = useState(null)
+  const [repeatingId, setRepeatingId] = useState<string | null>(null)
   // a long press has already sent its key(s); the click the browser fires on
   // release must not add one more. Set by the repeat, cleared once consumed.
   const swallowClickRef = useRef(false)
 
   if (!repeatRef.current) {
     repeatRef.current = createKeyRepeat({
-      send: b => {
-        if (b) {
-          sendToTerminal(b)
-        }
-      },
+      send: sendToTerminal,
       onRepeatChange: b => setRepeatingId(b ? b.id : null)
     })
   }
+  const repeat = repeatRef.current
 
   // The gesture can end anywhere — the finger can slide off the bar, lift
   // outside the window, or the system can steal it (a callout, an incoming
   // call). A window-level release is the only net that catches all of those;
   // the per-button handler below is what keeps the common case responsive.
   useEffect(() => {
-    function onGlobalRelease (ev) {
-      if (repeatRef.current.up(ev)) {
+    function onGlobalRelease (ev: globalThis.PointerEvent) {
+      if (repeat.up(ev)) {
         swallowClickRef.current = true
       }
     }
-    function onGlobalCancel (ev) {
+    function onGlobalCancel (ev: globalThis.PointerEvent) {
       // a cancelled gesture is not a long press: nothing was sent that the
       // user needs to "not double", so no click has to be swallowed
-      repeatRef.current.cancel(ev)
+      repeat.cancel(ev)
     }
-    function onPinch (ev) {
+    function onPinch (ev: globalThis.WindowEventMap[typeof pinchStartEvent]) {
       // A second key takes over the repeat until movement confirms a pinch.
-      if (Array.from(ev.detail).some(t => t.target.closest?.('.shortcut-bar-btn'))) {
-        repeatRef.current.cancel()
+      if (Array.from(ev.detail).some(t => t.target instanceof globalThis.Element && t.target.closest('.shortcut-bar-btn'))) {
+        repeat.cancel()
         swallowClickRef.current = true
       }
     }
@@ -268,9 +272,9 @@ function ShortcutBar (props) {
     //
     // The guard is what keeps this from looping: only focus landing inside this
     // bar is reclaimed, and not when it is the reclaim's own doing.
-    function onFocusIn (ev) {
+    function onFocusIn (ev: globalThis.FocusEvent) {
       const el = ev.target
-      if (!el || !el.closest || !el.closest('.shortcut-bar')) {
+      if (!(el instanceof globalThis.Element) || !el.closest('.shortcut-bar')) {
         return
       }
       if (reclaiming) {
@@ -288,7 +292,7 @@ function ShortcutBar (props) {
       window.removeEventListener(pinchStartEvent, onPinch)
       window.removeEventListener('focusin', onFocusIn)
       // unmount (or the bar going away) must not leave a timer running
-      repeatRef.current.dispose()
+      repeat.dispose()
     }
   }, [])
 
@@ -296,12 +300,12 @@ function ShortcutBar (props) {
   // stand, and no stale click may be swallowed by the next one
   useEffect(() => {
     if (!store.shortcutBarVisible) {
-      repeatRef.current.cancel()
+      repeat.cancel()
       swallowClickRef.current = false
     }
   }, [store.shortcutBarVisible])
 
-  function handleClick (b) {
+  function handleClick (b: ShortcutButton) {
     if (swallowClickRef.current) {
       swallowClickRef.current = false
       return
@@ -309,7 +313,7 @@ function ShortcutBar (props) {
     sendToTerminal(b)
   }
 
-  function handlePointerDown (ev, b) {
+  function handlePointerDown (ev: PointerEvent<globalThis.HTMLButtonElement>, b: ShortcutButton) {
     // a right / middle click is not a key press
     if (ev.button != null && ev.button > 0) {
       return
@@ -334,16 +338,16 @@ function ShortcutBar (props) {
     }
     // before anything can steal it — see reclaimTerminalFocus()
     reclaimTerminalFocus()
-    repeatRef.current.down(b, ev)
+    repeat.down(b, ev)
   }
 
-  function handlePointerUp (ev) {
-    if (repeatRef.current.up(ev)) {
+  function handlePointerUp (ev: PointerEvent<globalThis.HTMLButtonElement>) {
+    if (repeat.up(ev)) {
       swallowClickRef.current = true
     }
   }
 
-  function renderButton (b, i) {
+  function renderButton (b: ShortcutButton, i: number) {
     return (
       <button
         type='button'
@@ -352,7 +356,7 @@ function ShortcutBar (props) {
           'shortcut-bar-btn' + (repeatingId === b.id ? ' repeating' : '')
         }
         onPointerDown={ev => handlePointerDown(ev, b)}
-        onPointerMove={ev => repeatRef.current.move(ev)}
+        onPointerMove={ev => repeat.move(ev)}
         onPointerUp={handlePointerUp}
         onClick={() => handleClick(b)}
       >
