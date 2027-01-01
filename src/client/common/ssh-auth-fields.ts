@@ -12,6 +12,10 @@ const credentials = [...credentialInputs, 'identityFiles', 'identitiesOnly', 'di
 type Previous = Endpoint | null | undefined
 type KeyFields = Pick<Endpoint, typeof keyInputs[number]>
 type ImportedFields = Record<string, unknown>
+// Explicitly mark each optional field as unchecked. A string index signature
+// alone is structurally assignable to Endpoint, including its optional host.
+type UncheckedEndpoint = { [K in keyof Endpoint as K]?: unknown }
+type UpgradedHops<T> = T extends readonly unknown[] ? readonly UncheckedEndpoint[] : T
 
 interface IdentityOptions {
   editIdentityFiles?: boolean
@@ -104,7 +108,7 @@ export function mergeSshIdentity (previous: Previous, values: Endpoint, { editId
 
 // The import preview edits a whole JSON object. Distinguish the fields the
 // user changed from the old paths, contents and certificates still displayed.
-export function editedSshAuthFields (previous: Endpoint, edited: unknown): ImportedFields {
+export function editedSshAuthFields (previous: Endpoint, edited: unknown): UncheckedEndpoint {
   if (!edited || typeof edited !== 'object' || Array.isArray(edited)) throw new Error('Expected an SSH bookmark object')
   const changes: ImportedFields = Object.create(null)
   for (const key of new Set([...Object.keys(previous), ...Object.keys(edited)])) {
@@ -121,7 +125,8 @@ export function savedSshAuthFields (previous: Previous, values: Endpoint, option
       .map((hop: Endpoint) => [hop.id, hop]))
     saved.connectionHoppings = values.connectionHoppings.map((hop: Endpoint) => {
       const original = earlier.get(hop?.id)
-      return original ? editedSshAuthFields(original, hop) : hop
+      // Here the editor receives two typed endpoints, never an arbitrary JSON edit.
+      return original ? editedSshAuthFields(original, hop) as Endpoint : hop
     })
   }
   return saved
@@ -148,13 +153,13 @@ export type Supplied<T, K> = T extends unknown ? K extends keyof T ? T[K] : neve
 
 export type UpgradedSshBookmark<T extends LegacySshBookmark> = Without<T, 'authType' | 'connectionHoppings'> & {
   authType?: string | Supplied<T, 'authType'>
-  connectionHoppings?: readonly ImportedFields[] | Exclude<Supplied<T, 'connectionHoppings'>, readonly unknown[]>
+  connectionHoppings?: UpgradedHops<Supplied<T, 'connectionHoppings'>>
 }
 
 export function upgradeSshBookmark<T extends LegacySshBookmark> (bookmark: T) {
-  const upgraded = (!bookmark.type || bookmark.type === 'ssh') ? upgradeEndpoint(bookmark) : bookmark
+  const upgraded: LegacySshBookmark = (!bookmark.type || bookmark.type === 'ssh') ? upgradeEndpoint(bookmark) : bookmark
   if (!Array.isArray(bookmark.connectionHoppings)) return upgraded as UpgradedSshBookmark<T>
-  const connectionHoppings = bookmark.connectionHoppings
+  const connectionHoppings: readonly UncheckedEndpoint[] = bookmark.connectionHoppings
     .filter((hop: unknown) => hop && typeof hop === 'object' && !Array.isArray(hop))
     .map(upgradeEndpoint)
   return { ...upgraded, connectionHoppings } as UpgradedSshBookmark<T>

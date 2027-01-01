@@ -35,7 +35,9 @@ imported.connectionHoppings?.[0] satisfies Record<string, unknown> | undefined
 // @ts-expect-error The legacy script field is removed on migration.
 imported.loginScript.toUpperCase()
 
-const upgraded = upgradeSshBookmark({ ...imported, authType: 'agent' as const, password: 'old' })
+// @ts-expect-error An imported hop is filtered to an object, without checking its fields.
+resolveSshAuth(imported, [])
+const upgraded = upgradeSshBookmark({ host: 'example', authType: 'agent' as const, password: 'old' })
 // @ts-expect-error Legacy auth modes may change during the upgrade.
 upgraded.authType satisfies 'agent'
 const active = resolveSshAuth(upgraded, [{ id: 7, identityFiles: ['team'] }] as const)
@@ -50,5 +52,9 @@ syncSavedSshIdentity({ setFieldsValue: fields => fields.privateKeyPath?.trim() }
 cliSshAuthFields(saved, 'key', '/cwd').authType satisfies 'password' | 'privateKey' | 'profiles'
 // @ts-expect-error The import preview accepts arbitrary JSON and only checks the outer object.
 editedSshAuthFields(saved, input).host.toUpperCase()
+// @ts-expect-error An arbitrary JSON edit does not produce a validated Endpoint.
+resolveSshAuth(editedSshAuthFields({}, { host: 21 }), [])
+// @ts-expect-error A jump host may still have a non-string host after an upgrade.
+resolveSshAuth(upgradeSshBookmark({ connectionHoppings: [{ host: 21 }] }), [])
 // @ts-expect-error Explicit identity lists must contain paths.
 mergeSshIdentity(null, { identityFiles: [1] })
