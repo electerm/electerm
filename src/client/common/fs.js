@@ -1,7 +1,7 @@
 import fetch from './fetch-from-server'
-import { createOperations } from '../services/filesystem/operations.js'
-import { createCallbacks } from '../services/filesystem/callbacks.js'
-import { encodeUint8Array, decodeBase64String } from '../services/filesystem/encoding.js'
+import { createOperations } from '../services/filesystem/operations.ts'
+import { createCallbacks } from '../services/filesystem/callbacks.ts'
+import { encodeUint8Array, decodeBase64String } from '../services/filesystem/encoding.ts'
 
 const capabilities = window.pre.fsFunctions ?? window.et.fsFunctions
 const host = Object.assign(createOperations(fetch, capabilities), {

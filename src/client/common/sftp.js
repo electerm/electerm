@@ -1,1 +1,1 @@
-export { default } from '../services/sftp/client.js'
+export { default } from '../services/sftp/client.ts'

@@ -1,10 +1,13 @@
+import type { SftpCall, SftpOperations, TransferDirection, TransferHandle, TransferOptions } from '../../types/sftp'
+
 /**
  * Operations can be passed directly to callers, e.g. as the selected
  * local or remote mkdir function. Keep their connection in the closure.
- * @param {(func: string, args: any[]) => Promise<any>} call
- * @param {(type: 'download' | 'upload', options: object) => Promise<any>} transfer
  */
-export function createOperations (call, transfer) {
+export function createOperations (
+  call: SftpCall,
+  transfer: (type: TransferDirection, options: TransferOptions) => Promise<TransferHandle>
+): SftpOperations {
   return {
     connect: (...args) => call('connect', args),
     list: (...args) => call('list', args),
