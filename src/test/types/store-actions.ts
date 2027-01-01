@@ -51,3 +51,10 @@ if (typeof group !== 'string') {
   store.storeAssign({ openMoveModal: true, moveItem: group, moveItemIsGroup: true })
 }
 store.storeAssign({ openMoveModal: true, moveItem: store.bookmarks[0], moveItemIsGroup: false })
+
+store.updateConfig({ copyWhenSelect: true, mouseEventsRequireAlt: false })
+store.setConfig({ rightClickBehavior: 'paste', customCss: '', disableKeywordHighlight: false })
+// @ts-expect-error Toggle settings only accept booleans.
+store.setConfig({ ctrlOrMetaOpenTerminalLink: 'off' })
+// @ts-expect-error Right click must use a supported action.
+store.updateConfig({ rightClickBehavior: 'unknown' })

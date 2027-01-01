@@ -126,10 +126,14 @@ export type NewAIConfig = Omit<typeof import('../components/ai/ai-config-props.j
 
 type Defaults = typeof import('../common/default-setting').default
 
+type Settings = typeof import('../common/setting-options')
+type Toggle = Settings['commonSettingToggles'][number] | Settings['terminalSettingToggles'][number]
+
 type SyncField = 'AccessToken' | 'ApiUrl' | 'GistId' | 'Proxy' | 'SyncPassword' | 'Url'
 export interface SyncSettings extends WebdavSettings,
   Partial<Record<`${SyncType}${SyncField}`, string>>,
   Partial<Record<`${SyncType}LastSyncTime`, number>> {
+  lastUpdateTime?: number
   autoSync?: boolean
   autoSyncInterval?: number
   autoSyncDirection?: 'upload' | 'download'
@@ -137,7 +141,12 @@ export interface SyncSettings extends WebdavSettings,
   webdavSkipVerify?: boolean
 }
 
-export interface StoreConfig extends SocketConfig, Partial<Defaults> {
+export interface StoreConfig extends SocketConfig, Partial<Defaults>, Partial<Record<Toggle, boolean>> {
+  rightClickBehavior?: keyof typeof import('../common/right-click-behavior').rightClickBehaviors
+  customCss?: string
+  disableKeywordHighlight?: boolean
+  disableSshHistory?: boolean
+  terminalTimeout?: number
   zoom?: number
   theme?: DataId
   favoriteThemeIds?: DataId[]
