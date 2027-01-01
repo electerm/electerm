@@ -1,5 +1,5 @@
 import { isWin, isMac } from '../common/platform.ts'
-import { getTerminalContext } from '../components/terminal/terminal-context.js'
+import { getTerminalContext } from '../components/terminal/terminal-context.ts'
 import type { StoreTab } from './init-state'
 import {
   type McpTerminalRef,
@@ -11,16 +11,6 @@ import {
   hasMcpTerminalActivity,
   withTerminalActivity
 } from './mcp-activity.ts'
-
-interface TerminalContext {
-  type: string
-  platform: 'unknown' | 'win32' | 'darwin' | 'linux'
-  shell: string
-  shellSource: 'unknown' | 'session' | 'config' | 'startup'
-  shellVersion: string | null
-  cwd: string | null
-  executionMode: 'exec' | 'pty' | 'unknown'
-}
 
 interface TerminalArgs {
   tabId?: string
@@ -44,7 +34,7 @@ type WaitResult = {
 
 export function terminalContext (tab: StoreTab, term: McpTerminalRef | undefined) {
   const platform = window.et?.isWebApp ? 'unknown' : isWin ? 'win32' : isMac ? 'darwin' : 'linux'
-  return getTerminalContext(tab, term, platform) as TerminalContext
+  return getTerminalContext(tab, term, platform)
 }
 
 export default {

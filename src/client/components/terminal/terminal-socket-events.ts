@@ -2,7 +2,63 @@ import { statusMap } from '../../common/constants/connection.ts'
 import { focusTerminalUnlessSearching } from './terminal-render-recovery.mts'
 import { isTerminalReport } from './terminal-reports.ts'
 
-function isPassiveMouseMotion (data) {
+import type { Terminal } from '@xterm/xterm'
+import type { StoreTab } from '../../store/init-state'
+import type { TerminalSnapshot } from '../../types/tab-move'
+import type { StartupInput } from '../../types/terminal-startup'
+import type { SendResult, TerminalSocket } from '../../types/socket'
+import type AttachAddonCustom from './attach-addon-custom'
+import type { StartupQueue } from './startup-queue'
+import type { ExitStatus } from './session-end'
+
+type Send = (data: StartupInput) => SendResult
+
+interface Sender {
+  socket: { send: Send }
+  attachAddon?: Pick<AttachAddonCustom, '_pendingWrite' | 'holdInterruptInput'> | null
+  sendControl?: Send
+  invalidateImagePaste?: (() => void) | null
+  broadcastSocketData(data: StartupInput): void
+}
+
+interface StatusPane {
+  socket?: TerminalSocket | null
+  supportsLocalCwd?: boolean
+  props: { sftpPathFollowSsh?: boolean }
+  sessionExit?: ExitStatus | null
+  setCwd(path: string): void
+}
+
+interface SocketPane<Term extends Terminal> extends StatusPane {
+  term?: Term
+  onClose?: boolean
+  resumingMove?: boolean
+  startupQueue: Pick<StartupQueue, 'runInitScript'>
+  attachAddon?: Pick<AttachAddonCustom, 'restoreMoveInputState' | 'flushMoveReports'> | null
+  triggerManager?: { engine: { resumeMove(state?: TerminalSnapshot['triggers']): void } } | null
+  oncloseSocket(): void
+  onerrorSocket(error: Event): void
+  initSocketEvents(): void
+  trackSessionStatus(socket: TerminalSocket): void
+  setState(state: { reattaching: boolean } | { loading: boolean }, callback?: () => void): void
+  setLocalCwdFollow(enabled?: boolean): void
+  initAttachAddon(): Promise<void>
+  setKeepalive(enabled: boolean): void
+  setStatus(status: typeof statusMap.success): void
+  isActiveTerminal(): boolean
+  handleError(error: { message: string }): void
+}
+
+interface Options {
+  desktop: boolean
+  tab: Pick<StoreTab, 'keepaliveEnabled' | 'enableSsh'>
+  moved?: boolean
+  input?: TerminalSnapshot['input']
+  triggers?: TerminalSnapshot['triggers']
+  executable?: string
+}
+
+function isPassiveMouseMotion (data: StartupInput) {
   // Motion without buttons is 35 plus Shift, Alt or Ctrl. The default
   // binary encoding adds 32 to each byte, SGR sends decimal parameters.
   if (data instanceof Uint8Array) {
@@ -14,16 +70,17 @@ function isPassiveMouseMotion (data) {
   return match && (Number(match[1]) & ~28) === 35
 }
 
-export function installSocketSender (pane) {
+export function installSocketSender (pane: Sender) {
   const originalSend = pane.socket.send
   // Serial control commands address a single device, even with broadcast
   // input enabled. Preserve the transport's own sender for that path.
-  pane.sendControl = originalSend.bind(pane.socket)
+  const send = originalSend.bind(pane.socket)
+  pane.sendControl = send
   pane.socket.send = (data) => {
     // Only defer the local PTY write. Broadcast to the targets selected
     // at keydown, exactly once, even if focus changes before the prompt.
-    if (!pane.attachAddon?.holdInterruptInput?.(data, pane.sendControl) &&
-        originalSend.call(pane.socket, data) === false) return
+    if (!pane.attachAddon?.holdInterruptInput?.(data, send) &&
+        send(data) === false) return
 
     // Keyboard input, quick commands and broadcast writes can all change
     // the line while SFTP is busy. Focus and cursor reports do not.
@@ -38,31 +95,34 @@ export function installSocketSender (pane) {
   }
 }
 
-export function listenForSessionStatus (pane, socket) {
+export function listenForSessionStatus (pane: StatusPane, socket: TerminalSocket) {
   socket.addEventListener('message', (ev) => {
-    if (typeof ev.data !== 'string') {
+    if (pane.socket !== socket || typeof ev.data !== 'string') {
       return
     }
-    let msg
+    let msg: unknown
     try {
       msg = JSON.parse(ev.data)
     } catch (_e) {
       return
     }
-    if (msg?.action === 'local-cwd') {
-      if (pane.socket === socket && pane.supportsLocalCwd && pane.props.sftpPathFollowSsh &&
-          typeof msg.cwd === 'string' && msg.cwd.startsWith('/')) {
+    if (!msg || typeof msg !== 'object' || !('action' in msg)) return
+    if (msg.action === 'local-cwd') {
+      if (pane.supportsLocalCwd && pane.props.sftpPathFollowSsh &&
+          'cwd' in msg && typeof msg.cwd === 'string' && msg.cwd.startsWith('/')) {
         pane.setCwd(msg.cwd)
       }
       return
     }
-    if (!msg || msg.action !== 'session-exit') {
+    if (msg.action !== 'session-exit') {
       return
     }
+    // Local PTYs can report a signal number, SSH reports a name.
+    const signal = 'signal' in msg ? msg.signal : null
     pane.sessionExit = {
-      known: msg.known === true,
-      code: typeof msg.code === 'number' ? msg.code : null,
-      signal: msg.signal || null
+      known: 'known' in msg && msg.known === true,
+      code: 'code' in msg && typeof msg.code === 'number' ? msg.code : null,
+      signal: typeof signal === 'number' || typeof signal === 'string' ? signal || null : null
     }
   })
 }
@@ -70,7 +130,10 @@ export function listenForSessionStatus (pane, socket) {
 // Bind transport and control handlers before xterm starts consuming output.
 // The addon can load asynchronously, so recheck the socket before starting
 // the queue or resuming a live session.
-export function bindTerminalSocket (pane, term, socket, { desktop, tab, moved, input, triggers, executable }) {
+export function bindTerminalSocket<Term extends Terminal> (
+  pane: SocketPane<Term>, term: Term, socket: TerminalSocket,
+  { desktop, tab, moved, input, triggers, executable }: Options
+) {
   socket.onclose = pane.oncloseSocket
   socket.onerror = pane.onerrorSocket
   pane.socket = socket
@@ -94,7 +157,7 @@ export function bindTerminalSocket (pane, term, socket, { desktop, tab, moved, i
       if (pane.onClose || pane.socket !== socket || socket.readyState !== WebSocket.OPEN) return
       if (pane.supportsLocalCwd && pane.props.sftpPathFollowSsh) pane.setLocalCwdFollow(true)
       if (moved) {
-        pane.attachAddon.restoreMoveInputState(input)
+        if (input) pane.attachAddon?.restoreMoveInputState(input)
         pane.triggerManager?.engine.resumeMove(triggers)
         if (tab.keepaliveEnabled) pane.setKeepalive(true)
         pane.resumingMove = false
@@ -113,7 +176,7 @@ export function bindTerminalSocket (pane, term, socket, { desktop, tab, moved, i
       }
     } catch (e) {
       console.error(e)
-      pane.handleError({ message: e.message })
+      pane.handleError({ message: e instanceof Error ? e.message : String(e) })
       socket.close()
     }
   }

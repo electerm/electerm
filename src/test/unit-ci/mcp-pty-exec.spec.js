@@ -23,7 +23,7 @@ const marker = '__ET_EXEC_abc1234__'
 
 describe('MCP and Agent terminal context', () => {
   test('prefers the launched shell and reads metadata without executing probes', async () => {
-    const { getTerminalContext } = await import('../../client/components/terminal/terminal-context.js')
+    const { getTerminalContext } = await import('../../client/components/terminal/terminal-context.ts')
     const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.ts')
     const cmdAddon = new CommandTrackerAddon()
     cmdAddon._handleOsc633('P;Cwd=C:\\work')
@@ -43,7 +43,7 @@ describe('MCP and Agent terminal context', () => {
   })
 
   test('separates SSH and device sessions from the local platform and settings', async () => {
-    const { getTerminalContext } = await import('../../client/components/terminal/terminal-context.js')
+    const { getTerminalContext } = await import('../../client/components/terminal/terminal-context.ts')
     const startupQueue = { shellType: 'bash', getLocalExec: () => ({ shell: 'cmd.exe' }) }
     const term = { startupQueue }
     assert.equal(getTerminalContext({}, term, 'win32').shell, 'cmd')

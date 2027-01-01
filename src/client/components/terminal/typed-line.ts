@@ -10,7 +10,7 @@
  *
  * This is evidence about what the user asked for, never about why the
  * connection ended: the SSH server's exit status stays the authority for
- * that (it can return 0 after its own idle timeout, see session-end.js).
+ * that (it can return 0 after its own idle timeout, see session-end.ts).
  *
  * `trusted: false` means text reached the line without passing through
  * here - cursor keys, history recall, bracketed paste, an IME commit. The

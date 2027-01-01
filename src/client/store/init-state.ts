@@ -104,6 +104,7 @@ export interface Bookmark extends Endpoint {
 // addTab normalizes these fields before a tab enters the store. Protocols
 // supply additional fields, and local tabs may have no explicit type.
 export interface StoreTab extends Bookmark {
+  autoReConnect?: number
   remoteRoom?: string
   remoteFingerprint?: string
   id: string

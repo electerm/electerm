@@ -6,14 +6,18 @@
 
 import { throttle } from 'lodash-es'
 import { filesize } from 'filesize'
-import { TransferClientBase } from './transfer-client-base.js'
+import { TransferClientBase } from './transfer-client-base.ts'
 import { transferTypeMap } from '../../common/constants/transfer.ts'
+import type { TransferHost, TransferProgress, XmodemEvent } from '../../types/terminal-transfer'
 
 /**
  * XmodemClient class handles XMODEM UI and client-side logic
  */
-export class XmodemClient extends TransferClientBase {
-  constructor (terminal) {
+export class XmodemClient extends TransferClientBase<XmodemEvent, number | null> {
+  declare transferStartTime: number
+  declare pendingMode: 'send' | 'receive' | null
+
+  constructor (terminal: TransferHost) {
     super(terminal)
     this.transferStartTime = 0
     this.pendingMode = null // 'send' or 'receive' - waiting for user action
@@ -39,7 +43,7 @@ export class XmodemClient extends TransferClientBase {
    * Handle server xmodem events
    * @param {Object} msg - Message from server
    */
-  handleServerEvent (msg) {
+  handleServerEvent (msg: XmodemEvent) {
     const { event } = msg
 
     switch (event) {
@@ -78,7 +82,7 @@ export class XmodemClient extends TransferClientBase {
    * Opens save folder dialog then starts xmodem receive.
    * @param {string} fileName - Original filename from the device
    */
-  async handleAutoReceive (fileName) {
+  async handleAutoReceive (fileName: string) {
     if (this.isActive) return
 
     this.isActive = true
@@ -215,7 +219,7 @@ export class XmodemClient extends TransferClientBase {
    * @param {string} name - File name
    * @param {number|null} size - File size, unknown for a receive
    */
-  onFileStart (name, size) {
+  onFileStart (name: string, size: number | null) {
     this.currentTransfer = {
       name,
       size,
@@ -231,7 +235,7 @@ export class XmodemClient extends TransferClientBase {
    * Handle progress update
    * @param {Object} msg - Progress message
    */
-  onProgress (msg) {
+  onProgress (msg: TransferProgress<number | null>) {
     if (!this.currentTransfer) {
       this.currentTransfer = {
         name: msg.name,
@@ -254,7 +258,7 @@ export class XmodemClient extends TransferClientBase {
    * @param {string} name - File name
    * @param {string} path - File path
    */
-  onFileComplete (name, path) {
+  onFileComplete (name: string, path: string | null) {
     if (this.currentTransfer) {
       this.currentTransfer.size ??= this.currentTransfer.transferred
       this.currentTransfer.transferred = this.currentTransfer.size
@@ -270,7 +274,7 @@ export class XmodemClient extends TransferClientBase {
    * Handle error from server
    * @param {string} error - Error message
    */
-  onError (error) {
+  onError (error: string) {
     this.writeToTerminal(`\r\n\x1b[31m\x1b[1mXMODEM Error: ${error}\x1b[0m\r\n`)
   }
 
@@ -290,7 +294,7 @@ export class XmodemClient extends TransferClientBase {
     const { name, size, transferred, path, serverSpeed } = this.currentTransfer
     const speed = serverSpeed || 0
     const displayName = path || name
-    const formatSize = (bytes) => filesize(bytes)
+    const formatSize = (bytes: number) => filesize(bytes)
 
     this.writeProgressBar({
       name: displayName,

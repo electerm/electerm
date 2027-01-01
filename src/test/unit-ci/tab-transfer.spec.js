@@ -14,7 +14,7 @@ async function moveScreen (t, setup, beforeMove) {
   const { Terminal } = require('@xterm/headless')
   const { Unicode11Addon } = require('@xterm/addon-unicode11')
   const { SerializeAddon } = require('@xterm/addon-serialize')
-  const { serializeForMove, restoreMovedScreen } = await import('../../client/components/terminal/terminal-move.js')
+  const { serializeForMove, restoreMovedScreen } = await import('../../client/components/terminal/terminal-move.ts')
   const options = { allowProposedApi: true, vtExtensions: { win32InputMode: true } }
   const source = new Terminal({ ...options, cols: 20, rows: 10 })
   const target = new Terminal(options)

@@ -11,7 +11,7 @@
 const { describe, test, beforeEach } = require('node:test')
 const assert = require('node:assert/strict')
 
-const load = () => import('../../client/components/terminal/interactive-prompt-state.js')
+const load = () => import('../../client/components/terminal/interactive-prompt-state.ts')
 
 describe('interactive prompt state', () => {
   let mark

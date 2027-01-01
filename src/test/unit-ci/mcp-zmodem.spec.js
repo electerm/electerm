@@ -20,7 +20,7 @@ before(async () => {
   })
   try {
     ;({ zmodemCommand, prepareZmodem, startZmodem } = await import('../../client/store/mcp-zmodem.ts'))
-    ;({ TransferClientBase } = await import('../../client/components/terminal/transfer-client-base.js'))
+    ;({ TransferClientBase } = await import('../../client/components/terminal/transfer-client-base.ts'))
   } finally {
     hook.deregister()
   }

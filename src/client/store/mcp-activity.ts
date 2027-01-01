@@ -1,10 +1,11 @@
 import { getTerminalRef } from '../components/common/ref.ts'
 import { isTerminalMoving } from './quick-command.ts'
+import type { TerminalMetadata } from '../components/terminal/terminal-context'
 import type { Terminal } from '@xterm/xterm'
 import type { StoreTab } from './init-state'
 
 // Share the move checks and command interface with quick commands.
-export type McpTerminalRef = NonNullable<Parameters<typeof isTerminalMoving>[1]> & {
+export type McpTerminalRef = TerminalMetadata & NonNullable<Parameters<typeof isTerminalMoving>[1]> & {
   term?: Pick<Terminal, 'buffer' | 'getSelection'>
   attachAddon?: { socket?: { readyState: number } | null } | null
   state?: { loading?: boolean, sessionStopped?: boolean }

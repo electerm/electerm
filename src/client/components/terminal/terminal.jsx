@@ -28,7 +28,7 @@ import { StartupQueue } from './startup-queue.ts'
 import { detectRemoteShell } from './shell-detect.ts'
 import { hasStartupPrompt } from './idle-shell.ts'
 import { TerminalComponent } from './mixins/index.js'
-import { clearNeedsInteractiveInput } from './interactive-prompt-state.js'
+import { clearNeedsInteractiveInput } from './interactive-prompt-state.ts'
 import { shouldOpenContextMenu } from '../../common/right-click-behavior.ts'
 import { logTerminalRender } from './terminal-render-diagnostics.mts'
 import {

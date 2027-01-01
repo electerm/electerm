@@ -5,14 +5,17 @@
 
 import { throttle } from 'lodash-es'
 import { filesize } from 'filesize'
-import { TransferClientBase } from './transfer-client-base.js'
+import { TransferClientBase } from './transfer-client-base.ts'
 import { transferTypeMap } from '../../common/constants/transfer.ts'
+import type { TransferHost, TransferProgress, ZmodemEvent } from '../../types/terminal-transfer'
 
 /**
  * ZmodemClient class handles zmodem UI and client-side logic
  */
-export class ZmodemClient extends TransferClientBase {
-  constructor (terminal) {
+export class ZmodemClient extends TransferClientBase<ZmodemEvent> {
+  declare transferStartTime: number
+
+  constructor (terminal: TransferHost) {
     super(terminal)
     this.transferStartTime = 0
   }
@@ -37,7 +40,7 @@ export class ZmodemClient extends TransferClientBase {
    * Handle server zmodem events
    * @param {Object} msg - Message from server
    */
-  handleServerEvent (msg) {
+  handleServerEvent (msg: ZmodemEvent) {
     const { event } = msg
 
     switch (event) {
@@ -107,7 +110,7 @@ export class ZmodemClient extends TransferClientBase {
    * @param {string} name - File name
    * @param {number} size - File size
    */
-  onFileStart (name, size) {
+  onFileStart (name: string, size: number) {
     this.currentTransfer = {
       name,
       size,
@@ -125,7 +128,7 @@ export class ZmodemClient extends TransferClientBase {
    * @param {string} path - File path
    * @param {number} size - File size
    */
-  onFilePrepared (name, path, size) {
+  onFilePrepared (name: string, path: string, size: number) {
     // Store the full path for display
     if (this.currentTransfer) {
       this.currentTransfer.path = path
@@ -136,7 +139,7 @@ export class ZmodemClient extends TransferClientBase {
    * Handle progress update
    * @param {Object} msg - Progress message
    */
-  onProgress (msg) {
+  onProgress (msg: TransferProgress) {
     if (!this.currentTransfer) {
       this.currentTransfer = {
         name: msg.name,
@@ -159,7 +162,7 @@ export class ZmodemClient extends TransferClientBase {
    * @param {string} name - File name
    * @param {string} path - File path
    */
-  onFileComplete (name, path) {
+  onFileComplete (name: string, path: string | null) {
     if (this.currentTransfer) {
       this.currentTransfer.transferred = this.currentTransfer.size
       this.currentTransfer.path = path
@@ -177,7 +180,7 @@ export class ZmodemClient extends TransferClientBase {
    * @param {string} name - File name
    * @param {string} message - Skip message
    */
-  onFileSkipped (name, message) {
+  onFileSkipped (name: string, message: string) {
     this.writeToTerminal(`\r\n\x1b[33m\x1b[1mSKIPPED: ${name} - ${message}\x1b[0m\r\n`)
     this.currentTransfer = null
   }
@@ -200,7 +203,7 @@ export class ZmodemClient extends TransferClientBase {
     const { name, size, transferred, path, serverSpeed } = this.currentTransfer
     const speed = serverSpeed || 0
     const displayName = path || name
-    const formatSize = (bytes) => filesize(bytes)
+    const formatSize = (bytes: number) => filesize(bytes)
 
     this.writeProgressBar({
       name: displayName,

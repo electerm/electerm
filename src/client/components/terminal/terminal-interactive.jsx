@@ -10,7 +10,7 @@ import { notification } from '../common/notification'
 import {
   markNeedsInteractiveInput,
   clearNeedsInteractiveInput
-} from './interactive-prompt-state.js'
+} from './interactive-prompt-state.ts'
 import { rememberTyped } from '../../common/credential-provider.tsx'
 
 // x11 warnings already shown, keyed by message text
@@ -179,7 +179,7 @@ export default function TermInteractive () {
     rememberTyped(current?.tabId, current?.options, data.results)
     // An answer means the session can still be revived on its own; an empty
     // answer is the cancel button, and then no retry may re-ask on the user's
-    // behalf (see interactive-prompt-state.js).
+    // behalf (see interactive-prompt-state.ts).
     if (Array.isArray(data.results) && data.results.length) {
       clearNeedsInteractiveInput(current?.tabId)
     } else {

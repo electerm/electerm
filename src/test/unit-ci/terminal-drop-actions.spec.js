@@ -19,8 +19,8 @@ before(async () => {
   try {
     fileDropMixin = (await import('../../client/components/terminal/mixins/term-file-drop.js')).fileDropMixin
     window.stat = () => ({})
-    XmodemClient = (await import('../../client/components/terminal/xmodem-client.js')).XmodemClient
-    TransferClientBase = (await import('../../client/components/terminal/transfer-client-base.js')).TransferClientBase
+    XmodemClient = (await import('../../client/components/terminal/xmodem-client.ts')).XmodemClient
+    TransferClientBase = (await import('../../client/components/terminal/transfer-client-base.ts')).TransferClientBase
   } finally {
     hook.deregister()
   }
