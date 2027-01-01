@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const preferences = import('../../client/components/ai/agent-permission-preferences.js')
+const preferences = import('../../client/components/ai/agent-permission-preferences.ts')
 
 async function setup (t) {
   const prefs = await preferences

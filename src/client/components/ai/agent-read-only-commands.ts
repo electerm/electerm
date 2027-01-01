@@ -21,7 +21,7 @@ const powershellCommands = new Set(['pwd', 'get-location', 'get-date', 'whoami',
 const powershellListings = new Set(['get-childitem', 'dir', 'ls'])
 const powershellListOptions = new Set(['-name', '-file', '-directory', '-force', '-hidden'])
 
-function isPosixPath (word) {
+function isPosixPath (word: string) {
   return /^[a-zA-Z0-9_./][a-zA-Z0-9_./-]*$/.test(word) && !word.startsWith('//')
 }
 
@@ -33,7 +33,7 @@ const fileReadOptions = new Map([
   ['tail', null]
 ])
 
-function isFileInspection (name, args) {
+function isFileInspection (name: string, args: readonly string[]) {
   if (!fileReadOptions.has(name)) return false
   let start = 0
   if ((name === 'head' || name === 'tail') && args[0] === '-n' && /^\d{1,4}$/.test(args[1])) {
@@ -51,7 +51,7 @@ function isFileInspection (name, args) {
   })
 }
 
-function isWindowsPath (word) {
+function isWindowsPath (word: string) {
   // Accept local filesystem paths only. A colon outside an absolute drive
   // prefix could name a PowerShell provider or an alternate data stream.
   const path = word.replace(/^[a-z]:\\/, '\\')
@@ -62,17 +62,17 @@ function isWindowsPath (word) {
 
 // This checks names visible in the requested command, including quoted paths
 // in saved commands. Arbitrary shell expansion and symlink targets are unknown.
-export function mentionsSensitivePath (command, cwd = '') {
+export function mentionsSensitivePath (command: string, cwd = '') {
   const words = command.trim().split(/[\s"'|&;<>()]+/).filter(Boolean)
   if (words.some(word => sensitiveReadPath(word))) return true
-  const name = words[0]?.split(/[/\\]/).pop().toLowerCase()
+  const name = words[0]?.split(/[/\\]/).pop()?.toLowerCase() ?? ''
   if (!cwd || !(fileReadOptions.has(name) || ['type', 'get-content', 'gc'].includes(name))) return false
   const operands = words.slice(1)
   if ((name === 'head' || name === 'tail') && operands[0] === '-n') operands.splice(0, 2)
   return operands.some(word => !/^(?:[-~/\\]|[a-z]:)/i.test(word) && sensitiveReadPath(`${cwd}/${word}`))
 }
 
-export function isReadOnlyAgentCommand (command, shellType) {
+export function isReadOnlyAgentCommand (command: unknown, shellType: string) {
   // Reject controls before splitting, and reject quotes, expansions, command
   // separators and redirections even when they appear inside a path.
   if (typeof command !== 'string' || /[^a-zA-Z0-9 ._:/\\-]/.test(command)) return false
@@ -93,7 +93,7 @@ export function isReadOnlyAgentCommand (command, shellType) {
     return cmdCommands.has(normalized)
   }
   if (shellType === 'powershell' || shellType === 'pwsh') {
-    const filePath = word => isWindowsPath(word.replaceAll('/', '\\'))
+    const filePath = (word: string) => isWindowsPath(word.replaceAll('/', '\\'))
     if (powershellListings.has(name)) return args.every(word => powershellListOptions.has(word) || filePath(word))
     if (name === 'get-content') return args.length === 1 && filePath(args[0])
     return powershellCommands.has(normalized)

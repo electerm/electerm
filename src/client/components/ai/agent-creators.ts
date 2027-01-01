@@ -23,7 +23,7 @@ export const addThemeTool = {
       additionalProperties: false
     }
   }
-}
+} as const
 
 const maxDelay = 3600000
 export const stepProperties = {
@@ -31,7 +31,7 @@ export const stepProperties = {
   name: { type: 'string', maxLength: maxStepNameLength, description: 'Optional step label.' },
   delay: { type: 'integer', minimum: 0, maximum: maxDelay, description: 'Milliseconds before sending this step. Defaults to ' + defaultStepDelay + '.' },
   enter: { type: 'boolean', description: 'Press Enter after sending this step. Set false to only type it. Defaults to true.' }
-}
+} as const
 
 export const addQuickCommandTool = {
   type: 'function',
@@ -59,25 +59,29 @@ export const addQuickCommandTool = {
       additionalProperties: false
     }
   }
-}
+} as const
 
-function itemName (name, limit) {
+function itemName (name: unknown, limit: number) {
   if (typeof name !== 'string' || !name.trim() || name.trim().length > limit) {
     throw new Error('Expected a name of 1 to ' + limit + ' characters')
   }
   return name.trim()
 }
 
-export function addTheme ({ name, themeText }) {
-  name = itemName(name, 30)
+export function addTheme ({ name: rawName, themeText }: { name?: unknown, themeText?: unknown }) {
+  const name = itemName(rawName, 30)
   const theme = validateThemeText(themeText, requiredThemeProps)
   const id = generate()
   window.store.addTheme({ ...theme, name, id })
   return { id, name }
 }
 
-function commandStep (step) {
-  if (!step || typeof step.command !== 'string' || !step.command.trim() ||
+function isStep (value: unknown): value is Partial<Record<keyof typeof stepProperties, unknown>> {
+  return value !== null && typeof value === 'object'
+}
+
+function commandStep (step: unknown) {
+  if (!isStep(step) || typeof step.command !== 'string' || !step.command.trim() ||
       Object.keys(step).some(key => !Object.hasOwn(stepProperties, key))) {
     throw new Error('Expected a command step with nonempty command text')
   }
@@ -86,16 +90,20 @@ function commandStep (step) {
     throw new Error('Step label must be a string of at most ' + maxStepNameLength + ' characters')
   }
   if (typeof enter !== 'boolean' ||
-      !Number.isInteger(delay) || delay < 0 || delay > maxDelay) {
+      typeof delay !== 'number' || !Number.isInteger(delay) || delay < 0 || delay > maxDelay) {
     throw new Error('Invalid command step delay or enter value')
   }
-  return { id: generate(), type: 'command', command, name, delay, enter }
+  return { id: generate(), type: 'command' as const, command, name, delay, enter }
 }
 
-export function addQuickCommand ({ name, commands, labels = [] }) {
-  name = itemName(name, 60)
+export function addQuickCommand ({ name: rawName, commands, labels = [] }: {
+  name?: unknown
+  commands?: unknown
+  labels?: unknown
+}) {
+  const name = itemName(rawName, 60)
   if (!Array.isArray(commands) || !commands.length) throw new Error('Expected at least one command step')
-  if (!Array.isArray(labels) || labels.some(label => typeof label !== 'string')) {
+  if (!Array.isArray(labels) || !labels.every(label => typeof label === 'string')) {
     throw new Error('Expected labels to be an array of strings')
   }
   const id = generate()

@@ -1,5 +1,5 @@
 import { getItem, safeGetItemJSON, safeSetItemOnce } from '../../common/safe-local-storage.ts'
-import { normalizeAgentApprovalMode, normalizeAgentCommandAllowlist } from './agent-permissions.js'
+import { normalizeAgentApprovalMode, normalizeAgentCommandAllowlist } from './agent-permissions.ts'
 
 export const permissionSaveError = 'Couldn’t save this permission setting.'
 
@@ -7,9 +7,9 @@ const modeKey = 'agentApprovalMode'
 const listKey = 'agentCommandAllowlist'
 const changed = 'agent-permissions-changed'
 // A denied removal must not reactivate the old value in this renderer.
-const failedRemovals = new Set()
+const failedRemovals = new Set<string>()
 
-function removeGrant (key) {
+function removeGrant (key: string) {
   try {
     window.localStorage.removeItem(key)
     failedRemovals.delete(key)
@@ -41,7 +41,7 @@ function storedCommands () {
   return normalizeAgentCommandAllowlist(safeGetItemJSON(listKey, []))
 }
 
-export function setAgentApprovalMode (value) {
+export function setAgentApprovalMode (value: ReturnType<typeof normalizeAgentApprovalMode>) {
   let saved
   if (normalizeAgentApprovalMode(value) === 'auto') {
     try {
@@ -60,7 +60,7 @@ export function setAgentApprovalMode (value) {
   return saved
 }
 
-function persistCommands (commands) {
+function persistCommands (commands: readonly string[]) {
   try {
     safeSetItemOnce(listKey, JSON.stringify(commands))
     failedRemovals.delete(listKey)
@@ -70,7 +70,7 @@ function persistCommands (commands) {
   }
 }
 
-export function setAgentCommandAllowlist (entries) {
+export function setAgentCommandAllowlist (entries: readonly string[]) {
   const commands = normalizeAgentCommandAllowlist(entries)
   const saved = commands.length ? persistCommands(commands) : removeGrant(listKey)
   if (!saved && commands.length) {
@@ -90,7 +90,7 @@ export function setAgentCommandAllowlist (entries) {
   return saved
 }
 
-export function rememberAgentCommand (command) {
+export function rememberAgentCommand (command: string) {
   // Do not overwrite a list we could not read, or discard older grants on quota failure.
   try {
     const commands = normalizeAgentCommandAllowlist([...storedCommands(), command])
@@ -106,8 +106,8 @@ export function resetAgentPermissions () {
   window.dispatchEvent(new Event(changed))
 }
 
-export function subscribeAgentPermissions (notify) {
-  function onStorage (event) {
+export function subscribeAgentPermissions (notify: () => void) {
+  function onStorage (event: globalThis.StorageEvent) {
     if (event.key === null || event.key === modeKey || event.key === listKey) notify()
   }
   window.addEventListener('storage', onStorage)

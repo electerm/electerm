@@ -37,16 +37,19 @@ interface ToolCall {
   function: { name: string, arguments: string }
 }
 
+// OpenAI-compatible providers can mix plain strings and text blocks,
+// or omit content altogether when returning tool calls.
+type AssistantContent = string | null | (string | { type: 'text' | 'output_text', text: string })[]
+type AssistantMessage = { role: 'assistant', reasoning_content?: string } & (
+  | { content: AssistantContent, tool_calls?: ToolCall[] }
+  | { content?: never, tool_calls: ToolCall[] }
+)
+
 export type AIMessage =
   | { role: 'system', content: string, tool_calls?: never }
   | { role: 'user', content: string | UserPart[], tool_calls?: never }
   | { role: 'tool', content: string, tool_call_id: string, tool_calls?: never }
-  | {
-      role: 'assistant'
-      content: string | null | { type: 'text' | 'output_text', text: string }[]
-      reasoning_content?: string
-      tool_calls?: ToolCall[]
-    }
+  | AssistantMessage
 
 interface ToolSchema {
   type: string
@@ -119,7 +122,8 @@ export function estimateMessagesTokens (messages: (AIMessage | null | undefined)
       // Image token cost varies by provider and resolution. Use a rough
       // per-image allowance rather than counting encoded bytes as text.
       for (const part of m.content) {
-        total += part.type === 'image_url' ? 1000 : estimateTokens(part.text)
+        if (typeof part === 'string') total += estimateTokens(part)
+        else total += part?.type === 'image_url' ? 1000 : estimateTokens(part?.text)
       }
     } else {
       total += estimateTokens(m.content)

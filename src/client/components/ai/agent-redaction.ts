@@ -1,7 +1,7 @@
 // Shared by the approval dialog and the persisted tool-call transcript.
 export const credentialMask = '••••'
 
-export function redactCredential (key, value) {
+export function redactCredential (key: string, value: unknown) {
   if (/^(password|passphrase|privateKey|certificate|apiKey|accessToken|token|secret)$/i.test(key)) {
     return credentialMask
   }

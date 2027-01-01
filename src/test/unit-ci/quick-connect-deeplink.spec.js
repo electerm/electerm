@@ -371,7 +371,7 @@ describe('the dangerous-field guard is single sourced', function () {
   const GUARD_FILES = [
     'src/client/store/tab.ts',
     'src/client/store/mcp-connections.ts',
-    'src/client/components/ai/agent-settings.js',
+    'src/client/components/ai/agent-settings.ts',
     'src/app/widgets/widget-mcp-server.js'
   ]
 

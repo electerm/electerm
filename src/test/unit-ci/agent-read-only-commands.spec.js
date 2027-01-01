@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const classifier = import('../../client/components/ai/agent-read-only-commands.js')
+const classifier = import('../../client/components/ai/agent-read-only-commands.ts')
 
 test('recognizes literal POSIX inspection commands and vetted listing options', async () => {
   const { isReadOnlyAgentCommand } = await classifier

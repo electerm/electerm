@@ -7,6 +7,7 @@ import {
   CloseCircleOutlined
 } from '@ant-design/icons'
 import CopyIcon from './copy-icon'
+import type { AgentToolCall } from '../../store/ai-chat'
 
 const statusIcons = {
   running: LoadingOutlined,
@@ -15,18 +16,19 @@ const statusIcons = {
   error: CloseCircleOutlined
 }
 
-function formatResult (result) {
+function formatResult (result: AgentToolCall['result']) {
   if (!result) return ''
   try {
-    const parsed = JSON.parse(result)
-    if (parsed.output) return parsed.output
+    const parsed: unknown = JSON.parse(result)
+    if (parsed && typeof parsed === 'object' && 'output' in parsed &&
+      typeof parsed.output === 'string' && parsed.output) return parsed.output
     return JSON.stringify(parsed, null, 2)
   } catch {
     return result
   }
 }
 
-function renderPre (label, text) {
+function renderPre (label: string, text: string) {
   if (!text) return null
   return (
     <div>
@@ -39,7 +41,7 @@ function renderPre (label, text) {
   )
 }
 
-export default memo(function AgentToolCallCard ({ toolCall }) {
+export default memo(function AgentToolCallCard ({ toolCall }: { toolCall: AgentToolCall }) {
   const [expanded, setExpanded] = useState(false)
   const { name, args, status, result } = toolCall
   const StatusIcon = statusIcons[status] || CloseCircleOutlined

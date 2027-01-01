@@ -8,7 +8,7 @@ import { keyOptions, keySequence } from '../terminal/automation/key-sequences'
 import { isShortcutTaken } from '../shortcuts/shortcut-utils'
 import { shortcutAlternatives } from '../shortcuts/terminal-key-combo'
 import { normalizeShortcut } from '../shortcuts/get-key-char'
-import { readNativeKeyLayout } from '../shortcuts/native-hotkey'
+import { readNativeKeyLayout, type KeyLayout } from '../shortcuts/native-hotkey'
 import wsFetch from '../../common/fetch-from-server'
 import { normalizeIcon } from '../../common/icon-value'
 import { isEqual } from 'lodash-es'
@@ -18,6 +18,46 @@ import { validateBookmarkData } from '../bookmark-form/fix-bookmark-default'
 import encodes, { serialEncodes, serialEncoding, supportsTerminalEncoding, terminalEncodings } from '../bookmark-form/common/encodes'
 import { parseTelnetPrompt } from '../../common/telnet-prompt.mts'
 import uid from '../../common/uid'
+import type { AlgorithmChoices } from '../bookmark-form/common/ssh-algorithms'
+import type { BookmarkId, QuickCommand, StoredBookmarkGroup } from '../../store/init-state'
+import type { BookmarkDefaults, BookmarkHop } from '../../types/bookmark-form'
+
+type Protocol = keyof typeof bookmarkSchemas
+type EditInput = { id?: unknown, groupId?: unknown, updates?: unknown }
+type DeletionFilter = { groupId?: BookmarkId, type?: Protocol, ids?: BookmarkId[] }
+
+// The edit schema adds constraints to the JSON generated from the bookmark form.
+type Field = {
+  description?: string
+  pattern?: string
+  enum?: readonly unknown[]
+  examples?: string[]
+  minLength?: number
+  maxLength?: number
+} & (
+  | { type: 'string' | 'boolean' }
+  | { type: 'integer' | 'number', minimum?: number, maximum?: number }
+  | { type: 'array', items: Field, minItems?: number }
+  | { type?: never, anyOf: readonly Field[] }
+  | {
+      type: 'object'
+      properties: Record<string, Field>
+      minProperties?: number
+      additionalProperties?: boolean
+      required?: readonly string[]
+      anyOf?: readonly { required: readonly string[] }[]
+    }
+)
+
+type ProtocolFields = typeof bookmarkSchemas
+type EditableKey = { [K in Protocol]: keyof ProtocolFields[K] }[Protocol]
+type BookmarkPatch = Pick<BookmarkDefaults, Exclude<EditableKey, 'displayRaw' | 'connectionHoppings'>> & {
+  connectionHoppings?: (BookmarkHop & { host: string, port?: number })[]
+  baudRate?: number
+  port?: number
+  proxy?: string
+  hasHopping?: boolean
+}
 
 export const bookmarkEditFieldsTool = {
   type: 'function',
@@ -31,7 +71,7 @@ export const bookmarkEditFieldsTool = {
       additionalProperties: false
     }
   }
-}
+} as const
 
 export const editBookmarkTool = {
   type: 'function',
@@ -50,10 +90,10 @@ export const editBookmarkTool = {
       additionalProperties: false
     }
   }
-}
+} as const
 
 // Older imports can retain numeric identifiers until the next reload.
-const bookmarkId = { anyOf: [{ type: 'string', pattern: '\\S' }, { type: 'number' }] }
+const bookmarkId = { anyOf: [{ type: 'string', pattern: '\\S' }, { type: 'number' }] } as const
 
 export const deleteBookmarksTool = {
   type: 'function',
@@ -72,12 +112,12 @@ export const deleteBookmarksTool = {
       additionalProperties: false
     }
   }
-}
+} as const
 
 const port = { type: 'integer', minimum: 1, maximum: 65535 }
-const algorithmFields = ['kex', 'serverHostKey', 'cipher', 'hmac', 'compress']
+const algorithmFields = ['kex', 'serverHostKey', 'cipher', 'hmac', 'compress'] as const
 const level = { type: 'integer', minimum: 0, maximum: 9 }
-const string = { type: 'string' }
+const string = { type: 'string' } as const
 const bookmarkCommand = {
   type: 'object',
   additionalProperties: false,
@@ -108,31 +148,47 @@ const bookmarkCommand = {
       }
     }
   }
+} as const
+
+function isRecord (value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-export async function loadBookmarkEditOptions ({ type, updates }) {
+export async function loadBookmarkEditOptions ({ type, updates: input }: EditInput & { type?: unknown }) {
+  const updates = isRecord(input) ? input : undefined
   const needsAlgorithms = type === 'ssh' || algorithmFields.some(key => Array.isArray(updates?.[key]) && updates[key].length)
-  const needsLayout = Array.isArray(updates?.quickCommands) && updates.quickCommands.some(cmd => cmd?.shortcut)
+  const needsLayout = Array.isArray(updates?.quickCommands) && updates.quickCommands.some(cmd => isRecord(cmd) && cmd.shortcut)
   let labels
   if (type === 'ssh') labels = terminalEncodings
   else if (type === 'serial') labels = serialEncodes
   else if (type === 'ftp') labels = encodes
   else if (typeof updates?.encode === 'string' && updates.encode) labels = [updates.encode]
   const [choices, layout, serverEncodings] = await Promise.all([
-    needsAlgorithms ? wsFetch({ action: 'ssh-algorithms' }) : undefined,
+    needsAlgorithms ? wsFetch<AlgorithmChoices>({ action: 'ssh-algorithms' }) : undefined,
     needsLayout ? readNativeKeyLayout() : undefined,
-    labels ? wsFetch({ action: 'supported-encodings', labels }) : undefined
+    labels ? wsFetch<string[]>({ action: 'supported-encodings', labels }) : undefined
   ])
   if (needsAlgorithms && !choices?.supported) throw new Error('Cannot read the supported SSH algorithms')
   return { algorithms: choices?.supported, layout, serverEncodings }
 }
 
-export function getBookmarkEditSchema ({ type }, { algorithms, serverEncodings }) {
-  if (typeof type !== 'string' || !Object.hasOwn(bookmarkSchemas, type)) throw new Error('Unsupported bookmark type')
-  const { properties } = z.toJSONSchema(z.object(bookmarkSchemas[type]))
+export type BookmarkEditOptions = Awaited<ReturnType<typeof loadBookmarkEditOptions>>
+
+function isProtocol (type: unknown): type is Protocol {
+  return typeof type === 'string' && Object.hasOwn(bookmarkSchemas, type)
+}
+
+function objectItems (field: Field) {
+  if (field.type !== 'array' || field.items.type !== 'object') throw new Error('Expected an array of objects')
+  return field.items.properties
+}
+
+export function getBookmarkEditSchema ({ type }: { type?: unknown }, { algorithms, serverEncodings }: BookmarkEditOptions) {
+  if (!isProtocol(type)) throw new Error('Unsupported bookmark type')
+  const properties: Record<string, Field> = z.toJSONSchema(z.object(bookmarkSchemas[type])).properties
   delete properties.displayRaw // stripped by the MCP edit handler
   for (const field of Object.values(properties)) {
-    if (field.items?.type === 'object') field.items.additionalProperties = false
+    if (field.type === 'array' && field.items.type === 'object') field.items.additionalProperties = false
   }
   for (const key of ['host', 'path']) {
     if (properties[key]) properties[key].pattern = '\\S'
@@ -155,16 +211,19 @@ export function getBookmarkEditSchema ({ type }, { algorithms, serverEncodings }
   }
   if (type === 'ssh') {
     if (algorithms) {
-      for (const key of algorithmFields) properties[key].items.enum = algorithms[key]
+      for (const key of algorithmFields) {
+        const field = properties[key]
+        if (field.type === 'array') field.items.enum = algorithms[key]
+      }
     }
     properties.envLang.maxLength = 130
     properties.term.pattern = '\\S'
-    properties.quickCommands.items = bookmarkCommand
-    const hop = properties.connectionHoppings.items.properties
+    if (properties.quickCommands.type === 'array') properties.quickCommands.items = bookmarkCommand
+    const hop = objectItems(properties.connectionHoppings)
     hop.host.pattern = '\\S'
     Object.assign(hop.port, port, { default: 22 })
     properties.sshTunnels.description = 'SSH tunnels. For dynamicForward supply the local port, for remoteDynamicForward the remote port, and for other forwards both ports.'
-    const tunnel = properties.sshTunnels.items.properties
+    const tunnel = objectItems(properties.sshTunnels)
     for (const key of ['sshTunnelLocalHost', 'sshTunnelRemoteHost']) {
       tunnel[key].pattern = '^\\S+$'
       tunnel[key].description += '. Omit to use the loopback address.'
@@ -172,24 +231,24 @@ export function getBookmarkEditSchema ({ type }, { algorithms, serverEncodings }
     Object.assign(tunnel.sshTunnelRemotePort, port)
     Object.assign(tunnel.sshTunnelLocalPort, port)
   }
-  return { type: 'object', properties, minProperties: 1, additionalProperties: false }
+  return { type: 'object', properties, minProperties: 1, additionalProperties: false } as const
 }
 
-function matchesField (value, schema) {
+function matchesField (value: unknown, schema: Field): boolean {
   if (!schema.type && schema.anyOf) return schema.anyOf.some(option => matchesField(value, option))
   if (schema.enum && !schema.enum.includes(value)) return false
   if (schema.type === 'array') {
     return Array.isArray(value) && value.length >= (schema.minItems || 0) && value.every(item => matchesField(item, schema.items))
   }
   if (schema.type === 'number' || schema.type === 'integer') {
-    return Number.isFinite(value) && (schema.type !== 'integer' || Number.isSafeInteger(value)) &&
+    return typeof value === 'number' && Number.isFinite(value) && (schema.type !== 'integer' || Number.isSafeInteger(value)) &&
       value >= (schema.minimum ?? -Infinity) && value <= (schema.maximum ?? Infinity)
   }
   if (schema.type === 'string' && (typeof value !== 'string' ||
     value.length < (schema.minLength ?? 0) || value.length > (schema.maxLength ?? Infinity))) return false
   if (schema.pattern && (typeof value !== 'string' || !new RegExp(schema.pattern).test(value))) return false
   if (schema.type === 'object') {
-    return value !== null && typeof value === 'object' && !Array.isArray(value) &&
+    return isRecord(value) &&
       Object.keys(value).length >= (schema.minProperties || 0) &&
       (schema.required || []).every(key => Object.hasOwn(value, key)) &&
       (!schema.anyOf || schema.anyOf.some(option => option.required.every(key => Object.hasOwn(value, key)))) &&
@@ -200,13 +259,21 @@ function matchesField (value, schema) {
   return valueType === schema.type
 }
 
-export function getBookmarkDeletion (args) {
-  if (!matchesField(args, deleteBookmarksTool.function.parameters)) {
+function isDeletionFilter (args: unknown): args is DeletionFilter {
+  return matchesField(args, deleteBookmarksTool.function.parameters)
+}
+
+function findGroup (id: unknown) {
+  return window.store.bookmarkGroups.find((g): g is StoredBookmarkGroup => typeof g !== 'string' && g.id === id)
+}
+
+export function getBookmarkDeletion (args: unknown) {
+  if (!isDeletionFilter(args)) {
     throw new Error('Specify a valid bookmark groupId, type or non-empty list of ids')
   }
   const { store } = window
   const { groupId, type, ids } = args
-  const group = groupId === undefined ? undefined : store.bookmarkGroups.find(g => g.id === groupId)
+  const group = groupId === undefined ? undefined : findGroup(groupId)
   if (groupId !== undefined && !group) throw new Error('Bookmark category not found')
   const members = group && new Set(group.bookmarkIds)
   const selected = ids && new Set(ids)
@@ -216,7 +283,7 @@ export function getBookmarkDeletion (args) {
     (!type || getBookmarkType(b) === type)
   )
   // delItems removes every row with a matching ID, including duplicates.
-  const matched = new Set()
+  const matched = new Set<BookmarkId>()
   for (const { id, _id, ...fields } of bookmarks) {
     if (!id || !matchesField(id, bookmarkId) || (_id && _id !== id)) {
       throw new Error('Invalid or inconsistent bookmark ID')
@@ -232,7 +299,9 @@ export function getBookmarkDeletion (args) {
   return { groupTitle: group?.title, bookmarks }
 }
 
-export function deleteBookmarks (args, reviewed) {
+export type BookmarkDeletion = ReturnType<typeof getBookmarkDeletion>
+
+export function deleteBookmarks (args: unknown, reviewed: BookmarkDeletion) {
   const { store } = window
   if (!isEqual(reviewed, getBookmarkDeletion(args))) {
     throw new Error('The matching bookmarks changed during approval. Review them before retrying.')
@@ -242,9 +311,9 @@ export function deleteBookmarks (args, reviewed) {
   return { deleted: ids.length }
 }
 
-function validateCommandShortcuts (commands, previous, layout) {
+function validateCommandShortcuts (commands: QuickCommand[], previous: QuickCommand[], layout: KeyLayout) {
   const existing = new Set(previous.flatMap(command => shortcutAlternatives(command.shortcut)))
-  const assigned = new Set()
+  const assigned = new Set<string>()
   for (const command of commands) {
     for (const combo of shortcutAlternatives(command.shortcut)) {
       if (assigned.has(combo)) throw new Error('Duplicate quick command shortcut')
@@ -256,21 +325,25 @@ function validateCommandShortcuts (commands, previous, layout) {
   }
 }
 
-export function validateBookmarkEdit ({ id, groupId, updates }, options) {
-  const bookmark = window.store.bookmarks.find(b => b.id === id)
-  if (!bookmark) throw new Error('Bookmark not found')
-  if (groupId !== undefined && !window.store.bookmarkGroups.find(g => g.id === groupId)?.bookmarkIds?.includes(id)) {
-    throw new Error('Bookmark is outside the requested folder')
-  }
-  const type = getBookmarkType(bookmark)
-  const { properties } = getBookmarkEditSchema({ type }, options)
-  if (!updates || typeof updates !== 'object' || Array.isArray(updates) || !Object.keys(updates).length) {
+function checkPatch (updates: unknown, properties: Record<string, Field>): asserts updates is BookmarkPatch {
+  if (!isRecord(updates) || !Object.keys(updates).length) {
     throw new Error('Expected a non-empty bookmark patch')
   }
   for (const [key, value] of Object.entries(updates)) {
     if (!Object.hasOwn(properties, key)) throw new Error(`Unknown editable field: ${key}`)
     if (!matchesField(value, properties[key])) throw new Error(`Invalid value for ${key}`)
   }
+}
+
+export function validateBookmarkEdit ({ id, groupId, updates }: EditInput, options: BookmarkEditOptions): BookmarkPatch {
+  const bookmark = window.store.bookmarks.find(b => b.id === id)
+  if (!bookmark) throw new Error('Bookmark not found')
+  if (groupId !== undefined && !findGroup(groupId)?.bookmarkIds?.includes(bookmark.id)) {
+    throw new Error('Bookmark is outside the requested folder')
+  }
+  const type = getBookmarkType(bookmark)
+  const { properties } = getBookmarkEditSchema({ type }, options)
+  checkPatch(updates, properties)
   for (const tunnel of updates.sshTunnels || []) {
     if (tunnel.sshTunnel !== 'dynamicForward' && !tunnel.sshTunnelRemotePort) throw new Error('Missing remote tunnel port')
     if (tunnel.sshTunnel !== 'remoteDynamicForward' && !tunnel.sshTunnelLocalPort) throw new Error('Missing local tunnel port')
@@ -283,8 +356,8 @@ export function validateBookmarkEdit ({ id, groupId, updates }, options) {
     throw new Error('Unsupported serial encoding')
   }
   if (type === 'telnet') {
-    for (const key of ['loginPrompt', 'passwordPrompt']) {
-      if (Object.hasOwn(updates, key)) {
+    for (const key of ['loginPrompt', 'passwordPrompt'] as const) {
+      if (Object.hasOwn(updates, key) && updates[key] !== undefined) {
         try {
           parseTelnetPrompt(updates[key])
         } catch {
@@ -307,7 +380,7 @@ export function validateBookmarkEdit ({ id, groupId, updates }, options) {
       if ((stepType === 'command' && !step.command) || (stepType === 'wait' && !step.text?.trim())) {
         throw new Error('Missing quick command step content')
       }
-      if (stepType === 'key' && !keySequence(step.key)) throw new Error('Unknown quick command key')
+      if (stepType === 'key' && !keySequence(step.key || '')) throw new Error('Unknown quick command key')
     }
   }
   const { errors } = validateBookmarkData(next)
@@ -316,11 +389,11 @@ export function validateBookmarkEdit ({ id, groupId, updates }, options) {
     throw new Error('SSH or SFTP must remain enabled')
   }
   if (type === 'web' && Object.hasOwn(updates, 'url')) {
-    const url = parseWebBookmarkUrl(updates.url)
+    const url = parseWebBookmarkUrl(updates.url || '')
     if (!url) throw new Error('Invalid HTTP(S) bookmark URL')
     if (url.password.toUpperCase() === encodeURIComponent(credentialMask)) {
-      const previous = parseWebBookmarkUrl(bookmark.url)
-      if (!previous?.password || previous.origin !== url.origin || previous.username !== url.username) {
+      const previous = typeof bookmark.url === 'string' && parseWebBookmarkUrl(bookmark.url)
+      if (!previous || !previous.password || previous.origin !== url.origin || previous.username !== url.username) {
         throw new Error('Cannot reuse a masked password for a different origin or username')
       }
       url.password = previous.password
@@ -330,8 +403,9 @@ export function validateBookmarkEdit ({ id, groupId, updates }, options) {
   return { ...updates }
 }
 
-export function editBookmark (args, options) {
+export function editBookmark (args: EditInput, options: BookmarkEditOptions) {
   // Re-read the bookmark after approval, since it may have changed in the meantime.
+  if (typeof args.id !== 'string' && typeof args.id !== 'number') throw new Error('Bookmark not found')
   const updates = validateBookmarkEdit(args, options)
   if (updates.host) updates.host = updates.host.trim()
   // Both form editors use row IDs for editing, reordering and removal.

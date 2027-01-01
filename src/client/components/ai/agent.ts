@@ -1,7 +1,7 @@
 import { agentTools, executeToolCall } from './agent-tools'
 import { appendMandatoryGuardrails } from './ai-guardrails'
 import { redactCredential } from './agent-redaction'
-import { buildAgentMessages, summarizeContext, CONTEXT_DANGER_PERCENT } from './ai-context'
+import { buildAgentMessages, summarizeContext, CONTEXT_DANGER_PERCENT, type AIMessage } from './ai-context'
 import {
   shouldAutoCompress,
   canCompact,
@@ -14,6 +14,16 @@ import {
 } from './ai-compress'
 import { showDesktopNotification } from '../../common/desktop-notification'
 import uid from '../../common/uid'
+import type { AgentToolCall, ChatEntry } from '../../store/ai-chat'
+import type { AIUsage } from '../../types/ipc'
+import type { AIConfig } from './ai-config-props'
+
+export interface AgentRun {
+  current?: boolean
+  approvalController?: AbortController | null
+  requestId?: string | null
+  onAnswered?: () => void
+}
 
 // A summary request that failed (provider hiccup, rate limit) must not be
 // retried on every following iteration -- that would turn a full window into a
@@ -24,9 +34,9 @@ const AUTO_COMPRESS_RETRY_GROWTH_PERCENT = 5
 // Which loop currently owns `store.agentRunning`. A stopped run keeps
 // unwinding for a moment (its last request has to settle), and it must not
 // clear the flag of a run the user started in the meantime.
-let activeRunId = null
+let activeRunId: string | null = null
 
-function buildAgentSystemPrompt (config) {
+function buildAgentSystemPrompt (config: Partial<AIConfig>) {
   const lang = config.languageAI || window.store.getLangName()
   const baseRole = config.roleAI || 'You are a helpful assistant.'
   return appendMandatoryGuardrails(`${baseRole}
@@ -55,11 +65,11 @@ For file transfers, use the sftp_upload and sftp_download tools. The tab must be
 Reply in ${lang} language.`)
 }
 
-function updateChatEntry (chatEntry, updates) {
+function updateChatEntry (chatEntry: ChatEntry, updates: Partial<Omit<ChatEntry, 'id'>>) {
   window.store.updateAiHistoryEntry(chatEntry.id, updates)
 }
 
-function agentReplyText (content) {
+function agentReplyText (content: Extract<AIMessage, { role: 'assistant' }>['content']) {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
   return content.map(part => {
@@ -69,7 +79,7 @@ function agentReplyText (content) {
   }).join('')
 }
 
-function notifyAgentCompletion ({ id, chatSessionId }) {
+function notifyAgentCompletion ({ id, chatSessionId }: ChatEntry) {
   const { store } = window
   const { agentCompletionNotification, agentNotificationSound } = store.config
   if (agentCompletionNotification === false || document.hasFocus()) return
@@ -86,7 +96,7 @@ function notifyAgentCompletion ({ id, chatSessionId }) {
   })
 }
 
-async function callBackendAIchatWithTools (messages, config, requestId) {
+async function callBackendAIchatWithTools (messages: AIMessage[], config: Partial<AIConfig>, requestId: string) {
   return window.pre.runGlobalAsync(
     'AIchatWithTools',
     messages,
@@ -110,7 +120,7 @@ async function callBackendAIchatWithTools (messages, config, requestId) {
 // actually fills the window. `usage` is the provider's own count for the
 // previous request and is kept for comparison -- the estimate is what the
 // *next* request will cost, so that is the number on display.
-function publishContext (messages, config, usage) {
+function publishContext (messages: AIMessage[], config: Partial<AIConfig>, usage: AIUsage | null) {
   const info = summarizeContext(messages, {
     model: config.modelAI,
     contextLength: config.contextLengthAI,
@@ -122,7 +132,13 @@ function publishContext (messages, config, usage) {
   window.store.aiContextInfo = info
 }
 
-export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming, conversationMessages = null) {
+export async function runAgentLoop (
+  chatEntry: ChatEntry,
+  config: Partial<AIConfig>,
+  abortRef: AgentRun | null | undefined,
+  setIsStreaming: (streaming: boolean) => void,
+  conversationMessages: readonly AIMessage[] | null = null
+) {
   const runId = uid()
   activeRunId = runId
   window.store.agentRunning = true
@@ -141,9 +157,9 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
       conversationMessages,
       prompt: chatEntry.promptWithAttachments || chatEntry.prompt
     })
-    const toolCallsLog = []
+    const toolCallsLog: AgentToolCall[] = []
     let accumulatedContent = ''
-    let lastUsage = null
+    let lastUsage: AIUsage | null = null
 
     const markStopped = () => {
       setIsStreaming(false)
@@ -258,27 +274,27 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
       publishContext(messages, config, lastUsage)
 
       const separator = accumulatedContent ? '\n\n' : ''
+      const replyText = agentReplyText(assistantMessage.content)
       if (!assistantMessage.tool_calls?.length) {
         // Keep the full text for conversation context. The transcript folds the
         // earlier narration only when the provider actually sends a final answer.
-        const finalText = agentReplyText(assistantMessage.content)
-        const hasAnswer = !!finalText.trim()
+        const hasAnswer = !!replyText.trim()
         if (abortRef?.onAnswered && !hasAnswer) {
           runErrored = true
           throw new Error('The provider finished without an answer.')
         }
         setIsStreaming(false)
         updateChatEntry(chatEntry, {
-          response: finalText ? accumulatedContent + separator + finalText : accumulatedContent,
-          finalResponseStart: finalText ? accumulatedContent.length + separator.length : 0
+          response: replyText ? accumulatedContent + separator + replyText : accumulatedContent,
+          finalResponseStart: replyText ? accumulatedContent.length + separator.length : 0
         })
         abortRef?.onAnswered?.()
         if (hasAnswer) notifyAgentCompletion(chatEntry)
         return
       }
 
-      if (assistantMessage.content) {
-        accumulatedContent += separator + assistantMessage.content
+      if (replyText) {
+        accumulatedContent += separator + replyText
         updateChatEntry(chatEntry, { response: accumulatedContent })
       }
 
@@ -290,10 +306,10 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
 
         const name = toolCall.function.name
         const index = toolCallsLog.length
-        let args = {}
+        let args: unknown = {}
         // A fresh object lets the memoized card see each status change.
-        const record = (status, result = null) => {
-          const visibleArgs = JSON.parse(JSON.stringify(args, redactCredential))
+        const record = (status: AgentToolCall['status'], result: AgentToolCall['result'] = null) => {
+          const visibleArgs: AgentToolCall['args'] = JSON.parse(JSON.stringify(args, redactCredential))
           toolCallsLog[index] = { id: toolCall.id, name, args: visibleArgs, status, result }
           updateChatEntry(chatEntry, { toolCalls: [...toolCallsLog], requestError: '' })
         }
@@ -313,7 +329,7 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
           continue
         }
 
-        let result
+        let result: string | null
         try {
           result = await executeToolCall(name, args, {
             signal: approvalController.signal,
@@ -330,7 +346,9 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
           }
           record('completed', result)
         } catch (err) {
-          result = err.message
+          result = err && typeof err === 'object' && 'message' in err
+            ? String(err.message)
+            : String(err)
           record('error', result)
         }
         messages.push({
@@ -376,7 +394,7 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
 // forever if it never does, these requests carry no timeout). So this also
 // cancels the in-flight request and releases the composer right away; the loop
 // then unwinds on its own and marks the entry as stopped.
-export async function stopAgentRun (abortRef) {
+export async function stopAgentRun (abortRef?: AgentRun | null) {
   if (abortRef) {
     abortRef.current = true
     abortRef.approvalController?.abort()

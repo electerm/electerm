@@ -5,7 +5,7 @@ import {
   bookmarkEditFieldsTool, editBookmarkTool, editBookmark, getBookmarkEditSchema, loadBookmarkEditOptions, validateBookmarkEdit,
   deleteBookmarksTool, getBookmarkDeletion, deleteBookmarks
 } from './agent-bookmarks'
-import { z } from '../../common/zod'
+import { z, type JsonSchema } from '../../common/zod'
 import message from '../common/message'
 import { getTerminalRef } from '../common/ref'
 import { redactCredential } from './agent-redaction'
@@ -22,8 +22,31 @@ import {
   rememberAgentCommand
 } from './agent-permission-preferences'
 
-function buildAddBookmarkParameters () {
-  const typeProperties = {}
+type ToolArgs = Record<string, unknown>
+interface ParametersSchema {
+  type: 'object'
+  properties: Record<string, unknown>
+  required?: readonly string[]
+  additionalProperties?: boolean
+}
+
+export interface AgentTool {
+  type: 'function'
+  function: {
+    name: string
+    strict?: boolean
+    description: string
+    parameters: ParametersSchema
+  }
+}
+
+interface CallOptions {
+  signal: globalThis.AbortSignal
+  onStart(args: ToolArgs): void
+}
+
+function buildAddBookmarkParameters (): ParametersSchema {
+  const typeProperties: Record<string, JsonSchema> = {}
   for (const [type, schema] of Object.entries(bookmarkSchemas)) {
     typeProperties[type] = z.toJSONSchema(z.object(schema))
   }
@@ -47,9 +70,9 @@ function buildAddBookmarkParameters () {
   }
 }
 
-function buildExportBookmarkParameters () {
+function buildExportBookmarkParameters (): ParametersSchema {
   const types = Object.keys(bookmarkSchemas)
-  const flag = description => ({
+  const flag = (description: string) => ({
     type: 'boolean',
     description
   })
@@ -107,7 +130,7 @@ function buildExportBookmarkParameters () {
   }
 }
 
-export const agentTools = [
+export const agentTools: AgentTool[] = [
   addThemeTool,
   addQuickCommandTool,
   bookmarkEditFieldsTool,
@@ -628,7 +651,12 @@ const readOnlyTools = new Set([
   'get_background_task_status', 'get_background_task_log'
 ])
 
-async function approveAgentTool (name, args, properties, signal) {
+async function approveAgentTool (
+  name: string,
+  args: ToolArgs,
+  properties: ParametersSchema['properties'],
+  signal: globalThis.AbortSignal
+) {
   const declaredArgs = Object.keys(args).every(key => Object.hasOwn(properties, key))
   if (declaredArgs && readOnlyTools.has(name)) return true
   if (declaredArgs && name === 'sftp_read_file' && typeof args.remotePath === 'string' &&
@@ -636,42 +664,48 @@ async function approveAgentTool (name, args, properties, signal) {
   if (name !== 'delete_bookmarks' && readAgentApprovalMode() === 'auto') return true
 
   const foreground = name === 'send_terminal_command'
-  let allowRemember = declaredArgs && (foreground || name === 'run_background_command') &&
-    canRememberAgentCommand(args.command)
-  if (allowRemember) {
-    const saved = readAgentCommandAllowlist().includes(args.command)
+  const { command, tabId } = args
+  let allowRemember = false
+  if (declaredArgs && (foreground || name === 'run_background_command') &&
+      typeof tabId === 'string' && canRememberAgentCommand(command)) {
+    const saved = readAgentCommandAllowlist().includes(command)
     // A missing shell classification falls through to the approval dialog.
-    const shell = foreground && !saved ? await getIdleShellType(args.tabId).catch(() => '') : ''
+    const shell = foreground && !saved ? await getIdleShellType(tabId).catch(() => '') : ''
     try {
       // Read the target's live OSC cwd after any asynchronous SSH probe.
-      const tracker = getTerminalRef(args.tabId)?.cmdAddon
+      const tracker = getTerminalRef(tabId)?.cmdAddon
       const cwd = tracker?.hasShellIntegration() ? tracker.getCwd() : ''
-      allowRemember = !mentionsSensitivePath(args.command, cwd)
+      allowRemember = !mentionsSensitivePath(command, cwd)
     } catch {
       allowRemember = false
     }
-    if (allowRemember && (saved || (shell && isReadOnlyAgentCommand(args.command, shell)))) return true
+    if (allowRemember && (saved || (shell && isReadOnlyAgentCommand(command, shell)))) return true
   }
 
   if (signal.aborted) return false
   const decision = await requestAgentApproval({ name, args, allowRemember, signal })
   if (signal.aborted) return false
-  if (decision === 'remember' && allowRemember && !rememberAgentCommand(args.command)) {
+  if (decision === 'remember' && allowRemember && typeof command === 'string' && !rememberAgentCommand(command)) {
     message.warning('Approved for this run. The command couldn’t be saved to the allowed commands list.')
   }
   return decision === 'once' || (decision === 'remember' && allowRemember)
 }
 
+function isToolArgs (value: unknown): value is ToolArgs {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
 // Return null when review stops the turn. Only publish the running state when
 // the reviewed arguments are about to reach the tool.
-export async function executeToolCall (toolName, args, { signal, onStart }) {
+export async function executeToolCall (toolName: string, input: unknown, { signal, onStart }: CallOptions): Promise<string | null> {
   const store = window.store
   const tool = agentTools.find(tool => tool.function.name === toolName)
   if (!tool) throw new Error(`Unknown agent tool: ${toolName}`)
-  if (!args || typeof args !== 'object' || Array.isArray(args)) {
+  if (!isToolArgs(input)) {
     throw new Error('Tool arguments must be an object')
   }
 
+  let args = input
   // Resolve an implicit target once. Switching tabs while a dialog is open
   // must not change which terminal or SFTP session receives the operation.
   const { properties, required } = tool.function.parameters
@@ -679,20 +713,24 @@ export async function executeToolCall (toolName, args, { signal, onStart }) {
       Object.keys(args).some(key => !Object.hasOwn(properties, key))) {
     throw new Error('Unexpected tool argument')
   }
-  if (properties.tabId && !required?.includes('tabId') && !args.tabId) {
-    if (!store.activeTabId) throw new Error('No active tab')
-    args = { ...args, tabId: store.activeTabId }
+  if (properties.tabId) {
+    if (!required?.includes('tabId') && !args.tabId) {
+      if (!store.activeTabId) throw new Error('No active tab')
+      args = { ...args, tabId: store.activeTabId }
+    }
+    requireText(args, 'tabId')
   }
 
   const needsTheme = () => toolName === 'update_setting' && args.key === 'theme' && store.needsItermTheme(args.value)
   if ((toolName === 'list_settings' && args.key === 'theme') || needsTheme()) await store.fetchItermThemes()
   if (toolName === 'update_setting') validateSetting(args)
-  let options
+  let deletion
+  let editOptions
   let reviewedBookmark
   let approvalArgs = args
   if (toolName === 'delete_bookmarks') {
-    options = cloneDeep(getBookmarkDeletion(args))
-    const { bookmarks, groupTitle } = options
+    deletion = cloneDeep(getBookmarkDeletion(args))
+    const { bookmarks, groupTitle } = deletion
     if (!bookmarks.length) {
       if (signal.aborted) return null
       onStart(args)
@@ -710,9 +748,9 @@ export async function executeToolCall (toolName, args, { signal, onStart }) {
     }
   }
   if (toolName === 'edit_bookmark' || toolName === 'get_bookmark_edit_schema') {
-    options = await loadBookmarkEditOptions(args)
+    editOptions = await loadBookmarkEditOptions(args)
     if (toolName === 'edit_bookmark') {
-      validateBookmarkEdit(args, options)
+      validateBookmarkEdit(args, editOptions)
       reviewedBookmark = cloneDeep(store.bookmarks.find(b => b.id === args.id))
     }
   }
@@ -727,10 +765,45 @@ export async function executeToolCall (toolName, args, { signal, onStart }) {
     throw new Error('The bookmark changed during approval. Review its current settings before retrying.')
   }
   onStart(args)
-  return dispatchToolCall(toolName, args, options)
+  if (deletion) return JSON.stringify(deleteBookmarks(args, deletion))
+  if (editOptions) {
+    return JSON.stringify(toolName === 'edit_bookmark'
+      ? editBookmark(args, editOptions)
+      : getBookmarkEditSchema(args, editOptions))
+  }
+  return dispatchToolCall(toolName, args)
 }
 
-async function dispatchToolCall (toolName, args, options) {
+function requireText<Key extends string> (args: ToolArgs, key: Key): asserts args is ToolArgs & Record<Key, string> {
+  if (typeof args[key] !== 'string') throw new Error(`Expected a string for ${key}`)
+}
+
+function isProtocol (type: unknown): type is keyof typeof bookmarkSchemas {
+  return typeof type === 'string' && Object.hasOwn(bookmarkSchemas, type)
+}
+
+// The model supplies a per-protocol object. Narrow its endpoint here and
+// leave optional fields and the session denylist to the connection store.
+function connectionArgs (args: ToolArgs) {
+  const { type } = args
+  if (!isProtocol(type)) throw new Error('Unknown bookmark type')
+  const fields = args[type] ?? {}
+  if (!isToolArgs(fields)) throw new Error('Expected bookmark fields')
+  if (Object.hasOwn(fields, 'type') && fields.type !== type) throw new Error('Mismatched bookmark type')
+  if (type === 'local') return { type, ...fields }
+  if (type === 'web') {
+    requireText(fields, 'url')
+    return { type, ...fields }
+  }
+  if (type === 'serial') {
+    requireText(fields, 'path')
+    return { type, ...fields }
+  }
+  requireText(fields, 'host')
+  return { type, ...fields }
+}
+
+async function dispatchToolCall (toolName: string, args: ToolArgs) {
   const store = window.store
   switch (toolName) {
     case 'add_theme':
@@ -742,9 +815,11 @@ async function dispatchToolCall (toolName, args, options) {
     case 'update_setting':
       return JSON.stringify(await updateSetting(args))
     case 'send_terminal_command': {
+      requireText(args, 'command')
+      requireText(args, 'tabId')
       store.mcpSendTerminalCommand(args)
       const idleResult = await store.mcpWaitForTerminalIdle({
-        tabId: args.tabId || store.activeTabId,
+        tabId: args.tabId,
         timeout: 30000,
         lines: 100
       })
@@ -759,51 +834,50 @@ async function dispatchToolCall (toolName, args, options) {
     case 'get_active_tab':
       return JSON.stringify(store.mcpGetActiveTab())
     case 'switch_tab':
+      requireText(args, 'tabId')
       return JSON.stringify(store.mcpSwitchTab(args))
     case 'close_tab':
+      requireText(args, 'tabId')
       return JSON.stringify(store.mcpCloseTab(args))
     case 'list_bookmarks': {
       if (args.ids !== undefined && (!Array.isArray(args.ids) || !args.ids.every(id => typeof id === 'string'))) {
         throw new Error('Expected a list of bookmark IDs')
       }
-      const ids = args.ids && new Set(args.ids)
+      const ids = args.ids && new Set<unknown>(args.ids)
       const bookmarks = store.mcpListBookmarks()
       const matches = ids ? bookmarks.filter(b => ids.has(b.id)) : bookmarks
       return JSON.stringify(matches.map(b => ({ ...b, type: getBookmarkType(b) })), redactCredential)
     }
     case 'list_bookmark_groups':
       return JSON.stringify(store.mcpListBookmarkGroups())
-    case 'edit_bookmark':
-      return JSON.stringify(editBookmark(args, options))
-    case 'delete_bookmarks':
-      return JSON.stringify(deleteBookmarks(args, options))
-    case 'get_bookmark_edit_schema':
-      return JSON.stringify(getBookmarkEditSchema(args, options))
     case 'open_bookmark':
-      return JSON.stringify(store.mcpOpenBookmark(args))
-    case 'add_bookmark': {
-      const { type } = args
-      const typeFields = args[type] || {}
-      return JSON.stringify(await store.mcpAddBookmark({ type, ...typeFields }))
-    }
+      if (typeof args.id !== 'string' && typeof args.id !== 'number') throw new Error('Expected a bookmark ID')
+      return JSON.stringify(store.mcpOpenBookmark({ id: args.id }))
+    case 'add_bookmark':
+      return JSON.stringify(await store.mcpAddBookmark(connectionArgs(args)))
     case 'export_bookmarks':
       return JSON.stringify(store.mcpExportBookmarks(args))
-    case 'open_tab': {
-      const { type } = args
-      const typeFields = args[type] || {}
-      return JSON.stringify(store.mcpOpenTab({ type, ...typeFields }))
-    }
+    case 'open_tab':
+      return JSON.stringify(store.mcpOpenTab(connectionArgs(args)))
     case 'sftp_list':
+      requireText(args, 'remotePath')
       return JSON.stringify(await store.mcpSftpList(args))
     case 'sftp_stat':
+      requireText(args, 'remotePath')
       return JSON.stringify(await store.mcpSftpStat(args))
     case 'sftp_read_file':
+      requireText(args, 'remotePath')
       return JSON.stringify(await store.mcpSftpReadFile(args))
     case 'sftp_del':
+      requireText(args, 'remotePath')
       return JSON.stringify(await store.mcpSftpDel(args))
     case 'sftp_upload':
+      requireText(args, 'remotePath')
+      requireText(args, 'localPath')
       return JSON.stringify(await store.mcpSftpUpload(args))
     case 'sftp_download':
+      requireText(args, 'remotePath')
+      requireText(args, 'localPath')
       return JSON.stringify(await store.mcpSftpDownload(args))
     case 'sftp_transfer_list':
       return JSON.stringify(store.mcpSftpTransferList())
@@ -814,14 +888,19 @@ async function dispatchToolCall (toolName, args, options) {
     case 'cancel_terminal_command':
       return JSON.stringify(store.mcpCancelTerminalCommand(args))
     case 'set_terminal_keepalive':
-      return JSON.stringify(store.mcpSetTerminalKeepalive(args))
+      if (typeof args.enabled !== 'boolean') throw new Error('Expected a boolean for enabled')
+      return JSON.stringify(store.mcpSetTerminalKeepalive({ ...args, enabled: args.enabled }))
     case 'run_background_command':
+      requireText(args, 'command')
       return JSON.stringify(store.mcpRunBackgroundCommand(args))
     case 'get_background_task_status':
+      requireText(args, 'taskId')
       return JSON.stringify(await store.mcpGetBackgroundTaskStatus(args))
     case 'get_background_task_log':
+      requireText(args, 'taskId')
       return JSON.stringify(await store.mcpGetBackgroundTaskLog(args))
     case 'cancel_background_task':
+      requireText(args, 'taskId')
       return JSON.stringify(await store.mcpCancelBackgroundTask(args))
     default:
       throw new Error(`Unknown agent tool: ${toolName}`)

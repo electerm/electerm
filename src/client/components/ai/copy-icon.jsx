@@ -8,7 +8,7 @@ const e = window.translate
  * @param {Object} props
  * @param {string} props.text - text to copy
  * @param {string} props.className - extra class for positioning
- * @param {string} props.title - tooltip title
+ * @param {string} [props.title] - tooltip title
  */
 export default function CopyIcon ({ text, className = '', title }) {
   function handleCopy (evt) {
