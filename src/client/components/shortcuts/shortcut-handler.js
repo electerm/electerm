@@ -5,9 +5,7 @@ import {
 } from './terminal-key-combo.js'
 import { backspaceSequence, shiftEnterSequence } from '../../common/terminal-key-sequences.js'
 import { getShortcutValue, shortcutDefinitions } from './shortcut-utils.js'
-import {
-  isMacJs
-} from '../../common/constants'
+import { isMacJs } from '../../common/platform.js'
 import keyControlPressed from '../../common/key-control-pressed.js'
 
 // keys this handler sends itself never reach the terminal's onData, so pass
@@ -117,8 +115,8 @@ function isInAntdInput () {
   return activeElement && activeElement.classList.contains('shortcut-input')
 }
 
-export function shortcutExtend (Cls) {
-  Cls.prototype.handleKeyboardEvent = function (event) {
+export const shortcutHandlers = {
+  handleKeyboardEvent (event) {
     const {
       ctrlKey,
       shiftKey,
@@ -252,14 +250,10 @@ export function shortcutExtend (Cls) {
     }
 
     return true
-  }
-  return Cls
-}
+  },
 
-export function shortcutDescExtend (Cls) {
-  Cls.prototype.getShortcut = function (name) {
+  getShortcut (name) {
     const definition = shortcutDefinitions.find(d => d.name === name)
     return getShortcutValue(definition, this.props.config.shortcuts)
   }
-  return Cls
 }

@@ -26,7 +26,7 @@ import {
   CloseOutlined
 } from '@ant-design/icons'
 import logoSvg from '@electerm/electerm-resource/res/imgs/electerm.svg?raw'
-import { shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
+import { shortcutHandlers } from '../shortcuts/shortcut-handler.js'
 import { terminalRemoteLabel } from '../../common/constants'
 import * as appWindow from '../../services/window.js'
 import MenuRender from './sys-menu.jsx'
@@ -34,6 +34,8 @@ import MenuRender from './sys-menu.jsx'
 const e = window.translate
 
 class MenuBtn extends PureComponent {
+  getShortcut = shortcutHandlers.getShortcut
+
   state = {
     opened: false
   }
@@ -231,4 +233,4 @@ class MenuBtn extends PureComponent {
   }
 }
 
-export default shortcutDescExtend(MenuBtn)
+export default MenuBtn
