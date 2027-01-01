@@ -1,4 +1,4 @@
-import { action } from 'manate'
+import { action as manateAction, type writeEmitter } from 'manate'
 import {
   leftSidePanelWidthKey,
   leftSideBarOpenKey,
@@ -11,10 +11,17 @@ import {
 import * as ls from '../common/safe-local-storage'
 import { refsStatic, getTerminalRef } from '../components/common/ref'
 
+// Manate's bound export loses the generic signature of the emitter method.
+const action: typeof writeEmitter.action = manateAction
+
+interface InfoTerminal {
+  isActiveTerminal(): boolean
+  handleShowInfo(): void
+}
+
 export default {
   // The footer info icon is a toggle: the same click opens and closes the
   // panel, so the trigger never has to be hunted down in the panel header.
-  /** @type {() => void} */
   toggleInfoPanel: action(function () {
     const { store } = window
     const isOpen = store.rightPanelVisible && store.rightPanelTab === 'info'
@@ -25,7 +32,6 @@ export default {
     }
   }),
 
-  /** @type {() => void} */
   openInfoPanel: action(function () {
     const { store } = window
     store.rightPanelVisible = true
@@ -36,11 +42,12 @@ export default {
   openInfoPanelAction () {
     const { store } = window
     // Only a tab that's still starting or switching panes needs a retry.
-    const term = getTerminalRef(store.activeTabId)
+    const term: InfoTerminal | undefined = getTerminalRef(store.activeTabId)
     if (term?.isActiveTerminal()) return term.handleShowInfo()
     setTimeout(() => {
       if (store.rightPanelVisible && store.rightPanelTab === 'info') {
-        getTerminalRef(store.activeTabId)?.handleShowInfo()
+        const active: InfoTerminal | undefined = getTerminalRef(store.activeTabId)
+        active?.handleShowInfo()
       }
     }, 300)
   },
@@ -48,7 +55,7 @@ export default {
   // Both panel widths are desktop-only preferences: on mobile the panel is a
   // full-width drawer whose width is fixed, so a drag (or any other caller)
   // must not overwrite the desktop value that is still in localStorage.
-  setLeftSidePanelWidth (v) {
+  setLeftSidePanelWidth (v: number) {
     if (window.store.isMobile) {
       return
     }
@@ -67,12 +74,12 @@ export default {
     }
   },
 
-  setAddPanelWidth (v) {
+  setAddPanelWidth (v: number) {
     ls.setItem(addPanelWidthLsKey, v)
     window.store.addPanelWidth = v
   },
 
-  setRightSidePanelWidth (v) {
+  setRightSidePanelWidth (v: number) {
     if (window.store.isMobile) {
       return
     }
@@ -85,7 +92,7 @@ export default {
   // more here because pinned and unpinned are visibly different modes — the
   // unpinned panel is an overlay that clears the footer, the pinned one is a
   // full-height dock.
-  setRightPanelPinned (v) {
+  setRightPanelPinned (v: boolean) {
     ls.setItem(rightPanelPinnedKey, v + '')
     window.store.rightPanelPinned = v
   },
@@ -95,7 +102,7 @@ export default {
   // like the right panel pin — the footer trigger has to keep landing where the
   // user last put the panel, or the choice would only survive until the next
   // reload.
-  setCmdHistoryInRightPanel (v) {
+  setCmdHistoryInRightPanel (v: boolean) {
     ls.setItem(cmdHistoryInRightPanelKey, v + '')
     window.store.cmdHistoryInRightPanel = v
   },
@@ -131,7 +138,8 @@ export default {
     if (store.rightPanelTab === 'cmdHistory') {
       store.rightPanelVisible = false
     }
-    refsStatic.get('CmdHistory')?.openPopover()
+    const history: { openPopover(): void } | undefined = refsStatic.get('CmdHistory')
+    history?.openPopover()
   },
 
   // The quick command panel has the same two homes as the cmd history one, and
@@ -139,7 +147,7 @@ export default {
   // side panel. The footer popup is not a popover but a floating box driven by
   // store.openQuickCommandBar, so "docked" is expressed by the preference alone
   // and the box itself decides which of its two forms to render.
-  setQuickCommandsInRightPanel (v) {
+  setQuickCommandsInRightPanel (v: boolean) {
     ls.setItem(quickCommandsInRightPanelKey, v + '')
     window.store.quickCommandsInRightPanel = v
   },

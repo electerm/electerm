@@ -6,8 +6,7 @@ import { debounce } from 'lodash-es'
 import { getTerminalRef } from '../components/common/ref'
 
 export default {
-  /** @type {(delta: number) => void} */
-  zoomTerminal: debounce(function (delta) {
+  zoomTerminal: debounce(function (delta: number) {
     const term = getTerminalRef(window.store.activeTabId)
     if (!term) {
       return

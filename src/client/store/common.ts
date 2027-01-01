@@ -6,25 +6,33 @@ import { settingSyncId } from '../common/constants/settings.ts'
 import { refsStatic, getTerminalRef } from '../components/common/ref'
 import { requireTermOfUse } from '../common/term-of-use'
 import * as appWindow from '../services/window.ts'
+import type { StoreState } from './init-state'
+import type { StoreConfig } from '../types/platform'
+import type { ExitAction } from '../types/ipc'
+
+type StoreUpdate = Partial<StoreState> & { screenWidth?: number, screenHeight?: number }
 
 const e = window.translate
 const { assign } = Object
 
+function getLangName (lang: string = window.store?.config.language || window.initLanguage || 'en_us') {
+  return window.et.langs?.find(item => item.id === lang)?.name
+}
+
 export default {
-  storeAssign (updates) {
+  storeAssign (updates: StoreUpdate) {
     assign(window.store, updates)
   },
 
-  onError (e) {
+  onError (e: unknown) {
     handleError(e)
   },
 
-  updateConfig (ext) {
+  updateConfig (ext: Partial<StoreConfig>) {
     window.store.setConfig(ext)
   },
 
-  /** @type {() => Promise<void> | undefined} */
-  onResize: debounce(async function () {
+  onResize: debounce(async function (): Promise<void> {
     const { width, height } = await appWindow.getScreenSize()
     const isMaximized = appWindow.isMaximized()
     const w = window.innerWidth
@@ -65,11 +73,11 @@ export default {
     window.store.termSearchOpen = opening
   },
 
-  setState (name, value) {
-    window.store['_' + name] = JSON.stringify(value)
+  setState (name: string, value: unknown) {
+    Reflect.set(window.store, '_' + name, JSON.stringify(value))
   },
 
-  setSettingItem (v) {
+  setSettingItem (v: StoreState['settingItem']): void {
     if (v && v.id === settingSyncId) {
       return requireTermOfUse('sync', () => {
         window.store.settingItem = v
@@ -78,11 +86,11 @@ export default {
     window.store.settingItem = v
   },
 
-  setTermSearchOption (update) {
+  setTermSearchOption (update: Partial<StoreState['_termSearchOptions']>) {
     Object.assign(window.store._termSearchOptions, update)
   },
 
-  beforeExit (evt) {
+  beforeExit (evt: Event) {
     const { confirmBeforeExit } = window.store.config
     if (
       (confirmBeforeExit &&
@@ -90,15 +98,14 @@ export default {
       window.store.isTransporting
     ) {
       evt.returnValue = false
-      let mod = null
-      mod = Modal.confirm({
+      const mod = Modal.confirm({
         onCancel: () => {
           window.confirmExit = false
           mod.destroy()
         },
         onOk: () => {
           window.confirmExit = true
-          window.store[window.exitFunction]()
+          if (window.exitFunction) window.store[window.exitFunction]()
         },
         title: e('quit'),
         okText: e('ok'),
@@ -108,9 +115,8 @@ export default {
     }
   },
 
-  beforeExitApp (evt, name) {
-    let mod = null
-    mod = Modal.confirm({
+  beforeExitApp (evt: unknown, name: ExitAction) {
+    const mod = Modal.confirm({
       onCancel: () => {
         appWindow.cancelExit()
         mod.destroy()
@@ -129,20 +135,16 @@ export default {
     window.store.openResolutionEdit = !window.store.openResolutionEdit
   },
 
-  setTerminalInfos (arr) {
+  setTerminalInfos (arr: string[]) {
     window.store.setConfig({
       terminalInfos: arr
     })
   },
 
-  getLangName (
-    lang = window.store?.config.language || window.initLanguage || 'en_us'
-  ) {
-    return window.et.langs?.find(item => item.id === lang)?.name
-  },
+  getLangName,
 
   getLangNames () {
-    return window.et.langs.map(d => d.name)
+    return window.et.langs?.map(d => d.name) || []
   },
 
   clearHistory () {

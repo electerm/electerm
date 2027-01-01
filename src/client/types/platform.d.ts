@@ -112,6 +112,7 @@ export interface ClientEnvironment extends IconPaths {
   restoreWindow?: boolean
   versionFile?: string
   widgetRegistryUrl?: string
+  openBookmarkWithAIMode?: boolean
   commonWs?: CommonSocket
   wsOpened?: boolean
   openFileSocket?(session: FileSession, channel: SessionChannel): Promise<FileSocket>
@@ -121,15 +122,13 @@ export interface ClientEnvironment extends IconPaths {
 
 export type NewAIConfig = Omit<typeof import('../components/ai/ai-config-props.js').aiConfigDefaults, 'languageAI'> & { languageAI: string | undefined }
 
-export interface StoreConfig extends SocketConfig {
+type Defaults = typeof import('../common/default-setting').default
+
+export interface StoreConfig extends SocketConfig, Partial<Defaults> {
+  zoom?: number
   activeAIConfigId?: string | number
-  useSystemTitleBar?: boolean
-  hideIP?: boolean
-  onlyShowTitleInTab?: boolean
-  enableGlobalProxy?: boolean
   proxy?: unknown
   language?: string
-  agentCompletionNotification?: boolean
   syncSetting?: { githubGistId?: string, giteeGistId?: string }
 }
 
@@ -148,12 +147,12 @@ export interface PendingStoreMethods extends Omit<ThemeStore, 'terminalThemes'> 
   getTerminalThemes(): readonly import('../common/terminal-theme').TerminalTheme[]
   newAIConfig(): NewAIConfig
   delTab(id: string): void
-  getProxySetting(): string
-  onError(error: unknown): void
-  triggerResize(): void
-  zoom(level?: number, plus?: boolean, zoomOnly?: boolean): void
   getThemeConfig(): EffectiveTheme['themeConfig']
   getUiThemeConfig(): EffectiveTheme['uiThemeConfig']
+  getBookmarkGroupsTotal(): StoreState['bookmarkGroups']
+  openSettingModal(): void
+  setConfig(updates: Partial<StoreConfig>): void
+  setLayout(layout: string): void
   getSidebarList(tab: SettingName): StoreRecord[]
 }
 
