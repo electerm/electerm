@@ -8,7 +8,7 @@ async function checkClientPackage (clientDir) {
   // Vite canonicalizes importer paths (including /tmp on macOS).
   clientDir = realpathSync(clientDir)
   const input = readdirSync(clientDir, { recursive: true })
-    .filter(file => /\.(?:[cm]js|[jt]sx?)$/.test(file) && !file.endsWith('.d.ts'))
+    .filter(file => /\.(?:cjs|m[jt]s|[jt]sx?)$/.test(file) && !/\.d\.m?ts$/.test(file))
     .map(file => resolve(clientDir, file))
 
   await build({

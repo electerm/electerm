@@ -9,7 +9,7 @@ const base = {
 }
 
 test('effective background follows UI main until the terminal explicitly overrides it', async () => {
-  const { resolveTheme } = await import('../../client/common/resolve-theme.js')
+  const { resolveTheme } = await import('../../client/common/resolve-theme.ts')
   assert.equal(resolveTheme(base).themeConfig.background, '#fff')
   assert.equal(resolveTheme({ themeConfig: base.themeConfig }).themeConfig.background, '#333')
   const overrides = { uiThemeConfig: { main: '#222' } }

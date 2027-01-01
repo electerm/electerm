@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 
 const loadRunner = () => import('../../client/components/terminal/automation/step-runner.js')
 const loadGroup = () => import('../../client/components/terminal/automation/ask-group.js')
-const loadSteps = () => import('../../client/common/quick-command-steps.js')
+const loadSteps = () => import('../../client/common/quick-command-steps.ts')
 
 const tick = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms))
 

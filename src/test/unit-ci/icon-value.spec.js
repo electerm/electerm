@@ -12,7 +12,7 @@ before(async () => {
     normalizeIcon,
     iconMimeType,
     builtinIconValue
-  } = await import('../../client/common/icon-value.js'))
+  } = await import('../../client/common/icon-value.ts'))
 })
 
 describe('bookmark icon values', () => {

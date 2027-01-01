@@ -96,7 +96,7 @@ describe('title bar window options', () => {
   })
 
   test('startup colors match the built-in renderer themes', async () => {
-    const { defaultTheme, defaultThemeLight } = await import('../../client/common/theme-defaults.js')
+    const { defaultTheme, defaultThemeLight } = await import('../../client/common/theme-defaults.ts')
     for (const { id, uiThemeConfig } of [defaultTheme(), defaultThemeLight()]) {
       const { color, symbolColor } = getOverlayColors(uiThemeConfig)
       assert.deepEqual(await getStartupTheme(id), {

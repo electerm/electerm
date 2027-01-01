@@ -1,6 +1,26 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
+test('the drop indicator switches sides only past the midpoint and clears both edges', async () => {
+  const { isDropAfterHalf, setDropIndicator, clearDropIndicator } = await import('../../client/common/drop-position.ts')
+  const classes = new Set(['tab'])
+  const el = {
+    classList: {
+      add: name => classes.add(name),
+      remove: (...names) => names.forEach(name => classes.delete(name))
+    },
+    getBoundingClientRect: () => ({ left: 10, top: 8, width: 60, height: 30 })
+  }
+  const pointer = { clientX: 40, clientY: 24 }
+  setDropIndicator(el, isDropAfterHalf(pointer, el, true))
+  assert.deepEqual([...classes], ['tab', 'dnd-before'])
+  setDropIndicator(el, isDropAfterHalf(pointer, el))
+  assert.deepEqual([...classes], ['tab', 'dnd-after'])
+  clearDropIndicator(el)
+  assert.deepEqual([...classes], ['tab'])
+  assert.equal(isDropAfterHalf(pointer, null), false)
+})
+
 async function fixture (t) {
   const { startTabDrag, endTabDrag, dropTab } = await import('../../client/components/tabs/on-tab-drop.js')
   const tabs = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, batch: i === 3 ? 1 : 0 }))

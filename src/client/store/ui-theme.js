@@ -3,7 +3,7 @@
  */
 
 import { defaultTheme } from '../common/theme-defaults'
-import { resolveTheme } from '../common/resolve-theme.js'
+import { resolveTheme } from '../common/resolve-theme.ts'
 
 export default {
   // Always read the unmodified theme here, including when a hook is active.

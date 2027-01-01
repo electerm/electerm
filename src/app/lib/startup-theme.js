@@ -1,5 +1,5 @@
 // Only these three colors are needed before the renderer loads. Keep the
-// built-ins in sync with client/common/theme-defaults.js (covered by tests).
+// built-ins in sync with client/common/theme-defaults.ts (covered by tests).
 const dark = { main: '#121214', 'main-dark': '#000000', text: '#dddddd' }
 const light = { main: '#ededed', 'main-dark': '#cccccc', text: '#555555' }
 

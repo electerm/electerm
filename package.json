@@ -15,7 +15,7 @@
     "prepare-test": "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i -E playwright@1.64.1 --no-save && npm i -E @playwright/test@1.64.1 --no-save",
     "postinstall": "node src/build/bin/post-install",
     "lint": "./node_modules/.bin/standard --verbose && npm run lint:ts",
-    "lint:ts": "standard --verbose --parser @typescript-eslint/parser \"src/client/**/*.{ts,tsx}\"",
+    "lint:ts": "standard --verbose --parser @typescript-eslint/parser \"src/client/**/*.{ts,tsx,mts}\"",
     "typecheck": "tsc -p tsconfig.client.json",
     "fix": "./node_modules/.bin/standard --fix && npm run lint:ts -- --fix",
     "test": "npm run test1 && npm run test2",

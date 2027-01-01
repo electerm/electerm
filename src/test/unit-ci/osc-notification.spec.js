@@ -2,7 +2,7 @@ const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 const { Terminal } = require('@xterm/headless')
 
-const load = () => import('../../client/common/osc-notification.js')
+const load = () => import('../../client/common/osc-notification.ts')
 
 // Runs the real xterm parser and records bells and messages in order.
 async function run (...chunks) {

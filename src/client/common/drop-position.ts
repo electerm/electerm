@@ -9,12 +9,16 @@
  * last item, so the insertion index can reach `length`
  * (append) instead of being capped at `length - 1`.
  *
- * @param {Object} e         native drag event (needs clientX/clientY)
- * @param {HTMLElement} el   resolved drop target element
- * @param {boolean} horizontal  true for horizontal lists (e.g. tabs)
- * @returns {boolean} true => insert the dragged item after the target
+ * @param e         native drag event (needs clientX/clientY)
+ * @param el   resolved drop target element
+ * @param horizontal  true for horizontal lists (e.g. tabs)
+ * @returns true => insert the dragged item after the target
  */
-export function isDropAfterHalf (e, el, horizontal = false) {
+export function isDropAfterHalf (
+  e: Pick<MouseEvent, 'clientX' | 'clientY'>,
+  el: globalThis.Element | null | undefined,
+  horizontal = false
+) {
   if (!el) {
     return false
   }
@@ -37,10 +41,10 @@ const DROP_AFTER_CLS = 'dnd-after'
  * second half => bottom edge (insert after)
  * Used together with the `.dnd-before` / `.dnd-after` CSS rules.
  *
- * @param {HTMLElement} el   resolved drop target element
- * @param {boolean} insertAfter  result of isDropAfterHalf()
+ * @param el   resolved drop target element
+ * @param insertAfter  result of isDropAfterHalf()
  */
-export function setDropIndicator (el, insertAfter) {
+export function setDropIndicator (el: globalThis.Element | null | undefined, insertAfter: boolean) {
   if (!el) {
     return
   }
@@ -51,7 +55,7 @@ export function setDropIndicator (el, insertAfter) {
 /**
  * Remove any directional drop indicator from the target element.
  */
-export function clearDropIndicator (el) {
+export function clearDropIndicator (el?: globalThis.Element | null) {
   if (!el) {
     return
   }

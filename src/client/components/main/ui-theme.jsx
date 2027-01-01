@@ -5,7 +5,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import eq from 'fast-deep-equal'
 import isColorDark from '../../common/is-color-dark'
-import { darker } from '../../common/ui-theme-color.mjs'
+import { darker } from '../../common/ui-theme-color.mts'
 
 const themeDomId = 'theme-css'
 

@@ -6,8 +6,8 @@ import { rendererTypes } from '../../../common/constants.js'
 import { isWin } from '../../../common/platform.js'
 import { fileUrlToPath } from '../local-path-links.js'
 import { refsStatic } from '../../common/ref.js'
-import keyControlPressed from '../../../common/key-control-pressed.js'
-import { listenOscNotifications } from '../../../common/osc-notification.js'
+import keyControlPressed from '../../../common/key-control-pressed.ts'
+import { listenOscNotifications } from '../../../common/osc-notification.ts'
 
 /**
  * How many matches the search addon highlights (and reports) at once. Its

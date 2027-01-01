@@ -8,6 +8,11 @@
 const escapedNegation = '\\!'
 const negation = '!'
 
+interface SearchKeywords {
+  include: readonly string[]
+  exclude: readonly string[]
+}
+
 export function parseSearchKeywords (keyword = '') {
   const tokens = String(keyword || '')
     .trim()
@@ -30,17 +35,17 @@ export function parseSearchKeywords (keyword = '') {
   }
 }
 
-export function hasSearchKeywords ({ include, exclude }) {
+export function hasSearchKeywords ({ include, exclude }: SearchKeywords) {
   return include.length > 0 || exclude.length > 0
 }
 
-export function matchesSearchKeywords (text, { include, exclude }) {
+export function matchesSearchKeywords (text: string, { include, exclude }: SearchKeywords) {
   const lowerText = String(text || '').toLowerCase()
   return include.every(term => lowerText.includes(term.toLowerCase())) &&
     exclude.every(term => !lowerText.includes(term.toLowerCase()))
 }
 
-export function getHighlightRanges (text, keywords) {
+export function getHighlightRanges (text: string, keywords: readonly string[]) {
   if (!text || !keywords.length) return []
   const lowerText = text.toLowerCase()
   const matchEnds = new Uint32Array(lowerText.length)
@@ -56,7 +61,7 @@ export function getHighlightRanges (text, keywords) {
 
   // Match in the lowercased title, but return offsets into the displayed title.
   // One original character can cover multiple lowercase code units (İ → i̇).
-  const ranges = []
+  const ranges: Array<{ start: number, end: number }> = []
   const sameLength = lowerText.length === text.length
   let originalStart = 0
   let lowerStart = 0

@@ -51,7 +51,7 @@ import {
   getRightClickBehavior,
   rightClickBehaviors,
   shouldOpenContextMenu
-} from '../../../common/right-click-behavior.js'
+} from '../../../common/right-click-behavior.ts'
 
 // the select-text overlay; its own native selection must stay out of the
 // terminal gesture layer

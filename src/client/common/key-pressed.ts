@@ -2,7 +2,9 @@
  * check if given key is pressed
  */
 
-export default (e, key, type) => {
+type KeyEvent = Pick<globalThis.KeyboardEvent, 'key' | 'code' | 'type'> | Pick<Event, 'type'>
+
+export default (e: KeyEvent, key: string, type?: string) => {
   const keyPressed = 'key' in e
     ? e.code.toLowerCase() === key.toLowerCase()
     : false

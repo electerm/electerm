@@ -4,7 +4,7 @@ const assert = require('node:assert/strict')
 let getOscTitle
 
 before(async () => {
-  const mod = await import('../../client/common/osc-title.js')
+  const mod = await import('../../client/common/osc-title.ts')
   getOscTitle = mod.getOscTitle
 })
 

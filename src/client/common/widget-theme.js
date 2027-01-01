@@ -1,5 +1,5 @@
-import { defaultTheme } from './theme-defaults.js'
-import { resolveTheme } from './resolve-theme.js'
+import { defaultTheme } from './theme-defaults.ts'
+import { resolveTheme } from './resolve-theme.ts'
 
 const fields = defaultTheme()
 const hex = /^#(?:[\da-f]{3}|[\da-f]{6})$/i

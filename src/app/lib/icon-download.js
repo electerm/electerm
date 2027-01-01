@@ -22,7 +22,7 @@ const MAX_ICON_SIZE = 512 * 1024
 const REQUEST_TIMEOUT = 10000
 const MAX_REDIRECTS = 3
 
-// formats an <img> can show, mirrored in src/client/common/icon-value.js
+// formats an <img> can show, mirrored in src/client/common/icon-value.ts
 const EXTENSIONS = [
   'svg',
   'png',

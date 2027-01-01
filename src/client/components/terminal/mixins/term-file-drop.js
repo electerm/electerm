@@ -1,4 +1,4 @@
-import { terminalDropUploads, terminalDropFiles } from '../../../common/terminal-drop-uploads.js'
+import { terminalDropUploads, terminalDropFiles } from '../../../common/terminal-drop-uploads.ts'
 import message from '../../common/message'
 import { getFilePath, isUnsafeFilename } from '../../../common/file-drop-utils.js'
 import { quoteCmdPath, quotePosixShellArg, sanitizeTerminalCwd, shellName } from '../ssh-reload-state.js'

@@ -1,4 +1,4 @@
-export function getReverseColor (hex) {
+export function getReverseColor (hex: string) {
   // Check if the input is a valid hex color code
   if (!/^#[0-9a-fA-F]{6}$/.test(hex)) {
     return '#0088cc'

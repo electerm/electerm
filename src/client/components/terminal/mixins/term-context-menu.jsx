@@ -12,7 +12,7 @@ import { isAIDisabled } from '../../../common/ai-feature.js'
 import {
   getRightClickBehavior,
   rightClickBehaviors
-} from '../../../common/right-click-behavior.js'
+} from '../../../common/right-click-behavior.ts'
 import {
   isMouseTrackingActive,
   shouldForwardRightClick

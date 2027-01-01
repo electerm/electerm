@@ -1,13 +1,18 @@
 import { statusMap, terminalFtpType, terminalRdpType } from './constants/connection.js'
 import { canUseNativeRdp } from './platform.js'
 
+interface SessionTab {
+  isTransporting?: boolean
+  type?: string
+  nativeRdp?: boolean
+  status?: string
+  sftpCreated?: boolean
+}
+
 /**
  * Would closing this tab end something: a live session or a file transfer?
- *
- * @param {object} tab
- * @returns {boolean}
  */
-export function isTabInUse (tab) {
+export function isTabInUse (tab: SessionTab) {
   if (tab.isTransporting) return true
   // The external RDP client keeps running without its tab.
   if (tab.type === terminalRdpType && tab.nativeRdp && canUseNativeRdp()) return false

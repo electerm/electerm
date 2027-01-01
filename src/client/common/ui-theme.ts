@@ -19,7 +19,7 @@ const defaultUiThemeStylus = `
 
 export function getUiThemeConfig (conf = defaultUiThemeStylus) {
   const lines = conf.split('\n').filter(line => line.trim())
-  return lines.reduce((p, line) => {
+  return lines.reduce<Record<string, string>>((p, line) => {
     const [k, v] = line.trim().replace('--', '').split(' ')
     if (k && v) {
       return {
@@ -33,11 +33,9 @@ export function getUiThemeConfig (conf = defaultUiThemeStylus) {
 
 /**
  * convert themeText to themeConfig object
- * @param {string} themeTxt
- * @return {object}
  */
-export const convertTheme = (themeTxt) => {
-  return themeTxt.split('\n').reduce((prev, line) => {
+export const convertTheme = (themeTxt: string) => {
+  return themeTxt.split('\n').reduce<{ name: string, themeConfig: Record<string, string> }>((prev, line) => {
     let [key = '', value = ''] = line.split('=')
     key = key.trim()
     value = value.trim()

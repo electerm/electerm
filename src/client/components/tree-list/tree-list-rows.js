@@ -3,7 +3,7 @@ import {
   parseSearchKeywords,
   hasSearchKeywords,
   matchesSearchKeywords
-} from '../../common/search-keywords.js'
+} from '../../common/search-keywords.ts'
 
 // Prefix the row kind so numeric IDs cannot collide with arbitrary text IDs
 // in keyboard navigation, click selection or React's virtual list keys.

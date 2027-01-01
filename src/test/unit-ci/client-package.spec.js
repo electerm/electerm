@@ -20,7 +20,9 @@ test('electerm-react client modules build within the published source tree', asy
 test('electerm-react keeps the original public JS paths and exports', async t => {
   const staged = path.join(tempRoot(t), 'client')
   await stageClientPackage(path.resolve(__dirname, '../../client'), staged)
-  assert.equal(fs.readdirSync(staged, { recursive: true }).some(f => /\.tsx?$/.test(f)), false)
+  assert.equal(fs.readdirSync(staged, { recursive: true }).some(f => /\.(?:mts|tsx?)$/.test(f)), false)
+  const colors = await import(pathToFileURL(path.join(staged, 'common/ui-theme-color.mjs')))
+  assert.equal(colors.darker('#121214', 0.3), '#0d0d0e')
   const parser = await import(pathToFileURL(path.join(staged, 'common/parse-widget-log.js')))
   assert.equal(parser.default, parser.parseWidgetLog)
   assert.deepEqual(parser.default(''), { logs: [], events: [] })
@@ -51,15 +53,18 @@ test('staging rewrites JS imports of TypeScript without changing asset names or 
   const staged = path.join(root, 'client')
   fs.mkdirSync(source)
   const entry = `export { text } from './text.ts'
+export { suffix } from './suffix.mts'
 export const filename = './text.ts'
 export const lazy = () => import('./view.tsx')`
   fs.writeFileSync(path.join(source, 'entry.js'), entry)
+  fs.writeFileSync(path.join(source, 'suffix.mts'), "export const suffix: string = '!'")
   fs.writeFileSync(path.join(source, 'text.ts'), "export const text: string = 'ok'")
   fs.writeFileSync(path.join(source, 'view.tsx'), 'export default () => <span />')
   fs.writeFileSync(path.join(source, 'panel.jsx'), "import { text } from './text.ts'; export default () => <p>{text}</p>")
   await stageClientPackage(source, staged)
   const module = await import(pathToFileURL(path.join(staged, 'entry.js')))
   assert.equal(module.text, 'ok')
+  assert.equal(module.suffix, '!')
   assert.equal(module.filename, './text.ts')
   assert.match(fs.readFileSync(path.join(staged, 'entry.js'), 'utf8'), /import\(['"]\.\/view\.jsx['"]\)/)
   assert.match(fs.readFileSync(path.join(staged, 'panel.jsx'), 'utf8'), /from ['"]\.\/text\.js['"]/)

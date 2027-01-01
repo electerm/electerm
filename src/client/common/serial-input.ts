@@ -8,15 +8,12 @@ const bases = { hex: 16, dec: 10, bin: 2 }
 const digits = { hex: /^[0-9a-f]+$/i, dec: /^[0-9]+$/, bin: /^[01]+$/ }
 
 /**
- * @param {string} text
- * @param {'hex'|'dec'|'bin'|'ascii'} format
- * @return {number[]} bytes
  * @throws on invalid input
  */
-export function parseSerialInput (text, format) {
+export function parseSerialInput (text: string, format: keyof typeof bases | 'ascii') {
   if (format === 'ascii') {
-    const s = text.replace(/\\(x[0-9a-fA-F]{2}|[rnt\\])/g, (m, c) => {
-      const map = { r: '\r', n: '\n', t: '\t', '\\': '\\' }
+    const s = text.replace(/\\(x[0-9a-fA-F]{2}|[rnt\\])/g, (m, c: string) => {
+      const map: Record<string, string> = { r: '\r', n: '\n', t: '\t', '\\': '\\' }
       return map[c] ?? String.fromCharCode(parseInt(c.slice(1), 16))
     })
     return [...s].map(c => {
@@ -43,7 +40,7 @@ export function parseSerialInput (text, format) {
     }
     // hex without separators: 1B410D
     const parts = format === 'hex' && t.length > 2
-      ? t.match(/.{1,2}/g)
+      ? t.match(/.{1,2}/g) ?? []
       : [t]
     for (const p of parts) {
       const b = parseInt(p, base)

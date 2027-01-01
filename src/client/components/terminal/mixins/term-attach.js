@@ -1,5 +1,5 @@
 import { debounce } from 'lodash-es'
-import { shouldMarkUnseenOutput } from '../../../common/tab-attention.js'
+import { shouldMarkUnseenOutput } from '../../../common/tab-attention.ts'
 import message from '../../common/message'
 import { notification } from '../../common/notification'
 import AttachAddon from '../attach-addon-custom.js'

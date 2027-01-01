@@ -7,7 +7,7 @@ module.exports = exports.default = {
   // keep scrolling tmux/vim history while plain drags stay local selections.
   mouseEventsRequireAlt: false,
   // 'context' | 'paste' | 'passthrough' — see
-  // src/client/common/right-click-behavior.js
+  // src/client/common/right-click-behavior.ts
   rightClickBehavior: 'context',
   ctrlOrMetaOpenTerminalLink: false,
   ...defaultSettings,

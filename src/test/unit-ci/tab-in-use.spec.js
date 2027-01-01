@@ -4,7 +4,7 @@ const assert = require('node:assert/strict')
 test('only tabs with a live session or a file transfer are in use', async t => {
   global.window = { et: {}, pre: { isWin: true } }
   t.after(() => { delete global.window })
-  const { isTabInUse } = await import('../../client/common/tab-in-use.js')
+  const { isTabInUse } = await import('../../client/common/tab-in-use.ts')
   const cases = [
     ['connected', { status: 'success' }, true],
     ['connecting', { status: 'processing' }, false],
