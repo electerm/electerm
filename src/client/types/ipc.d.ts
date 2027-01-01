@@ -1,3 +1,6 @@
+import type { Attachment, StartupTables } from './database'
+import type { DbName } from '../common/db-names'
+
 export type Dictionary = Partial<Record<string, string>>
 export type StartupTheme = Record<'main' | 'main-dark' | 'text', string>
 
@@ -49,6 +52,7 @@ interface SyncCommands extends SyncHelpers {
   isMaximized(): boolean
   isSystemTitleBar(): boolean
   isSecondInstance(): boolean
+  getStorageKey(): string
   getInitTime(): number
   getLoadTime(): { initTime: number, loadTime?: never } | { initTime?: never, loadTime: number }
   setLoadTime(ms: number): void
@@ -65,6 +69,11 @@ export interface WindowSize {
 }
 
 interface AsyncCommands {
+  loadInitData(names: readonly DbName[]): StartupTables | undefined
+  saveAIChatImageTurn(row: { _id: string, chatSessionId: string, attachments: readonly Attachment[] }): { attachments: Attachment[] } | undefined
+  windowStorage(snapshot?: Record<string, string | null>): unknown
+  encryptAsync(data: string, pass: string): string
+  decryptAsync(data: string, pass?: string | null): string
   getScreenSize(): { width: number, height: number }
   setWindowSize(size: WindowSize): void
   setTitle(title: string): void

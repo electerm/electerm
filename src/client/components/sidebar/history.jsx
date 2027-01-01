@@ -7,7 +7,7 @@ import { auto } from 'manate/react'
 import { UnorderedListOutlined } from '@ant-design/icons'
 import SwitchLabel from '../common/switch'
 import HistoryItem from './history-item'
-import { getItemJSON, setItemJSON } from '../../common/safe-local-storage.js'
+import { getItemJSON, setItemJSON } from '../../common/safe-local-storage.ts'
 import '../setting-panel/list.styl'
 
 const SORT_BY_FREQ_KEY = 'electerm-history-sort-by-frequency'

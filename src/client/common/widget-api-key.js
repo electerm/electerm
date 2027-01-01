@@ -20,7 +20,7 @@
  */
 
 import { nanoid } from 'nanoid'
-import { safeGetItem, safeSetItem } from './safe-local-storage.js'
+import { safeGetItem, safeSetItem } from './safe-local-storage.ts'
 
 const KEY_PREFIX = 'widget-api-key:'
 

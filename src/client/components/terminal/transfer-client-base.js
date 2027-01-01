@@ -3,7 +3,7 @@
  * Provides common functionality for UI interactions and server communication
  */
 
-import { chooseSaveDirectory } from '../../common/choose-save-folder.js'
+import { chooseSaveDirectory } from '../../common/choose-save-folder.ts'
 import { openDialog } from '../../services/dialogs.ts'
 import { checkWritableDirectory } from '../../common/check-writable-directory.ts'
 import { getLocalFileInfo } from '../sftp/file-read.js'

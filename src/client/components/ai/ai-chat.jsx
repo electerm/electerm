@@ -25,7 +25,7 @@ import {
   aiConfigWikiLink,
   aiChatModeLsKey
 } from '../../common/constants'
-import { getItem, setItem } from '../../common/safe-local-storage.js'
+import { getItem, setItem } from '../../common/safe-local-storage.ts'
 import { requestAgentNotificationPermission } from '../../common/ai-feature'
 import HelpIcon from '../common/help-icon'
 import { refsStatic } from '../common/ref'

@@ -6,7 +6,7 @@ export function isJSONArray (str = '') {
   return str.startsWith('[')
 }
 
-export async function encodeSyncData (items, pass, dataName) {
+export async function encodeSyncData (items: readonly unknown[], pass: string | null | undefined, dataName: string) {
   const str = JSON.stringify(items)
   if (pass && encryptedDataNames.has(dataName)) {
     return window.pre.runGlobalAsync('encryptAsync', str, pass)
@@ -14,7 +14,7 @@ export async function encodeSyncData (items, pass, dataName) {
   return str
 }
 
-export async function decryptSyncData (str, pass, dataName) {
+export async function decryptSyncData (str: string, pass: string | null | undefined, dataName: string) {
   if (!str) return str
   if (isJSONArray(str)) {
     if (pass && encryptedDataNames.has(dataName)) {

@@ -9,7 +9,7 @@
 import { decObj } from './pass-enc.ts'
 import type { DataId } from './bookmark-types'
 
-interface StoredRow {
+export interface StoredRow {
   _id: DataId
   id?: DataId
   password?: string
@@ -24,12 +24,12 @@ type Item<Row extends StoredRow> = Row extends StoredRow
     }
   : never
 
-interface InitTable {
+export interface InitTable {
   rows?: readonly StoredRow[] | null
   order?: readonly DataId[] | null
 }
 
-interface InitPayload<Tables> {
+export interface InitPayload<Tables> {
   tables?: Tables | null
   lastDataUpdateTime?: number | null
 }

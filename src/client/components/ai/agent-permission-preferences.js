@@ -1,4 +1,4 @@
-import { getItem, safeGetItemJSON, safeSetItemOnce } from '../../common/safe-local-storage.js'
+import { getItem, safeGetItemJSON, safeSetItemOnce } from '../../common/safe-local-storage.ts'
 import { normalizeAgentApprovalMode, normalizeAgentCommandAllowlist } from './agent-permissions.js'
 
 export const permissionSaveError = 'Couldn’t save this permission setting.'

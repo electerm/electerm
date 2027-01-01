@@ -9,7 +9,7 @@ before(async () => {
   global.window = {}
   const stubs = {
     '../components/terminal/idle-shell.js': 'export const getIdleShellType = async () => window.shell',
-    '../../common/choose-save-folder.js': 'export const chooseSaveDirectory = async () => "manual"',
+    '../../common/choose-save-folder.ts': 'export const chooseSaveDirectory = async () => "manual"',
     '../sftp/file-read.js': 'export const getLocalFileInfo = async () => ({})'
   }
   const hook = registerHooks({

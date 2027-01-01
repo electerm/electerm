@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { safeGetItem, safeSetItem } from '../../common/safe-local-storage.js'
+import { safeGetItem, safeSetItem } from '../../common/safe-local-storage.ts'
 
 export const CUSTOM_EDITOR_COMMAND_LS_KEY = 'customEditorCommand'
 export const CUSTOM_EDITOR_AUTO_OPEN_LS_KEY = 'customEditorAutoOpen'
