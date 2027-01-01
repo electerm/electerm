@@ -400,11 +400,16 @@ describe('AI Config and Suggestions', function () {
       const compare = client.locator('.setting-wrap').getByText(e('compare'), { exact: true })
       const suggestion = client.locator('.sync-suggest-action')
       await compare.click()
-      await expect(suggestion).toHaveCount(1)
-      await expect(suggestion).toContainText(e('download'))
       const diff = client.locator('.sync-diff-text')
       await expect(diff).toContainText(`${e('remote')}: ? ${e('triggers')}`)
       await expect(diff).not.toContainText(e('error'))
+      await expect(suggestion).toHaveCount(0)
+      // A transfer applies to every selected table. Narrow the selection
+      // to the complete collection before expecting a direction.
+      await client.evaluate(() => window.store.setConfig({ dataSyncSelected: 'aiConfigs' }))
+      await expect(diff).toHaveCount(0)
+      await compare.click()
+      await expect(suggestion).toContainText(e('download'))
       const changeFolder = webdavServerUrl => window.store.updateSyncSetting({ webdavServerUrl })
       await client.evaluate(changeFolder, webdav.url + '/other')
       await expect(suggestion).toHaveCount(0)

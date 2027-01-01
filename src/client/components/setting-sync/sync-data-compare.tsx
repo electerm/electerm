@@ -54,6 +54,10 @@ export default function SyncDataCompare ({ syncType }: { syncType: SyncType }) {
     triggers: e('triggers') || 'triggers'
   }
 
+  // Transfer buttons replace the whole selection. Only suggest a direction
+  // when every table was readable and no IDs would be lost on that side.
+  const canDownload = diffs.every(item => !item.encrypted && item.onlyLocal === 0)
+  const canUpload = diffs.every(item => !item.encrypted && item.onlyServer === 0)
   const lines = diffs.map(item => {
     const displayName = nameMap[item.name] || item.name
     if (item.encrypted) {
@@ -64,15 +68,9 @@ export default function SyncDataCompare ({ syncType }: { syncType: SyncType }) {
     }
     const localCount = item.localCount
     const serverCount = item.serverCount
-    // A provider may omit tables it cannot read. Show the known count
-    // without recommending a transfer for the unavailable one.
-    const diff = serverCount === null ? 0 : serverCount - localCount
     let action = ''
-    if (diff > 0) {
-      action = e('download') || 'download'
-    } else if (diff < 0) {
-      action = e('upload') || 'upload'
-    }
+    if (canDownload) action = e('download') || 'download'
+    if (canUpload) action = e('upload') || 'upload'
     return {
       text: `${e('remote') || 'remote'}: ${serverCount ?? '?'} ${displayName}, ${e('local') || 'local'}: ${localCount} ${displayName}`,
       action
