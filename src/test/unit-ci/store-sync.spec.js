@@ -20,7 +20,7 @@ async function setup () {
   }
   const window = { store, et: { isWebApp: true }, pre: { osInfo: () => [] } }
   const createSyncMethods = await load('sync', window, {
-    '../common/constants': { packInfo: {}, syncTypes: { github: 'github' }, settingMap: {} },
+    '../common/constants': { packInfo: {}, syncTypes: { github: 'github', webdav: 'webdav' }, settingMap: {} },
     '../common/db': { getData: () => order },
     '../common/fetch-from-server': async ({ func, args }) => {
       if (func === 'update') captured.upload = args[1].files
@@ -114,4 +114,15 @@ test('preview rejects duplicate effective IDs the same way as download and permi
   const { comparison: [preview] } = await store.previewServerDataWithCompare('github')
   assert.equal(preview.common, 2)
   assert.equal(preview.onlyServer, 3)
+})
+
+test('WebDAV preview needs readable data and accepts a collection without a status file', async () => {
+  const { store, captured } = await setup()
+  store.getSyncToken = () => 'fixture'
+  const { comparison } = await store.previewServerDataWithCompare('webdav')
+  assert.equal(comparison[0].common, 5)
+  for (const reply of [{ files: {} }, { files: { 'quickCommands.order.json': { content: '[]' } } }, { error: 'unavailable' }]) {
+    captured.reply = reply
+    await assert.rejects(store.previewServerDataWithCompare('webdav'), /No remote data/)
+  }
 })

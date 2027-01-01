@@ -510,7 +510,12 @@ export default function createSyncMethods () {
       const { store } = window
       const pass = store.getSyncPassword(type)
       const { names } = store.getDataSyncNames()
-      const serverGist = await store.previewServerData(type)
+      const { files } = await store.previewServerData(type) || {}
+      // WebDAV can return an empty file map when every read failed. Never
+      // suggest writing over a destination without a readable snapshot.
+      if (!files || (!store.syncServerStatus[type] && !names.some(name => files[`${name}.json`]?.content))) {
+        throw new Error('No remote data available for comparison')
+      }
 
       // Compare data
       const comparison = []
@@ -523,7 +528,7 @@ export default function createSyncMethods () {
         localData[n] = localItems
 
         // Get server data
-        const content = serverGist?.files?.[`${n}.json`]?.content
+        const content = files[`${n}.json`]?.content
         const { serverItems, encrypted, serverPreview } = await previewRows(content, pass, n)
         serverData[n] = serverItems
 

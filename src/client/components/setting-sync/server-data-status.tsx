@@ -22,6 +22,7 @@ export default function ServerDataStatus (props: { type: SyncType, status?: Serv
   const canSync = token && (gistId || type === 'custom' || type === 'cloud' || type === syncTypes.webdav)
 
   async function handleReload () {
+    setShowCompare(false)
     setLoading(true)
     await store.previewServerData(type)
       .catch(store.onError)

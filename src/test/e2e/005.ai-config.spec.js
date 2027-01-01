@@ -409,6 +409,11 @@ describe('AI Config and Suggestions', function () {
       const error = client.locator('.sync-diff-text[role=alert]')
       await expect(error).toContainText(e('error'))
       await expect(error).not.toContainText('private')
+      webdav.files.clear()
+      await compare.locator('..').locator('.anticon-reload').click()
+      await expect(error).toHaveCount(0)
+      await compare.click()
+      await expect(error).toContainText(e('error'))
       await expect(suggestion).toHaveCount(0)
     } finally {
       await webdav.close()
