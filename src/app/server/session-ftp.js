@@ -53,7 +53,7 @@ async function copyEntry (base, remotePath, client, destination) {
       }
       return
     }
-    if (item.type === FileType.SymbolicLink && (destination || current !== remotePath)) {
+    if (item.type === FileType.SymbolicLink) {
       throw new Error(`Cannot copy through an FTP link: ${current}`)
     }
     if (current === remotePath) return item
@@ -182,15 +182,27 @@ class Ftp extends TerminalBase {
       if (source === '/' || dest === source || dest.startsWith(source + '/')) {
         throw new Error(`Cannot copy ${source} into itself: ${dest}`)
       }
-      let base = path.dirname(source)
-      while (base !== '/' && !dest.startsWith(base + '/')) base = path.dirname(base)
-      const item = await copyEntry(base, source, sourceClient, false)
+      const item = await listedEntry(source, sourceClient)
+      // A single file only needs access to its two containing folders.
+      // Their common ancestor may disallow LIST entirely.
+      let base = path.dirname(dest)
+      if (item.type === FileType.Directory) {
+        const parent = path.dirname(source)
+        base = parent
+        while (base !== '/' && !dest.startsWith(base + '/')) base = path.dirname(base)
+        if (base !== parent) await copyEntry(base, parent, sourceClient, false)
+      }
       let target = dest
       let existing = await copyEntry(base, dest, sourceClient, true)
       if (existing?.type === FileType.Directory) {
         target = path.join(dest, path.basename(source))
         if (target === source) throw new Error(`Cannot copy ${source} onto itself`)
         existing = await copyEntry(dest, target, sourceClient, true)
+      }
+      if (existing && item.type !== FileType.Directory && path.basename(source) === path.basename(target)) {
+        const sourceParent = await this.realpath(path.dirname(source), sourceClient)
+        const targetParent = await this.realpath(path.dirname(target), sourceClient)
+        if (sourceParent === targetParent) throw new Error(`Cannot copy ${source} onto itself`)
       }
       // Finish discovering the source before creating any output. Even if
       // the server aliases the destination, it cannot grow the traversal.

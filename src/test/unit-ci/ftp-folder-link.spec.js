@@ -148,6 +148,7 @@ test('copy checks the final name inside existing destination folders', async () 
   const writes = []
   ftp.copyFile = client.ensureDir = async path => { writes.push(path) }
   await assert.rejects(ftp.cp('/site/index.html', '/site/'), /onto itself/)
+  await assert.rejects(ftp.cp('/www/index.html', '/site/index.html'), /onto itself/)
   const list = client.list
   client.list = async path => {
     if (path === '/') return [...await list(path), { name: 'dest', type: 2 }]
@@ -222,6 +223,23 @@ test('copy still transfers file links as files', async () => {
   ftp.copyFile = async (from, to) => copies.push([from, to])
   await ftp.cp('/link.txt', '/site')
   assert.deepEqual(copies, [['/link.txt', '/site/link.txt']])
+})
+
+test('a file in an open linked folder can be copied without listing its ancestors', async () => {
+  const { ftp, client } = createFtp()
+  const list = client.list
+  client.list = async path => {
+    if (path === '/') throw new FTPError({ code: 550, message: 'Root listing denied' })
+    return list(path)
+  }
+  const copies = []
+  ftp.copyFile = async (from, to) => copies.push([from, to])
+  await ftp.cp('/www/index.html', '/backup/index.html')
+  await ftp.cp('/site/index.html', '/backup/other.html')
+  assert.deepEqual(copies, [
+    ['/www/index.html', '/backup/index.html'],
+    ['/site/index.html', '/backup/other.html']
+  ])
 })
 
 test('opening a link enters a folder and edits a file', async () => {
