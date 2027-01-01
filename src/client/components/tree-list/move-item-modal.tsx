@@ -13,7 +13,9 @@ import { auto } from 'manate/react'
 const action: typeof writeEmitter.action = manateAction
 const e = window.translate
 
-const rootId = '__root__'
+// Normalization gives empty IDs a new ID. Any nonempty string, including
+// "__root__", can name a real imported destination.
+const rootId = ''
 
 interface Props {
   store: Pick<StoreState, 'openMoveModal' | 'moveItem' | 'moveItemIsGroup' | 'bookmarkGroups'>
@@ -28,11 +30,12 @@ function filterTreeData (data: GroupNode[], searchText: string) {
 
   function filterNodes (nodes: GroupNode[]): GroupNode[] {
     return nodes.reduce<GroupNode[]>((acc, node) => {
-      const title = node.key === rootId ? e('ROOT') : node.title
-      const titleStr = typeof title === 'string' ? title.toLowerCase() : ''
+      const title = typeof node.title === 'string'
+        ? node.title
+        : node.key === rootId ? e('ROOT') : ''
       const children = node.children ? filterNodes(node.children) : []
 
-      if (titleStr.includes(lowerSearch) || children.length > 0) {
+      if (title.toLowerCase().includes(lowerSearch) || children.length > 0) {
         acc.push({
           ...node,
           children: children.length > 0 ? children : node.children
@@ -126,7 +129,7 @@ export default auto(function MoveItemModal (props: Props) {
 
     const group = bookmarkGroups.find((item): item is StoredBookmarkGroup =>
       typeof item !== 'string' && item.id === groupId)
-    if (!group && groupId !== rootId) {
+    if (!group && (!moveItemIsGroup || groupId !== rootId)) {
       return
     }
     // Find and update the original parent group
@@ -134,7 +137,7 @@ export default auto(function MoveItemModal (props: Props) {
     if (currentParentGroup) {
       currentParentGroup[membership] = (currentParentGroup[membership] || []).filter(id => id !== moveItem.id)
     }
-    if (!group || groupId === rootId) {
+    if (!group) {
       delete moveItem.level
       return onCancelMoveItem()
     }
