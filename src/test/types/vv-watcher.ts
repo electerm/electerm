@@ -33,3 +33,13 @@ details.clock?.watcher.interval.toFixed()
 details.clock?.state?.output.toUpperCase()
 // @ts-expect-error An active watcher might not have a result yet.
 details.clock?.state.output.toUpperCase()
+
+if (file.ok) {
+  const options: { port?: string, viewOnly?: true } = {}
+  const tab = vvToTab(file, options)
+  tab.port satisfies string | number | undefined
+  // @ts-expect-error The default port is numeric when the override is absent.
+  tab.port?.toUpperCase()
+  // @ts-expect-error The file may retain its default false value.
+  tab.viewOnly satisfies true | undefined
+}

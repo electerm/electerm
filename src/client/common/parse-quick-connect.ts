@@ -29,7 +29,9 @@ export type DefaultsByType = Partial<Record<string, Record<string, unknown>>>
 
 // opts can replace even familiar fields like port or url. Only type and host
 // are protected, and Remote additionally validates its port and room fields.
-export type ParsedQuickConnect = Record<string, unknown> & (
+type Overridable = 'port' | 'username' | 'user' | 'password' | 'url' | 'path' | 'baudRate' |
+  'remoteRoom' | 'remoteFingerprint'
+export type ParsedQuickConnect = Record<string, unknown> & Partial<Record<Overridable, unknown>> & (
   | { type: 'serial' | 'web', host?: never }
   | { type: Exclude<Protocol, 'serial' | 'http' | 'https' | 'electerm-remote'>, host: string }
   | { type: 'electerm-remote', host: string, port: number, remoteRoom?: string, remoteFingerprint?: string }

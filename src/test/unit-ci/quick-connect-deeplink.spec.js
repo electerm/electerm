@@ -517,6 +517,14 @@ test('a copied VNC bookmark keeps an @ in its password', async () => {
   assert.deepEqual({ username, password, host, port }, { username: 'user', password: 'p@ss', host: 'example.com', port: 5901 })
 })
 
+test('a non-string web URL from imported options cannot be serialized', async () => {
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
+  const { parseQuickConnect } = await import('../../client/common/parse-quick-connect.ts')
+  const link = parseQuickConnect('https://test.invalid?opts={"url":12,"extra":1}')
+  assert.equal(link.url, 12)
+  assert.equal(stringifyQuickConnect(link), '')
+})
+
 test('a web URL keeps an @ in its path', async () => {
   const client = await import('../../client/common/parse-quick-connect.ts')
   for (const parse of [parseQuickConnect, client.parseQuickConnect]) {

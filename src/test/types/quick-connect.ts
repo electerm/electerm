@@ -29,3 +29,11 @@ stringifyQuickConnect({ host: 'server', port: '22', futureSetting: { nested: tru
 stringifyQuickConnect({ host: 123 })
 // @ts-expect-error The defaultAuthType option is a boolean.
 parseQuickConnect(input, { defaultAuthType: 'password' })
+
+if (parsed?.type === 'web') {
+  // @ts-expect-error Raw JSON options can override the URL with a non-string.
+  stringifyQuickConnect(parsed)
+  if (typeof parsed.url === 'string') {
+    stringifyQuickConnect({ type: parsed.type, url: parsed.url })
+  }
+}

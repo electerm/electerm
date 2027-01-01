@@ -116,7 +116,7 @@ export function stringifyQuickConnect (bookmark: QuickConnectBookmark = {}) {
 
   // web: the url already is the whole address, only the extras need carrying
   if (type === 'web') {
-    return url ? appendOpts(url, bookmark, type) : ''
+    return typeof url === 'string' && url ? appendOpts(url, bookmark, type) : ''
   }
 
   if (!STRINGIFY_PROTOCOLS.includes(type)) {
