@@ -585,6 +585,35 @@ test('the bookmark editor can save after a peer imports a sparse backup', async 
   }
 })
 
+test('the bookmark editor restores the default folder after a peer removes every folder', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const [first, second] = await twoWindows(app)
+    await second.waitForFunction(() => window.store.autoSyncReady)
+    await first.evaluate(() => {
+      window.store.setItems('bookmarks', [])
+      window.store.setItems('bookmarkGroups', [])
+    })
+    await second.waitForFunction(() => !window.store.bookmarkGroups.length)
+    await second.evaluate(() => window.store.onNewSsh())
+    await second.locator('#ssh-form_host').fill('recovered.example')
+    await second.locator('#ssh-form_username').fill('tester')
+    const save = await second.evaluate(() => window.translate('saveAndCreateNew'))
+    await second.locator('#ssh-form .bf-actions').getByText(save, { exact: true }).click()
+    await expect(second.locator('#ssh-form_host')).toHaveValue('')
+    await second.evaluate(() => window.store.hideSettingModal())
+    for (const page of [second, first]) {
+      await expect.poll(() => page.evaluate(() => {
+        const { bookmarks, bookmarkGroups } = window.store
+        const id = bookmarks.find(item => item.host === 'recovered.example')?.id
+        return bookmarkGroups.filter(group => group.bookmarkIds.includes(id)).map(group => group.id)
+      })).toEqual(['default'])
+    }
+  } finally {
+    await app.close()
+  }
+})
+
 test('saving history after a peer clears every folder restores the default folder', async () => {
   const app = await electron.launch(appOptions)
   try {

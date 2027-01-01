@@ -3,7 +3,9 @@ import {
   InputNumber,
   Input,
   Radio,
-  Button
+  Button,
+  type FormInstance,
+  type RadioChangeEvent
 } from 'antd'
 import {
   formItemLayout,
@@ -14,13 +16,13 @@ import {
   SaveOutlined
 } from '@ant-design/icons'
 import RenderAuth from './render-auth-ssh'
-import {
-  authTypeMap
-} from '../../../common/constants'
+import type { AuthType } from '../../../common/constants/connection'
+import type { BookmarkFormValues, BookmarkHop } from '../../../types/bookmark-form'
+import type { ClientStore } from '../../../types/platform'
 import { useState } from 'react'
 import { AgentIdentityField } from './ssh-agent'
 import { sshFormValues } from '../../../common/ssh-auth-fields.ts'
-import { authLabel } from './ssh-auth-type-selector.tsx'
+import { authLabel, authTypes as allAuthTypes, selectedAuthType } from './ssh-auth-type-selector.tsx'
 import BookmarkSelect from './bookmark-select'
 
 const FormItem = Form.Item
@@ -28,23 +30,33 @@ const RadioButton = Radio.Button
 const RadioGroup = Radio.Group
 const e = window.translate
 
-export default function ConnectionHoppingForm (props) {
+export interface HopFormProps {
+  store: Pick<ClientStore, 'bookmarks' | 'bookmarkGroups' | 'profiles'>
+  initialValues: BookmarkHop
+  formChild?: FormInstance<BookmarkHop>
+  onFinish: (hop: BookmarkHop) => void
+  authTypes?: readonly AuthType[]
+  trim?: (value: string) => string
+  isEdit?: boolean
+}
+
+export default function ConnectionHoppingForm (props: HopFormProps) {
   const {
     store,
     initialValues,
     onFinish,
-    authTypes: authTypesProp,
+    authTypes = allAuthTypes,
     trim,
     isEdit
   } = props
   // Each edit dialog needs a fresh store, including unmounted agent overrides.
-  const [formChild] = Form.useForm(props.formChild)
-  const [authType, setAuthType] = useState(initialValues.authType || authTypeMap.password)
+  const [formChild] = Form.useForm<BookmarkHop>(props.formChild)
+  const [authType, setAuthType] = useState(() => selectedAuthType(initialValues.authType))
   const [dirty, setDirty] = useState(false)
   // Match session-hop: for RDP/VNC the final hop is the SSH destination.
   // An appended hop becomes that destination and inherits no agent settings.
-  const agentDefaults = Form.useWatch(bookmark => {
-    let destination = bookmark
+  const agentDefaults = Form.useWatch((bookmark: BookmarkFormValues) => {
+    let destination: BookmarkHop | undefined = bookmark
     if (bookmark.type === 'rdp' || bookmark.type === 'vnc') {
       if (!isEdit) return
       const hops = bookmark.connectionHoppings
@@ -53,8 +65,8 @@ export default function ConnectionHoppingForm (props) {
     return { sshAgent: destination?.sshAgent, useSshAgent: destination?.useSshAgent }
   }, { preserve: true })
 
-  function onChangeAuthType (e) {
-    setAuthType(e.target.value)
+  function onChangeAuthType (e: RadioChangeEvent) {
+    setAuthType(selectedAuthType(e.target.value))
   }
 
   function onSubmit () {
@@ -67,12 +79,10 @@ export default function ConnectionHoppingForm (props) {
   }
 
   // called on a successful (validated) submit; clears the flash
-  function onFinishLocal (data) {
+  function onFinishLocal (data: BookmarkHop) {
     setDirty(false)
     onFinish(data)
   }
-
-  const authTypes = authTypesProp || Object.keys(authTypeMap).map(k => k)
 
   const treeProps = {
     bookmarks: store.bookmarks.filter(d => {

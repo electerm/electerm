@@ -151,6 +151,7 @@ interface AsyncCommands {
   doUpgrade(): unknown
   initCommandLine(): CommandLine | false | undefined
   loadSshConfig(): Record<string, unknown>[]
+  lookup(host: string): string[]
   checkHost(host: string, port: string | number): { ok: boolean, ping: boolean, port: boolean, error?: string }
   listAgentIdentities(socket?: string): SshAgentListing | undefined
   changeSshProvider(action: 'load' | 'unload', pin?: string): boolean | undefined

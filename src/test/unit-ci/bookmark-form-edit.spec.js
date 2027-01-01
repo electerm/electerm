@@ -115,3 +115,27 @@ test('repeated form saves can revert to defaults without rewriting untouched jum
   assert.deepEqual(bookmarkEditFields(initial, saved, connectionKeys), { title: 'Changed', color: '#123456' })
   assert.deepEqual(bookmarkEditFields(saved, initial, connectionKeys), { title: original.title, color: displayed.color })
 })
+
+test('saving a bookmark updates only changed group memberships and preserves ID types', async () => {
+  const { assignBookmarkGroup } = await import('../../client/components/bookmark-form/common/edit-fields.ts')
+  const selected = { id: 7, bookmarkIds: [1, 1] }
+  const previous = { id: '7', bookmarkIds: ['1', 1, '1'] }
+  const untouched = { id: 'default', bookmarkIds: [2] }
+  const originalIds = untouched.bookmarkIds
+  const rows = [previous, selected, untouched]
+  const createDefault = () => ({ id: 'default', bookmarkIds: [] })
+  assignBookmarkGroup(rows, '1', 7, createDefault)
+  assert.deepEqual(selected.bookmarkIds, ['1', 1])
+  assert.deepEqual(previous.bookmarkIds, [1])
+  assert.equal(untouched.bookmarkIds, originalIds)
+  const saved = selected.bookmarkIds
+  assignBookmarkGroup(rows, '1', 7, createDefault)
+  assert.equal(selected.bookmarkIds, saved)
+  assignBookmarkGroup(rows, '1', 'removed', createDefault)
+  assert.deepEqual(untouched.bookmarkIds, ['1', 2])
+  assert.deepEqual(selected.bookmarkIds, [1])
+  const empty = []
+  assignBookmarkGroup(empty, '1', 7, createDefault)
+  assignBookmarkGroup(empty, 1, 7, createDefault)
+  assert.deepEqual(empty, [{ id: 'default', bookmarkIds: [1, '1'] }])
+})

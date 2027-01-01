@@ -1,12 +1,19 @@
 import { useState } from 'react'
 import { Button, Modal, Space } from 'antd'
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
-import QuickCommandForm from '../../quick-commands/quick-commands-form-elem'
-import { bookmarkCommandLabel } from '../../../common/quick-command-steps'
+import type { QuickCommand } from '../../../store/init-state'
+import QuickCommandForm from '../../quick-commands/quick-commands-form-elem.jsx'
+import { bookmarkCommandLabel } from '../../../common/quick-command-steps.ts'
 
 const e = window.translate
 
-function commandSummary (item) {
+interface Props {
+  value?: readonly QuickCommand[]
+  onChange?: (commands: QuickCommand[]) => void
+  quickCommandTags?: readonly string[]
+}
+
+function commandSummary (item: QuickCommand) {
   const steps = item.commands || []
   if (steps.length > 1) {
     return `${e('steps')} (${steps.length})`
@@ -15,19 +22,19 @@ function commandSummary (item) {
   return step?.command || step?.key || step?.text || item.command
 }
 
-export default function BookmarkQuickCommands ({ value, onChange, quickCommandTags }) {
+export default function BookmarkQuickCommands ({ value, onChange, quickCommandTags }: Props) {
   const commands = value || []
-  const [editingIndex, setEditingIndex] = useState(null)
-  const editing = commands[editingIndex]
+  const [editingIndex, setEditingIndex] = useState<number | null>(null)
+  const editing = editingIndex === null ? undefined : commands[editingIndex]
   const close = () => setEditingIndex(null)
 
-  function save (update) {
+  function save (update: QuickCommand) {
     if (editing) {
       const next = { ...editing, ...update }
       delete next.command
-      onChange(commands.map((item, index) => index === editingIndex ? next : item))
+      onChange?.(commands.map((item, index) => index === editingIndex ? next : item))
     } else {
-      onChange([...commands, update])
+      onChange?.([...commands, update])
     }
     close()
   }
@@ -52,7 +59,7 @@ export default function BookmarkQuickCommands ({ value, onChange, quickCommandTa
                 danger
                 aria-label={`${e('del')} ${name}`}
                 icon={<DeleteOutlined />}
-                onClick={() => onChange(commands.filter((_, i) => i !== index))}
+                onClick={() => onChange?.(commands.filter((_, i) => i !== index))}
               />
             </Space>
           </div>

@@ -5,7 +5,9 @@ import {
   Radio,
   Space,
   Button,
-  Tooltip
+  Tooltip,
+  type FormInstance,
+  type FormItemProps
 } from 'antd'
 import {
   PlusOutlined,
@@ -14,7 +16,19 @@ import {
   UserOutlined
 } from '@ant-design/icons'
 import { formItemLayout, tailFormItemLayout } from '../../../common/form-layout'
+import type { BookmarkFormValues } from '../../../types/bookmark-form'
 import { useState } from 'react'
+
+export type Tunnel = NonNullable<BookmarkFormValues['sshTunnels']>[number]
+
+interface Props {
+  formChild: FormInstance<Tunnel>
+  initialValues: Tunnel
+  onFinish: (tunnel: Tunnel) => void
+  isEdit?: boolean
+  submitLabel?: string
+  disabled?: boolean
+}
 
 export const defaultInitialValues = {
   sshTunnel: 'forwardLocalToRemote',
@@ -22,7 +36,7 @@ export const defaultInitialValues = {
   sshTunnelLocalHost: '127.0.0.1',
   sshTunnelRemotePort: 12300,
   sshTunnelRemoteHost: '127.0.0.1'
-}
+} satisfies Tunnel
 
 const FormItem = Form.Item
 const {
@@ -35,18 +49,18 @@ const e = window.translate
 // tunnel listens and where it points at. The two socks variants are the ones
 // that only have a listening side - dynamicForward on our machine,
 // remoteDynamicForward on the server.
-const needsRemoteRow = (sshTunnel) => sshTunnel !== 'dynamicForward'
-const needsLocalRow = (sshTunnel) => sshTunnel !== 'remoteDynamicForward'
-const portRules = [{
+const needsRemoteRow = (sshTunnel: string) => sshTunnel !== 'dynamicForward'
+const needsLocalRow = (sshTunnel: string) => sshTunnel !== 'remoteDynamicForward'
+const portRules: FormItemProps['rules'] = [{
   required: true,
   type: 'integer',
   min: 1,
   max: 65535,
   // Older bookmarks can supply a string until the user edits the port.
-  transform: value => typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
+  transform: (value: unknown) => typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
 }]
 
-export default function SshTunnelForm (props) {
+export default function SshTunnelForm (props: Props) {
   const {
     formChild,
     initialValues,
@@ -81,12 +95,12 @@ export default function SshTunnelForm (props) {
   }
 
   // called on a successful (validated) submit; clears the flash
-  function onFinishLocal (data) {
+  function onFinishLocal (data: Tunnel) {
     setDirty(false)
     onFinish(data)
   }
 
-  function renderSshTunnelFlow (direction) {
+  function renderSshTunnelFlow (direction: 'localToRemote' | 'remoteToLocal') {
     const localToRemote = direction === 'localToRemote'
     const middle = localToRemote ? e('local') : e('remote')
     const last = localToRemote ? e('remote') : e('local')

@@ -45,6 +45,18 @@ function getInitialValues (data) {
   }
 }
 
+/**
+ * @param {{
+ *   formData: import('../../store/init-state').QuickCommand,
+ *   quickCommandTags?: readonly string[],
+ *   onSave: (update: import('../../store/init-state').QuickCommand) => void,
+ *   children?: import('react').ReactNode,
+ *   requireCommand?: boolean,
+ *   disableSubmit?: boolean,
+ *   saveContainer?: HTMLElement | null,
+ *   onMissingAIConfig?: () => void
+ * }} props
+ */
 export default function QuickCommandForm ({
   formData, quickCommandTags = [], onSave, children, requireCommand, disableSubmit, saveContainer, onMissingAIConfig
 }) {

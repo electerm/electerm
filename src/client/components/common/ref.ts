@@ -10,6 +10,7 @@ import type { TransferTerminal } from '../../store/mcp-zmodem'
 import type { InfoTerminal } from '../../store/panels'
 import type { FilePane, TerminalPane } from '../../store/tab-move'
 import type { PendingTabMove, TerminalSnapshot } from '../../types/tab-move'
+import type BookmarkFromHistoryModal from '../bookmark-form/bookmark-from-history-modal'
 import type { ConfirmTransfer } from '../setting-sync/transfer-confirmation'
 
 // The store only needs the public actions on a mounted component. Keep these
@@ -66,6 +67,7 @@ interface StaticRefs {
   // or an iteration over the entire map requires narrowing at the caller.
   [key: string]: unknown
   'bookmarks-scroll-position': number
+  'bookmark-from-history-modal': Pick<BookmarkFromHistoryModal, 'show'>
   AIChat: ChatPanel
   CmdHistory: { openPopover(): void }
   upgrade: { appUpdateCheck(manual?: boolean): void }

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import Modal from './modal'
 import BookmarkTreeSelect from '../bookmark-form/tree-select'
+import type { DataId } from '../../common/bookmark-types'
 
 const e = window.translate
 
@@ -10,8 +11,8 @@ interface MultiSelectModalProps {
 }
 
 const MultiSelectModal = ({ onClose, open }: MultiSelectModalProps) => {
-  const [checkedKeys, setCheckedKeys] = useState<string[]>([])
-  const [expandedKeys, setExpandedKeys] = useState<string[]>([])
+  const [checkedKeys, setCheckedKeys] = useState<DataId[]>([])
+  const [expandedKeys, setExpandedKeys] = useState<DataId[]>([])
   if (!open) {
     return null
   }

@@ -1,7 +1,6 @@
 /**
  * Bookmark watcher editor.
- * Controlled component: props { value, onChange }, so it works as an antd Form
- * field (see ./watchers-field.jsx) exactly like the trigger editor does.
+ * Form.Item injects value and onChange in fields.tsx.
  *
  * A watcher belongs to the bookmark: it is copied onto the tab when the session
  * starts, and shown in the monitor bar / info panel of that session only.
@@ -17,14 +16,35 @@ import {
   normalizeWatchers,
   normalizeWatcherInterval,
   parseWatcherCommand,
-  watcherName
-} from '../../../common/custom-watcher'
-import uid from '../../../common/uid'
+  watcherName,
+  type Watcher
+} from '../../../common/custom-watcher.ts'
+import uid from '../../../common/uid.ts'
+import type { BookmarkFormValues } from '../../../types/bookmark-form'
 import './watchers.styl'
 
 const e = window.translate
 
-function emptyWatcher () {
+interface Props {
+  value?: BookmarkFormValues['watchers']
+  onChange?: (watchers: Watcher[]) => void
+}
+
+interface WatcherActions {
+  onEdit: (watcher: Watcher) => void
+  onDelete: (id: string) => void
+  onToggle: (id: string, enabled: boolean) => void
+}
+
+interface WatcherFormProps {
+  initial: Watcher
+  onSubmit: (watcher: Watcher | null) => void
+  onCancel: () => void
+}
+
+type ParsedCommand = ReturnType<typeof parseWatcherCommand>
+
+function emptyWatcher (): Watcher {
   return {
     id: uid(),
     name: '',
@@ -34,7 +54,7 @@ function emptyWatcher () {
   }
 }
 
-function rowClassName (watcher) {
+function rowClassName (watcher: Watcher) {
   if (watcher.enabled) {
     return 'watcher-row'
   }
@@ -42,7 +62,7 @@ function rowClassName (watcher) {
 }
 
 // Rewrite one entry in place, keeping the order the user arranged.
-function replaceWatcher (list, id, make) {
+function replaceWatcher (list: readonly Watcher[], id: string, make: (item: Watcher) => Watcher) {
   return list.map(item => {
     if (item.id !== id) {
       return item
@@ -51,7 +71,7 @@ function replaceWatcher (list, id, make) {
   })
 }
 
-function upsertWatcher (list, watcher) {
+function upsertWatcher (list: readonly Watcher[], watcher: Watcher) {
   const exists = list.some(item => item.id === watcher.id)
   if (!exists) {
     return [...list, watcher]
@@ -59,11 +79,11 @@ function upsertWatcher (list, watcher) {
   return replaceWatcher(list, watcher.id, () => watcher)
 }
 
-function removeWatcher (list, id) {
+function removeWatcher (list: readonly Watcher[], id: string) {
   return list.filter(item => item.id !== id)
 }
 
-function modalTitle (list, editing) {
+function modalTitle (list: readonly Watcher[], editing: Watcher | null) {
   if (!editing) {
     return `${e('new')} watcher`
   }
@@ -74,7 +94,7 @@ function modalTitle (list, editing) {
   return `${e('edit')} watcher`
 }
 
-function WatcherRow ({ watcher, onEdit, onDelete, onToggle }) {
+function WatcherRow ({ watcher, onEdit, onDelete, onToggle }: WatcherActions & { watcher: Watcher }) {
   return (
     <div className={rowClassName(watcher)} data-watcher-id={watcher.id}>
       <div className='watcher-row-head'>
@@ -112,7 +132,7 @@ function WatcherRow ({ watcher, onEdit, onDelete, onToggle }) {
   )
 }
 
-function WatcherList ({ watchers, onEdit, onDelete, onToggle }) {
+function WatcherList ({ watchers, onEdit, onDelete, onToggle }: WatcherActions & { watchers: readonly Watcher[] }) {
   if (!watchers.length) {
     return (
       <Empty
@@ -133,7 +153,7 @@ function WatcherList ({ watchers, onEdit, onDelete, onToggle }) {
 }
 
 // Shown once a wrapper was recognised, so it is obvious what will really run.
-function DetectedCommand ({ parsed }) {
+function DetectedCommand ({ parsed }: { parsed: ParsedCommand }) {
   if (!parsed.interval) {
     return (
       <div className='watcher-form-detected'>
@@ -150,14 +170,14 @@ function DetectedCommand ({ parsed }) {
 
 // The `watch -n` value follows the typed command until the interval is set by
 // hand; after that the field wins.
-function effectiveInterval (touched, parsed, fallback) {
+function effectiveInterval (touched: boolean, parsed: ParsedCommand, fallback: number) {
   if (touched || parsed.interval === null) {
     return fallback
   }
   return parsed.interval
 }
 
-function WatcherForm ({ initial, onSubmit, onCancel }) {
+function WatcherForm ({ initial, onSubmit, onCancel }: WatcherFormProps) {
   const [name, setName] = useState(initial.name || '')
   const [command, setCommand] = useState(initial.command || '')
   const [interval, setInterval] = useState(initial.interval || DEFAULT_WATCHER_INTERVAL)
@@ -231,16 +251,16 @@ function WatcherForm ({ initial, onSubmit, onCancel }) {
   )
 }
 
-export default function WatcherEditor ({ value, onChange }) {
+export default function WatcherEditor ({ value, onChange }: Props) {
   const list = normalizeWatchers(value)
-  const [editing, setEditing] = useState(null)
+  const [editing, setEditing] = useState<Watcher | null>(null)
 
-  const emit = next => onChange?.(next)
+  const emit = (next: Watcher[]) => onChange?.(next)
   const openAdd = () => setEditing(emptyWatcher())
-  const openEdit = watcher => setEditing({ ...watcher })
+  const openEdit = (watcher: Watcher) => setEditing({ ...watcher })
   const close = () => setEditing(null)
 
-  const handleSave = watcher => {
+  const handleSave = (watcher: Watcher | null) => {
     if (!watcher) {
       return
     }
@@ -248,9 +268,9 @@ export default function WatcherEditor ({ value, onChange }) {
     close()
   }
 
-  const handleDelete = id => emit(removeWatcher(list, id))
+  const handleDelete = (id: string) => emit(removeWatcher(list, id))
 
-  const handleToggle = (id, enabled) => emit(replaceWatcher(
+  const handleToggle = (id: string, enabled: boolean) => emit(replaceWatcher(
     list,
     id,
     item => ({ ...item, enabled })

@@ -3,23 +3,45 @@ import {
   Button,
   Flex,
   Space,
-  Input
+  Input,
+  type TreeProps
 } from 'antd'
-import { useState, useMemo, useEffect, useRef } from 'react'
+import { useState, useMemo, useEffect, useRef, type Key, type ReactNode } from 'react'
 import { defaultBookmarkGroupId, settingMap } from '../../common/constants'
+import type { BookmarkGroup, DataId } from '../../common/bookmark-types'
+import type { Bookmark } from '../../store/init-state'
 import deepCopy from 'json-deep-copy'
 import createTitle, { createTitleWithTag } from '../../common/create-title'
 import buildMap from '../../common/build-map.ts'
 import { mapBookmarkGroupTree } from '../../common/bookmark-group-tree.ts'
+import { loadedBookmarkGroups } from './common/bookmark-group-tree-format.ts'
 import time from '../../common/time'
 import download from '../../common/download'
 import './tree-select.styl'
 
 const e = window.translate
 
-function collectParentKeys (nodes) {
-  const keys = []
-  const walk = list => {
+interface Props {
+  bookmarks: readonly Bookmark[]
+  bookmarkGroups: readonly (BookmarkGroup | string)[]
+  type?: 'open' | 'delete'
+  expandedKeys?: readonly DataId[]
+  checkedKeys?: readonly DataId[]
+  onClose?: () => void
+  onExpand?: (keys: DataId[]) => void
+  onCheck?: (keys: DataId[]) => void
+}
+
+interface BookmarkNode {
+  key: DataId
+  value: DataId
+  title: ReactNode
+  children?: BookmarkNode[]
+}
+
+function collectParentKeys (nodes: BookmarkNode[]) {
+  const keys: DataId[] = []
+  const walk = (list: BookmarkNode[]) => {
     list.forEach(node => {
       if (node.children && node.children.length) {
         keys.push(node.key)
@@ -31,18 +53,18 @@ function collectParentKeys (nodes) {
   return keys
 }
 
-function buildData (bookmarks, bookmarkGroups, searchText = '') {
+function buildData (bookmarks: Props['bookmarks'], bookmarkGroups: Props['bookmarkGroups'], searchText = '') {
   const searchLower = searchText.toLowerCase()
   const bookmarkMap = buildMap(bookmarks)
 
   // Helper to check if a node matches the search
-  function matchesSearch (text) {
+  function matchesSearch (text: string) {
     if (!searchText) return true
     const str = String(text || '')
     return str.toLowerCase().includes(searchLower)
   }
 
-  function buildLeaf (id) {
+  function buildLeaf (id: DataId) {
     const x = bookmarkMap.get(id)
     if (!x) {
       return null
@@ -59,14 +81,14 @@ function buildData (bookmarks, bookmarkGroups, searchText = '') {
     }
   }
 
-  return mapBookmarkGroupTree(bookmarkGroups, {
+  return mapBookmarkGroupTree<BookmarkGroup, BookmarkNode>(loadedBookmarkGroups(bookmarkGroups), {
     mapBookmark: buildLeaf,
     mapGroup: (group, children) => {
       // Filter: include group if it matches or has matching children
       if (searchText && !matchesSearch(group.title || '') && !children.length) {
         return null
       }
-      const node = {
+      const node: BookmarkNode = {
         key: group.id,
         value: group.id,
         title: group.title
@@ -79,19 +101,17 @@ function buildData (bookmarks, bookmarkGroups, searchText = '') {
   })
 }
 
-export default function BookmarkTreeSelect (props) {
+export default function BookmarkTreeSelect (props: Props) {
   const { bookmarks, bookmarkGroups, type = 'delete', expandedKeys: propExpandedKeys, checkedKeys: propCheckedKeys } = props
 
-  const [expandedKeys, setExpandedKeys] = useState(() => deepCopy(propExpandedKeys || []))
-  const [checkedKeys, setCheckedKeys] = useState(() => deepCopy(propCheckedKeys || []))
+  const [expandedKeys, setExpandedKeys] = useState<Key[]>(() => [...(propExpandedKeys || [])])
+  const [checkedKeys, setCheckedKeys] = useState<Key[]>(() => [...(propCheckedKeys || [])])
   const [searchText, setSearchText] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
 
-  const onCheck = setCheckedKeys
-
   const handleOperation = () => {
     const { store } = window
-    const arr = checkedKeys.filter(d => d !== defaultBookmarkGroupId)
+    const arr = checkedKeys.filter((d): d is DataId => typeof d !== 'bigint' && d !== defaultBookmarkGroupId)
     if (type === 'delete') {
       store.delItems(arr, settingMap.bookmarks)
       store.delItems(arr, settingMap.bookmarkGroups)
@@ -133,7 +153,7 @@ export default function BookmarkTreeSelect (props) {
   // inside a collapsed category would stay invisible: expand every branch that
   // survived the filter while a query is active, and hand the user their own
   // expansion back when the box is cleared.
-  const preSearchKeys = useRef(null)
+  const preSearchKeys = useRef<Key[] | null>(null)
   useEffect(() => {
     if (searchText) {
       if (preSearchKeys.current === null) {
@@ -146,18 +166,13 @@ export default function BookmarkTreeSelect (props) {
     }
   }, [searchText, treeData])
 
-  // Auto expand parent nodes when searching
-  const handleExpand = (keys) => {
-    setExpandedKeys(keys)
-  }
-
-  const rProps = {
+  const rProps: TreeProps = {
     checkable: true,
     autoExpandParent: true,
-    onCheck,
+    onCheck: keys => setCheckedKeys(Array.isArray(keys) ? keys : keys.checked),
     expandedKeys,
     checkedKeys,
-    onExpand: handleExpand,
+    onExpand: setExpandedKeys,
     treeData
   }
   const len = checkedKeys.length

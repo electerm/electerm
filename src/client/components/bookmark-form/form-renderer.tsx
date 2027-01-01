@@ -4,17 +4,27 @@
 import { bookmarkFormValues } from './common/init-values.ts'
 import { syncSavedSshIdentity } from '../../common/ssh-auth-fields.ts'
 import { startTransition, useEffect, useLayoutEffect, useState, useRef } from 'react'
+import type { ReactNode } from 'react'
+import type { StoredBookmarkGroup } from '../../store/init-state'
+import type { DataId } from '../../common/bookmark-types'
+import type {
+  BookmarkConfig,
+  BookmarkEditorProps,
+  BookmarkField,
+  BookmarkFormValues,
+  BookmarkTab,
+  FormReady
+} from '../../types/bookmark-form'
+import { errorText } from '../../common/error-text'
 import { Form, Tabs } from 'antd'
 import message from '../common/message'
-import { renderFormItem } from './common/fields'
-import { bookmarkEditFields, normalizeBookmark } from './common/edit-fields.ts'
+import { renderFormItem, type FieldContext } from './common/fields'
+import { assignBookmarkGroup, bookmarkEditFields, normalizeBookmark } from './common/edit-fields.ts'
+import { selectedAuthType } from './common/ssh-auth-type-selector'
 import SubmitButtons from './common/submit-buttons'
-import { uniq } from 'lodash-es'
 import {
-  authTypeMap,
   settingMap,
-  isNewBookmarkId,
-  defaultBookmarkGroupId
+  isNewBookmarkId
 } from '../../common/constants'
 import copy from 'json-deep-copy'
 import generate from '../../common/uid'
@@ -26,13 +36,25 @@ import { tabFromBookmark } from '../../models/tab.ts'
 import { isValidIP } from '../../common/is-ip'
 import { action as manateAction } from 'manate'
 
+interface Props {
+  config: BookmarkConfig
+  props: BookmarkEditorProps
+  onForm?: FormReady
+}
+
+type FormAction = 'submit' | 'save' | 'saveAndCreateNew' | 'connect' | 'testConnection'
+interface Rows {
+  fields: readonly BookmarkField[]
+  children?: ReactNode
+}
+
 // Ant Form validates only registered fields. Keep the rules for unvisited
 // advanced settings (including imported values) without mounting controls.
 function DeferredField () {
   return null
 }
 
-function FieldRules ({ fields }) {
+function FieldRules ({ fields }: Rows) {
   return fields.filter(field => field.rules).map(({ name, rules }) => (
     <Form.Item key={name} name={name} rules={rules} noStyle>
       <DeferredField />
@@ -42,10 +64,10 @@ function FieldRules ({ fields }) {
 
 // Ant preserves values across unmounts, but errors belong to the Form.Item.
 // Read them while FieldRules is still mounted and give them to the real inputs.
-function RestoreFieldErrors ({ fields, children }) {
-  const form = Form.useFormInstance()
+function RestoreFieldErrors ({ fields, children }: Rows) {
+  const form = Form.useFormInstance<BookmarkFormValues>()
   const [errors] = useState(() => {
-    const names = fields.filter(field => field.rules).map(field => field.name)
+    const names = fields.filter(field => field.rules).map(field => field.name).filter(name => name !== undefined)
     return names.length ? form.getFieldsError(names).filter(field => field.errors.length) : []
   })
   useLayoutEffect(() => {
@@ -58,7 +80,7 @@ function RestoreFieldErrors ({ fields, children }) {
 // priority while the remaining rows mount.
 const initialRows = 7
 
-function RemainingRows ({ fields, children }) {
+function RemainingRows ({ fields, children }: Rows) {
   const [ready, setReady] = useState(false)
   useEffect(() => {
     startTransition(() => setReady(true))
@@ -68,8 +90,13 @@ function RemainingRows ({ fields, children }) {
     : <FieldRules fields={fields} />
 }
 
-function BookmarkTabs ({ tabs, renderTabBody }) {
-  const [visited, setVisited] = useState([tabs[0].key])
+interface TabProps {
+  tabs: readonly BookmarkTab[]
+  renderTabBody(tab: BookmarkTab): ReactNode
+}
+
+function BookmarkTabs ({ tabs, renderTabBody }: TabProps) {
+  const [visited, setVisited] = useState<string[]>([tabs[0].key])
   const items = tabs.map(tab => ({
     key: tab.key,
     label: tab.label,
@@ -90,14 +117,14 @@ function BookmarkTabs ({ tabs, renderTabBody }) {
   )
 }
 
-export default function FormRenderer ({ config, props, onForm }) {
+export default function FormRenderer ({ config, props, onForm }: Props) {
   const initialValues = config.initValues(props)
-  const [form] = Form.useForm()
-  const [ips, setIps] = useState([])
-  const [authType, setAuthType] = useState(initialValues.authType || authTypeMap.password)
+  const [form] = Form.useForm<BookmarkFormValues>()
+  const [ips, setIps] = useState<string[]>([])
+  const [authType, setAuthType] = useState(() => selectedAuthType(initialValues.authType))
   const [testing, setTesting] = useState(false)
-  const action = useRef('submit')
-  const lastSaved = useRef()
+  const action = useRef<FormAction>('submit')
+  const lastSaved = useRef<BookmarkFormValues | undefined>(undefined)
 
   // hand the form instance up so the header can read the current values
   useEffect(() => {
@@ -123,72 +150,41 @@ export default function FormRenderer ({ config, props, onForm }) {
     action.current = 'submit'
     form.resetFields()
     form.setFieldsValue(init)
-    setAuthType(init.authType || authTypeMap.password)
+    setAuthType(selectedAuthType(init.authType))
   }, [
     props.currentBookmarkGroupId,
     props.formData?.id,
     config.key
   ])
 
-  const updateBookmarkGroups = manateAction((bookmark, categoryId) => {
-    const {
-      bookmarkGroups
-    } = window.store
-    let index = bookmarkGroups.findIndex(
-      bg => bg.id === categoryId
-    )
-    if (index < 0) {
-      index = bookmarkGroups.findIndex(
-        bg => bg.id === defaultBookmarkGroupId
-      )
-    }
-    const bid = bookmark.id
-    const bg = bookmarkGroups[index]
-    if (!bg.bookmarkIds.includes(bid)) {
-      bg.bookmarkIds.unshift(bid)
-    }
-    bg.bookmarkIds = uniq(bg.bookmarkIds)
-    bookmarkGroups.forEach((bg, i) => {
-      if (i === index) {
-        return bg
-      }
-      bg.bookmarkIds = bg.bookmarkIds.filter(
-        g => g !== bid
-      )
-      return bg
-    })
+  const updateBookmarkGroups = manateAction((groups: StoredBookmarkGroup[], bid: DataId, categoryId?: DataId) => {
+    assignBookmarkGroup(groups, bid, categoryId, props.store.createDefaultBookmarkGroup)
     message.success('OK', 3)
   })
 
-  const setNewItem = (settingItem = getInitItem([], settingMap.bookmarks)) => {
+  const setNewItem = (settingItem: BookmarkFormValues = getInitItem([], settingMap.bookmarks)) => {
     const { store } = props
     store.setSettingItem(settingItem)
   }
 
-  const submit = (evt, item) => {
+  const submit = (evt: FormAction, item: BookmarkFormValues, groups: StoredBookmarkGroup[]) => {
     const obj = normalizeBookmark(item)
     const { addItem, editItem } = props.store
     const categoryId = obj.category
     delete obj.category
-    if (!isNewBookmarkId(obj.id)) {
+    if (obj.id !== undefined && !isNewBookmarkId(obj.id)) {
       const current = copy(obj)
-      const changes = bookmarkEditFields(lastSaved.current, current, window.pre.profileConnectionKeys || [])
+      const changes = bookmarkEditFields(lastSaved.current ?? initialValues, current, window.pre.profileConnectionKeys || [])
       editItem(obj.id, changes, settingMap.bookmarks)
       lastSaved.current = current
-      updateBookmarkGroups(
-        obj,
-        categoryId
-      )
+      updateBookmarkGroups(groups, obj.id, categoryId)
       if (evt === 'saveAndCreateNew') {
         setNewItem()
       }
     } else {
-      obj.id = generate()
-      addItem(obj, settingMap.bookmarks)
-      updateBookmarkGroups(
-        obj,
-        categoryId
-      )
+      const created = Object.assign(obj, { id: generate() })
+      addItem(created, settingMap.bookmarks)
+      updateBookmarkGroups(groups, created.id, categoryId)
       setNewItem(evt === 'saveAndCreateNew'
         ? getInitItem([], settingMap.bookmarks)
         : obj
@@ -196,7 +192,7 @@ export default function FormRenderer ({ config, props, onForm }) {
     }
   }
 
-  const test = async (update) => {
+  const test = async (update: BookmarkFormValues) => {
     const options = window.store.applyProfileToTabs({
       ...props.formData,
       ...update
@@ -209,9 +205,8 @@ export default function FormRenderer ({ config, props, onForm }) {
       options.readyTimeout ??= window.store.config.sshReadyTimeout
     }
     const res = await testCon(options)
-      .then(r => r)
-      .catch((e) => {
-        msg = e.message
+      .catch((e: unknown) => {
+        msg = errorText(e)
         return false
       })
     setTesting(false)
@@ -224,18 +219,7 @@ export default function FormRenderer ({ config, props, onForm }) {
     }
   }
 
-  const onSelectProxy = (proxy, form) => {
-    const obj = Object.keys(proxy)
-      .reduce((prev, c) => {
-        return {
-          ...prev,
-          [`proxy.${c}`]: proxy[c]
-        }
-      }, {})
-    form.setFieldsValue(obj)
-  }
-
-  const handleSubmit = async (evt, res, isTest = false) => {
+  const handleSubmit = async (evt: FormAction, res: BookmarkFormValues) => {
     const obj = bookmarkFormValues(config, form, res, props.formData)
     if (config.key === 'ssh' && obj.enableSsh === false && obj.enableSftp === false) {
       return message.warning('SSH and SFTP all disabled')
@@ -243,12 +227,18 @@ export default function FormRenderer ({ config, props, onForm }) {
     if (!obj.terminalBackground?.terminalBackgroundImagePath) {
       delete obj.terminalBackground
     }
-    if (isTest) {
+    if (evt === 'testConnection') {
       return test(obj)
     }
-    if (evt && evt !== 'connect') {
+    if (evt !== 'connect') {
+      const groups = props.store.bookmarkGroups
+      // Wait for the serialized placeholder to be replaced. Keep this draft
+      // open, including when the user requested save-and-connect.
+      if (props.store.initLoadingData || !groups.every(group => typeof group !== 'string')) {
+        return message.warning(window.translate('loading'))
+      }
       if (config.key === 'ssh') syncSavedSshIdentity(form, obj)
-      submit(evt, obj)
+      submit(evt, obj, groups)
     }
     if (evt !== 'save' && evt !== 'saveAndCreateNew') {
       window.store.currentLayoutBatch = window.openTabBatch || 0
@@ -282,30 +272,20 @@ export default function FormRenderer ({ config, props, onForm }) {
     form.submit()
   }
 
-  const handleFinish = (res) => {
-    if (action.current === 'save') {
-      handleSubmit('save', res, false)
-    } else if (action.current === 'saveAndCreateNew') {
-      handleSubmit('saveAndCreateNew', res, false)
-    } else if (action.current === 'connect') {
-      handleSubmit('connect', res, false)
-    } else if (action.current === 'testConnection') {
-      handleSubmit('test', res, true)
-    } else {
-      handleSubmit('submit', res, false)
-    }
+  const handleFinish = (res: BookmarkFormValues) => {
+    handleSubmit(action.current, res)
     action.current = 'submit'
   }
 
-  const trim = (v) => {
+  const trim = (v?: string) => {
     return (v || '').replace(/^\s+|\s+$/g, '')
   }
-  const useIp = (form, ip) => {
+  const useIp: FieldContext['useIp'] = (form, ip) => {
     form.setFieldsValue({
       host: ip
     })
   }
-  const onPaste = (e, form) => {
+  const onPaste: FieldContext['handlePaste'] = (e, form) => {
     const txt = e.clipboardData.getData('Text')
     // support name:passsword@host:23
     const arr = txt.match(/([^:@]+)(:[^:@]+)?@([^:@]+)(:\d+)?/)
@@ -316,7 +296,7 @@ export default function FormRenderer ({ config, props, onForm }) {
     const password = arr[2] ? arr[2].slice(1) : ''
     const host = arr[3]
     const port = arr[4] ? arr[4].slice(1) : ''
-    const obj = {
+    const obj: BookmarkFormValues = {
       username,
       host
     }
@@ -331,7 +311,7 @@ export default function FormRenderer ({ config, props, onForm }) {
     }, 20)
   }
 
-  const onBlur = async (e) => {
+  const onBlur: FieldContext['handleBlur'] = async (e) => {
     const value = e.target.value.trim()
     const { type } = props
     if (
@@ -348,32 +328,29 @@ export default function FormRenderer ({ config, props, onForm }) {
     setIps(ips || [])
   }
 
-  function onChangeAuthType (e) {
-    const newAuthType = e.target.value
-    setAuthType(newAuthType)
+  const onChangeAuthType: FieldContext['onChangeAuthType'] = e => {
+    setAuthType(selectedAuthType(e.target.value))
   }
 
-  const ctxProps = {
+  const ctxProps: FieldContext = {
     ...props,
     bookmarkType: config.key,
     form,
     authType,
     ips,
-    testing,
     loaddingSerials: props.loaddingSerials || false,
     trim,
-    onSelectProxy,
     onChangeAuthType,
     handleBlur: onBlur,
     handlePaste: onPaste,
     useIp
   }
 
-  const hasProxy = Form.useWatch(values => config.key === 'ftp' && !!getProxy(values, window.store.config), form)
+  const hasProxy = Form.useWatch((values: BookmarkFormValues) => config.key === 'ftp' && !!getProxy(values, window.store.config), form)
   const tabs = typeof config.tabs === 'function' ? (config.tabs({ hasProxy }) || []) : (config.tabs || [])
 
-  const renderFields = fields => (fields || []).map(
-    (f, index) => renderFormItem(f, config.layout, form, ctxProps, index)
+  const renderFields = (fields: readonly BookmarkField[]) => fields.map(
+    f => renderFormItem(f, config.layout, form, ctxProps)
   )
 
   // Settings-panel look: each tab is one card of labelled rows
@@ -382,7 +359,7 @@ export default function FormRenderer ({ config, props, onForm }) {
   const hasExpect = config.key === 'ssh' && Array.isArray(initialValues.runScripts) &&
     initialValues.runScripts.some(step => step?.type === 'expect')
   const deferRows = tabs.length > 1 && !hasExpect
-  const renderTabBody = tab => {
+  const renderTabBody = (tab: Pick<BookmarkTab, 'fields'>) => {
     const rows = renderFields(tab.fields)
     if (deferRows && tab === tabs[0] && rows.length > initialRows) {
       return (
@@ -402,7 +379,7 @@ export default function FormRenderer ({ config, props, onForm }) {
 
   const content = tabs.length > 1
     ? <BookmarkTabs tabs={tabs} renderTabBody={renderTabBody} />
-    : renderTabBody(tabs[0] || { fields: config.fields })
+    : renderTabBody(tabs[0] || { fields: config.fields || [] })
   const formName = `${config.key}-form`
   return (
     <Form
@@ -414,7 +391,7 @@ export default function FormRenderer ({ config, props, onForm }) {
         const error = errorFields?.[0]
         // An unvisited tab has no visible field to display its error.
         if (error && !form.getFieldInstance(error.name)) {
-          message.warning(window.translate(error.name[0]) + ': ' + error.errors[0])
+          message.warning(window.translate(String(error.name[0])) + ': ' + error.errors[0])
         }
       }}
       initialValues={initialValues}
