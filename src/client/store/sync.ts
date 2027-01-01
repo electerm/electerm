@@ -31,7 +31,7 @@ import syncSettings from './sync-settings.ts'
 
 import type { DataId, Identified } from '../common/bookmark-types'
 import type { dbNamesForSync } from '../common/db-names'
-import type { CommonRequest, SyncResponse } from '../types/common-channel'
+import type { SyncResponse } from '../types/common-channel'
 import type { SyncType } from '../common/constants/sync'
 import type { ClientStore, StoreConfig, SyncSettings } from '../types/platform'
 import type { StoreState } from './init-state'
@@ -170,15 +170,20 @@ function checkCloudPayloadSize (type: SyncType, gistData: unknown) {
   return level === 'warn' ? nearLimitMessage(kb) : undefined
 }
 
-async function fetchData<R extends Extract<CommonRequest, { action: 'sync' }>> (request: R) {
-  if (request.type === syncTypes.webdav && !request.token) throw new Error('Enter the WebDAV credentials for this server before syncing.')
-  return fetch(request)
+function webdavToken (token?: string) {
+  if (!token) throw new Error('Enter the WebDAV credentials for this server before syncing.')
+  return token
 }
 
 function downloadData (type: SyncType, gistId?: string, token?: string, proxy?: string) {
-  return type === syncTypes.webdav
-    ? fetchData({ action: 'sync', type, func: 'download', args: [], token, proxy })
-    : fetchData({ action: 'sync', type, func: 'getOne', args: [gistId], token, proxy })
+  if (type === syncTypes.webdav) {
+    return fetch({ action: 'sync', type, func: 'download', args: [], token: webdavToken(token), proxy })
+  }
+  if (type === syncTypes.cloud || type === syncTypes.custom) {
+    return fetch({ action: 'sync', type, func: 'getOne', args: [gistId], token, proxy })
+  }
+  if (!gistId) throw new Error('Missing gist ID')
+  return fetch({ action: 'sync', type, func: 'getOne', args: [gistId], token, proxy })
 }
 
 function updateSyncServerStatusFromGist (store: ClientStore, gist: SyncResponse, type: SyncType) {
@@ -371,14 +376,18 @@ export default function createSyncMethods () {
     async testSyncToken (type: SyncType, _gistId?: string): Promise<unknown> {
       const { store } = window
       store.isSyncingSetting = true
-      const token = store.getSyncToken(type)
-      const gist = await fetchData({ action: 'sync', type, func: 'test', args: [], token, proxy: store.getSyncProxy(type) })
-        .catch(err => {
-          console.error(err)
-          return err
-        })
-      store.isSyncingSetting = false
-      return gist
+      try {
+        const token = store.getSyncToken(type)
+        const proxy = store.getSyncProxy(type)
+        return type === syncTypes.webdav
+          ? await fetch({ action: 'sync', type, func: 'test', args: [], token: webdavToken(token), proxy })
+          : await fetch({ action: 'sync', type, func: 'test', args: [], token, proxy })
+      } catch (error) {
+        console.error(error)
+        return error
+      } finally {
+        store.isSyncingSetting = false
+      }
     },
 
     // A Web Lock is shared by the desktop windows on the app origin and
@@ -602,7 +611,7 @@ export default function createSyncMethods () {
         }
         uploadData['electerm-status.json'] = JSON.stringify(status)
 
-        const res = await fetchData({ action: 'sync', type, func: 'upload', args: [uploadData], token, proxy })
+        const res = await fetch({ action: 'sync', type, func: 'upload', args: [uploadData], token: webdavToken(token), proxy })
         if (res && !res.error) {
           store.updateSyncSetting({
             [type + 'LastSyncTime']: now
@@ -623,7 +632,9 @@ export default function createSyncMethods () {
         }
       }
       const uploadWarning = checkCloudPayloadSize(type, gistData)
-      const res = await fetchData({ action: 'sync', type, func: 'update', args: [gistId, gistData], token, proxy })
+      const res = type === syncTypes.custom || type === syncTypes.cloud
+        ? await fetch({ action: 'sync', type, func: 'update', args: [gistId, gistData], token, proxy })
+        : await fetch({ action: 'sync', type, func: 'update', args: [gistId!, gistData], token, proxy })
       if (res) {
         store.updateSyncSetting({
           [type + 'LastSyncTime']: now

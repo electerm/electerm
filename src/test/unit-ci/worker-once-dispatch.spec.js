@@ -230,4 +230,16 @@ describe('worker once() dispatch', function () {
       'persistent listener still delivers its frames'
     )
   })
+
+  test('a rejected WebSocket constructor settles the opening request', async t => {
+    const previous = global.WebSocket
+    t.after(() => { global.WebSocket = previous })
+    global.WebSocket = class {
+      constructor () { throw new Error('invalid URL') }
+    }
+    const id = 'failed-open'
+    env.fakeSelf.onMsg({ data: { action: 'create', id, args: ['common', id, '', {}] } })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(env.frames.filter(frame => frame.id === id), [{ action: 'close', id }])
+  })
 })

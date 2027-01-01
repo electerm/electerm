@@ -1,5 +1,4 @@
 import type { DataId } from '../common/bookmark-types'
-import type { SyncType } from '../common/constants/sync'
 import type { Endpoint } from '../models/profile'
 import type { StoreTab } from '../store/init-state'
 import type { FileCommands, FileRequest } from './filesystem'
@@ -14,7 +13,7 @@ export interface ExecOutput {
 
 type TunnelResults = NonNullable<StoreTab['sshTunnelResults']>
 export type TunnelRequest = { command: 'list' } |
-  { command: 'add', tunnel: TunnelResults[number]['sshTunnel'] } |
+  { command: 'add', tunnel: TunnelResults[number]['sshTunnel'] & { sshTunnel: string } } |
   { command: 'start' | 'stop' | 'remove', tunnelId: DataId }
 
 type AlgorithmLists = Record<'kex' | 'serverHostKey' | 'cipher' | 'hmac' | 'compress', string[]>
@@ -31,15 +30,21 @@ export interface SyncResponse {
   storageWarning?: { kb: number, maxKb: number }
 }
 
-type GistProvider = Exclude<SyncType, 'webdav'>
 type Gist = { description: string, files: Record<string, { content: string }> }
+type GistOperation<Id> =
+  | { func: 'test', args: [] }
+  | { func: 'getOne', args: [Id] }
+  | { func: 'update', args: [Id, Gist] }
+
+type WebdavOperation =
+  | { func: 'test', args: [] }
+  | { func: 'download', args: [] }
+  | { func: 'upload', args: [Record<string, string>] }
 
 type SyncRequest =
-  | { type: SyncType, func: 'test', args: [] }
-  | { type: 'webdav', func: 'download', args: [] }
-  | { type: 'webdav', func: 'upload', args: [Record<string, string>] }
-  | { type: GistProvider, func: 'getOne', args: [string | undefined] }
-  | { type: GistProvider, func: 'update', args: [string | undefined, Gist] }
+  | ({ type: 'webdav', token: string } & WebdavOperation)
+  | ({ type: 'github' | 'gitee' } & GistOperation<string>)
+  | ({ type: 'cloud' | 'custom' } & GistOperation<string | undefined>)
 
 type SyncReply<R extends SyncRequest> =
   R extends { func: 'test' } ? unknown :
@@ -85,6 +90,12 @@ type CommonAction = keyof CommonActions
 export type CommonRequest = {
   [K in CommonAction]: { action: K, id?: never } & CommonActions[K]['request']
 }[CommonAction]
+
+// Inferring the request keeps reply types precise, but a bare generic
+// parameter would also accept misspelled optional fields like timeoutMS.
+type ActionFields<R extends CommonRequest> = keyof Extract<CommonRequest, { action: R['action'] }>
+export type CheckedRequest<R extends CommonRequest> = R & NoInfer<Record<Exclude<keyof R, ActionFields<R>>, never>>
+
 export type CommonReply<R extends CommonRequest> =
   R extends { action: 'sync' } & SyncRequest ? SyncReply<R> :
     R extends FileRequest ? ReturnType<FileCommands[R['func']]> :

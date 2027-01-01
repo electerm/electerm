@@ -91,16 +91,17 @@ class Transfer implements TransferHandle {
     })
     const onClose = () => finish(() => onError(new Error('Connection lost')))
     const endId = 'transfer:end:' + id
-    ws.once<Result | null>(arg => finish(() => {
+    const end = ws.once<Result | null>(arg => finish(() => {
       // Older adapters can pass the bare completion result.
       const result = arg?.id === endId ? arg.data : arg as Result
       onEnd(result ?? {})
     }), endId, onClose)
-    ws.once(arg => finish(() => {
+    const error = ws.once(arg => finish(() => {
       console.debug('sftp transfer error')
       console.debug(arg.error!.stack)
       onError(new Error(arg.error!.message))
     }), 'transfer:err:' + id, onClose)
+    Promise.all([end, error]).catch(onClose)
   }
 }
 

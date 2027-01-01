@@ -39,9 +39,9 @@ const update = await fetch({
 // @ts-expect-error A cloud upload can return plain 'ok'.
 update.storageWarning?.kb.toFixed()
 if (update !== 'ok') update.storageWarning?.kb.toFixed()
-fetch({ action: 'sync', type: 'webdav', func: 'download', args: [] }).then(reply => reply.files)
+fetch({ action: 'sync', type: 'webdav', func: 'download', args: [], token: 'test' }).then(reply => reply.files)
 // @ts-expect-error WebDAV does not support Gist operations.
-fetch({ action: 'sync', type: 'webdav', func: 'getOne', args: ['id'] })
+fetch({ action: 'sync', type: 'webdav', func: 'getOne', args: ['id'], token: 'test' })
 // @ts-expect-error The reply to a provider's test depends on the server.
 fetch({ action: 'sync', type: 'github', func: 'test', args: [] }).then(reply => reply.files)
 fetch({ action: 'fs', func: 'readdir', args: ['/'] }) satisfies Promise<string[]>
@@ -51,3 +51,11 @@ fetch({ action: 'create-terminal', body: { type: 'ftp' }, sshPageOwner: 'page' }
 fetch({ action: 'create-terminal', body: { type: 'ftp', uid: 23 }, sshPageOwner: 'page' })
 fetch({ action: 'create-terminal', body: { type: 'ftp', uid: '23' }, sshPageOwner: 'page' })
   .then(session => session.pid.trim())
+// @ts-expect-error A typo in an optional timeout must not silently disable it.
+fetch({ action: 'exec-cmd', pid: 'p', cmd: 'pwd', timeoutMS: 100 })
+// @ts-expect-error A tunnel add must include a forwarding mode.
+fetch({ action: 'manage-ssh-tunnel', pid: 'p', sshPageOwner: 'page', request: { command: 'add', tunnel: {} } })
+// @ts-expect-error WebDAV requires credentials.
+fetch({ action: 'sync', type: 'webdav', func: 'download', args: [] })
+// @ts-expect-error A GitHub read requires a Gist ID.
+fetch({ action: 'sync', type: 'github', func: 'getOne', args: [undefined] })

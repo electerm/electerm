@@ -2,7 +2,7 @@
  * fetch from server
  */
 
-import type { CommonReply, CommonRequest } from '../types/common-channel'
+import type { CheckedRequest, CommonReply, CommonRequest } from '../types/common-channel'
 import initWs from './ws.ts'
 import generate from './uid.ts'
 import { NewPromise } from './promise-timeout.ts'
@@ -51,8 +51,8 @@ window.pre.ipcOnEvent('power-resume', () => {
   initWsCommon().catch(error => console.warn('Common channel resume failed', error))
 })
 
-const wsFetch = async <R extends CommonRequest> (
-  data: R,
+const wsFetch = async <const R extends CommonRequest> (
+  data: CheckedRequest<R>,
   options: { silent?: boolean } = {}
 ) => {
   type T = CommonReply<R>

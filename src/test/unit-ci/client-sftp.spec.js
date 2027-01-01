@@ -110,3 +110,15 @@ test('a failed asynchronous reply subscription rejects the waiting file operatio
   ws.s = () => {}
   await assert.rejects(createSftp('term', 'ftp', 22, session, 'move'), /subscription failed/)
 })
+
+test('a failed transfer subscription closes once and reports the lost connection', async t => {
+  const { ws } = socket(t)
+  const client = await createSftp('term', 'sftp', 22, session)
+  ws.once = async () => { throw new Error('subscription failed') }
+  const onError = t.mock.fn()
+  const transfer = await client.download({ onError })
+  await new Promise(resolve => setImmediate(resolve))
+  transfer.destroy()
+  assert.equal(onError.mock.callCount(), 1)
+  assert.equal(ws.close.mock.callCount(), 1)
+})
