@@ -5,8 +5,8 @@
 import { refs } from '../components/common/ref'
 import { recoverVisibleTerminals } from '../components/terminal/terminal-render-recovery.mjs'
 
-export default Store => {
-  Store.prototype.focus = function () {
+export default {
+  focus () {
     window.focused = true
     const { store } = window
     // Every pane keeps its own current tab in `activeTabId<batch>`, and the
@@ -21,31 +21,31 @@ export default Store => {
       id => refs.get('term-' + id),
       store.activeTabId
     )
-  }
+  },
 
-  Store.prototype.blur = function () {
+  blur () {
     window.focused = false
     refs.get('term-' + window.store.activeTabId)?.term?.blur()
-  }
+  },
 
-  Store.prototype.onBlur = function () {
+  onBlur () {
     window.focused = false
-  }
+  },
 
-  Store.prototype.selectall = function () {
+  selectall () {
     document.activeElement?.select?.()
     // The native menu bypasses keydown. Selecting the terminal behind the
     // paste editor would also overwrite the clipboard when copy-on-select is on.
     if (document.querySelector('dialog.custom-modal-wrap[open]')) return
     refs.get('term-' + window.store.activeTabId)?.term?.selectAll()
-  }
+  },
 
-  Store.prototype.triggerResize = function () {
+  triggerResize () {
     window.store.resizeTrigger = window.store.resizeTrigger ? 0 : 1
     window.dispatchEvent(new Event('resize'))
-  }
+  },
 
-  Store.prototype.toggleSessFullscreen = function (fullscreen) {
+  toggleSessFullscreen (fullscreen) {
     window.store.fullscreen = fullscreen
     setTimeout(window.store.triggerResize, 500)
   }

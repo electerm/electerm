@@ -20,7 +20,7 @@ async function setup (t, interval = 0) {
   }
   const hook = registerHooks({
     resolve (name, context, next) {
-      if (/\/client\/store\/(profile-)?sync\.js$/.test(context.parentURL)) {
+      if (/\/client\/store\/(profile-)?sync(-settings)?\.js$/.test(context.parentURL)) {
         if (stubs[name]) return { url: 'data:text/javascript,' + encodeURIComponent(stubs[name]), shortCircuit: true }
         if (name.startsWith('../common/') && !name.endsWith('.js')) return next(name + '.js', context)
       }
@@ -51,11 +51,9 @@ async function setup (t, interval = 0) {
     delete navigator.locks
     delete global.window
   })
-  const { default: install } = await import('../../client/store/sync.js')
+  const { default: createSyncMethods } = await import('../../client/store/sync.js')
   const { observeProfile } = await import('../../client/store/profile-sync.js')
-  class Store {}
-  install(Store)
-  const store = window.store = new Store()
+  const store = window.store = createSyncMethods()
   store.config = { fontSize: 12, syncSetting: { autoSync: true, autoSyncInterval: interval, cloudGistId: 'id' } }
   store.setConfig = patch => { store.config = { ...store.config, ...patch } }
   store.syncServerStatus = {}

@@ -25,17 +25,15 @@ async function setup (t, request) {
     delete global.window
   })
   const { manage, exclude } = await import('manate')
-  const { default: extend } = await import('../../client/store/terminal-theme.js')
-  const { default: settings } = await import('../../client/store/setting.js')
+  const { default: createTerminalThemeMethods } = await import('../../client/store/terminal-theme.js')
+  const { default: createSettingMethods } = await import('../../client/store/setting.js')
   class Store {
     itermThemes = exclude([])
     _config = { theme: 'default' }
     getItems () { return [] }
     updateConfig (conf) { this.setConfig(conf) }
   }
-  extend(Store)
-  settings(Store)
-  window.store = manage(new Store())
+  window.store = manage(Object.assign(new Store(), createTerminalThemeMethods(), createSettingMethods()))
   return window.store
 }
 

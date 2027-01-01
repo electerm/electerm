@@ -5,7 +5,6 @@
 import { isEqual } from 'lodash-es'
 import {
   splitConfig,
-  layoutLsKey,
   statusMap,
   paneMap,
   terminalRemoteType,
@@ -14,7 +13,6 @@ import {
 import { refs, refsStatic, sharedSshRequests, pendingTabMoves } from '../components/common/ref'
 import message from '../components/common/message'
 import { notifyNodePtyUnavailable } from '../common/node-pty-notification'
-import * as ls from '../common/safe-local-storage'
 import deepCopy from 'json-deep-copy'
 import generate from '../common/id-with-stamp'
 import uid from '../common/uid'
@@ -22,12 +20,8 @@ import newTerm, { updateCount } from '../common/new-terminal.js'
 import { action } from 'manate'
 import { shouldCaptureTerminalReloadState } from '../components/terminal/ssh-reload-state.js'
 import dangerousSessionFields from '../common/dangerous-session-fields'
-import { distributeTabsEvenly } from '../common/distribute-tabs'
 import { isNativeRdpTab } from '../components/rdp/native-rdp.js'
 import { publishTabEvent } from '../common/widget-tab-events'
-import { bellAttention, bellNotifyAllowed } from '../common/tab-bell'
-import { showDesktopNotification } from '../common/desktop-notification'
-import createTitle from '../common/create-title'
 import { isTabInUse } from '../common/tab-in-use'
 import { tabsInDisplayOrder } from '../common/tab-order'
 import confirmCloseTabs from '../components/tabs/confirm-close-tabs'
@@ -66,16 +60,17 @@ export function canMoveDuringCommands (tabId) {
   return true
 }
 
-export default Store => {
-  Store.prototype.nextTabCount = function () {
+export default {
+  nextTabCount () {
     return updateCount()
-  }
+  },
 
-  Store.prototype.getTabs = function () {
+  /** @returns {import('./init-state.js').StoreTab[]} */
+  getTabs () {
     return window.store.tabs
-  }
+  },
 
-  Store.prototype.updateTabsStatus = function () {
+  updateTabsStatus () {
     const { store } = window
     const tabIdSet = new Set(
       store.fileTransfers.map(d => d.tabId)
@@ -86,17 +81,18 @@ export default Store => {
         tab.isTransporting = t
       }
     })
-  }
+  },
 
-  Store.prototype.setTabs = function (list) {
+  /** @param {import('./init-state.js').StoreTab[]} list */
+  setTabs (list) {
     window.store.tabs = list
-  }
+  },
 
-  Store.prototype.delTab = function (id) {
+  delTab (id) {
     return window.store.removeTabs({ id })
-  }
+  },
 
-  Store.prototype.confirmClosing = function (getClosing, onOk) {
+  confirmClosing (getClosing, onOk) {
     // Connections, transfers and IPC can change the list behind the dialog.
     // Only ask again if the action would now end an unlisted session.
     function check (confirmed = new Set()) {
@@ -107,14 +103,14 @@ export default Store => {
       confirmCloseTabs(inUse, () => check(listed))
     }
     check()
-  }
+  },
 
   // The tab bar, session list, shortcuts and stopped-session overlay close tabs
   // through here. Tabs that end by themselves or are closed by a program (shell
   // exit, "exit gracefully", move to another window, MCP, widgets) use delTab,
   // which never asks.
   // `nextId` is the tab to show when the active one is closed.
-  Store.prototype.closeTabs = function (closing, nextId) {
+  closeTabs (closing, nextId) {
     const { store } = window
     const ids = new Set(closing.map(t => t.id))
     // Keep the original display order, but skip tabs that ended while asking.
@@ -131,14 +127,14 @@ export default Store => {
       }
       store.removeTabs(t => ids.has(t.id))
     })
-  }
+  },
 
-  Store.prototype.closeTab = function (id) {
+  closeTab (id) {
     const { store } = window
     store.closeTabs(store.tabs.filter(t => t.id === id))
-  }
+  },
 
-  Store.prototype.closeTabsRight = function (id) {
+  closeTabsRight (id) {
     const { store } = window
     const target = store.tabs.find(t => t.id === id)
     if (!target) return
@@ -146,9 +142,9 @@ export default Store => {
     const tabs = tabsInDisplayOrder(pane, store.isMobile)
     const index = tabs.findIndex(t => t.id === id)
     store.closeTabs(tabs.slice(index + 1), id)
-  }
+  },
 
-  Store.prototype.reloadTab = function (tabId = window.store.activeTabId) {
+  reloadTab (tabId = window.store.activeTabId) {
     const { store } = window
     const { tabs } = store
     const index = tabs.findIndex(t => t.id === tabId)
@@ -212,9 +208,9 @@ export default Store => {
 
     publishTabEvent('tabOpen', newTab)
     return newTab
-  }
+  },
 
-  Store.prototype.reloadAllTabs = function () {
+  reloadAllTabs () {
     const { store } = window
     const { tabs } = store
     // Reload all tabs with a small delay between each to avoid conflicts
@@ -223,9 +219,9 @@ export default Store => {
         store.reloadTab(tab.id)
       }, index * 100) // 100ms delay between each reload
     })
-  }
+  },
 
-  Store.prototype.duplicateTab = function (tabId, reuseConnection = false) {
+  duplicateTab (tabId, reuseConnection = false) {
     const { store } = window
     const { tabs } = store
 
@@ -264,13 +260,13 @@ export default Store => {
     store.activeTabId = duplicatedTab.id
     store[`activeTabId${sourceTab.batch}`] = duplicatedTab.id
     publishTabEvent('tabOpen', duplicatedTab)
-  }
+  },
 
-  Store.prototype.moveTabToNewWindow = function (tabId, position) {
+  moveTabToNewWindow (tabId, position) {
     return window.store.moveTabToWindow(tabId, null, position)
-  }
+  },
 
-  Store.prototype.moveTabToWindow = async function (tabId, ticket, position) {
+  async moveTabToWindow (tabId, ticket, position) {
     try {
       if (!canMoveDuringCommands(tabId)) return ticket ? window.pre.runGlobalAsync('offerTab', ticket, null) : false
       const { default: move } = await import('./tab-move.js')
@@ -279,9 +275,9 @@ export default Store => {
       window.store.onError(err)
       return ticket ? window.pre.runGlobalAsync('offerTab', ticket, null) : false
     }
-  }
+  },
 
-  Store.prototype.receiveTab = async function ({ ticket, tab, snapshot }, batch, targetId, after) {
+  async receiveTab ({ ticket, tab, snapshot }, batch, targetId, after) {
     const { store, pre } = window
     if (store.tabs.some(t => t.id === tab.id)) return pre.runGlobalAsync('claimTab', ticket, false)
     if (!snapshot && !await pre.runGlobalAsync('claimTab', ticket, true)) return false
@@ -291,20 +287,20 @@ export default Store => {
     if (!id && snapshot) return pre.runGlobalAsync('claimTab', ticket, false)
     store.focus()
     return !!id
-  }
+  },
 
   // only toggles the flag: the tabs bar renders pinned tabs first,
   // store.tabs order itself is never changed by pinning
-  Store.prototype.pinTab = function (tabId, isPinned = true) {
+  pinTab (tabId, isPinned = true) {
     const { store } = window
     const tab = store.tabs.find(t => t.id === tabId)
     if (!tab || Boolean(tab.isPinned) === isPinned) {
       return
     }
     tab.isPinned = isPinned
-  }
+  },
 
-  Store.prototype.closeOtherTabs = function (id) {
+  closeOtherTabs (id) {
     const { store } = window
     const { tabs } = store
     const targetTab = tabs.find(t => t.id === id)
@@ -312,9 +308,9 @@ export default Store => {
       return
     }
     store.closeTabs(tabs.filter(t => t.id !== id && t.batch === targetTab.batch), id)
-  }
+  },
 
-  Store.prototype.removeTabs = function (condition) {
+  removeTabs (condition) {
     const { tabs } = window.store
     const removedIds = []
 
@@ -368,9 +364,9 @@ export default Store => {
         window.store.stopQuickCommandRecording()
       }
     }
-  }
+  },
 
-  Store.prototype.fixCurrentTabIds = function (remainingTabs, removedIds) {
+  fixCurrentTabIds (remainingTabs, removedIds) {
     const store = window.store
     const removedSet = new Set(removedIds)
     const batchFirstTabs = {}
@@ -402,9 +398,9 @@ export default Store => {
       else store.clickTab(store['activeTabId' + batch], batch)
     }
     store.focus()
-  }
+  },
 
-  Store.prototype.initFirstTab = function (batch) {
+  initFirstTab (batch) {
     const { store } = window
     if (batch !== undefined) {
       store.addTab(undefined, undefined, batch)
@@ -415,9 +411,9 @@ export default Store => {
     for (let i = 0; i < batchCount; i++) {
       store.addTab(undefined, undefined, i)
     }
-  }
+  },
 
-  Store.prototype.updateTab = function (id, update) {
+  updateTab (id, update) {
     const { store } = window
     const { tabs } = store
 
@@ -433,9 +429,9 @@ export default Store => {
     if (tab.status !== previousStatus) {
       publishTabEvent('tabStatusChange', tab)
     }
-  }
+  },
 
-  Store.prototype.clickTab = function (id, batch) {
+  clickTab (id, batch) {
     const { store } = window
 
     // Update current batch
@@ -446,9 +442,9 @@ export default Store => {
 
     // Update batch-specific current tab id
     store[`activeTabId${batch}`] = id
-  }
+  },
 
-  Store.prototype.addTab = function (newTab, index, batch, move) {
+  addTab (newTab, index, batch, move) {
     const isFreshTab = newTab === undefined
     if (isFreshTab) {
       newTab = newTerm()
@@ -516,16 +512,16 @@ export default Store => {
     }
     publishTabEvent('tabOpen', newTab)
     return newTab.id
-  }
+  },
 
-  Store.prototype.ipcOpenTab = function (parsed) {
+  ipcOpenTab (parsed) {
     const safeTab = Object.fromEntries(
       Object.entries(parsed).filter(([key]) => !dangerousSessionFields.includes(key))
     )
     return window.store.addTab(safeTab)
-  }
+  },
 
-  Store.prototype.clickBioTab = function (diff) {
+  clickBioTab (diff) {
     const { store } = window
     const { tabs, activeTabId } = store
 
@@ -558,126 +554,9 @@ export default Store => {
       store.activeTabId = tabs[nextIndex].id
       store[`activeTabId${currentBatch}`] = tabs[nextIndex].id
     }
-  }
+  },
 
-  Store.prototype.cloneToNextLayout = function (tab = window.store.currentTab) {
-    if (!tab) {
-      return
-    }
-    const { store } = window
-    const defaultStatus = statusMap.processing
-    const { layout, currentLayoutBatch } = store
-    const ntb = deepCopy(tab)
-    const sessionState = captureSshSessionState(tab, store.config)
-    Object.assign(ntb, {
-      id: generate(),
-      status: defaultStatus,
-      isTransporting: undefined,
-      pane: paneMap.terminal
-    })
-    delete ntb._reloadState
-    if (sessionState) {
-      ntb._reloadState = sessionState
-    }
-    let maxBatch = splitConfig[layout].children
-    if (maxBatch < 2) {
-      maxBatch = 2
-    }
-    ntb.batch = (currentLayoutBatch + 1) % maxBatch
-    if (layout === 'c1') {
-      store.setLayout('c2', false)
-    }
-    const newId = store.addTab(ntb)
-    // a clone is an internal copy: restore the auto-placeholder flag addTab stripped
-    if (tab.autoTitle) {
-      store.updateTab(newId, { autoTitle: true })
-    }
-  }
-
-  // Spread tabs over the panes of a layout with more panes.
-  // Only used when leaving the single layout: once more than one pane is on
-  // screen the arrangement is the user's, and is left alone.
-  Store.prototype.distributeTabs = function (newCount) {
-    const { store } = window
-    const { tabs } = store
-    if (tabs.length < 2) {
-      return
-    }
-    // contiguous chunks keep the tab order: [A B C D E] -> [A B] [C D] [E]
-    const batches = distributeTabsEvenly(tabs.length, newCount)
-    tabs.forEach((t, i) => {
-      t.batch = batches[i]
-    })
-  }
-
-  // make sure every pane has a valid active tab
-  Store.prototype.fixActiveTabIds = function (count) {
-    const { store } = window
-    for (let b = 0; b < count; b++) {
-      const inBatch = store.tabs.filter(t => t.batch === b)
-      const key = `activeTabId${b}`
-      if (!inBatch.some(t => t.id === store[key])) {
-        store[key] = inBatch.length ? inBatch[0].id : ''
-      }
-    }
-    const active = store.tabs.find(t => t.id === store.activeTabId)
-    if (active) {
-      store[`activeTabId${active.batch}`] = active.id
-      store.currentLayoutBatch = active.batch
-    }
-  }
-
-  Store.prototype.setLayout = function (layout, redistribute = true) {
-    const { store } = window
-    const prevLayout = store.layout
-    const { activeTabId } = store
-
-    // If layout hasn't changed, do nothing
-    if (prevLayout === layout) {
-      return store.focus()
-    }
-
-    // Update layout related properties
-    store.prevLayout = prevLayout
-    ls.setItem(layoutLsKey, layout)
-    store.layout = layout
-
-    // Get the number of batches in new and previous layouts
-    const newBatchCount = splitConfig[layout].children
-    const prevBatchCount = prevLayout ? splitConfig[prevLayout].children : 0
-
-    // If new layout has fewer batches, we need to adjust tabs
-    if (newBatchCount < prevBatchCount) {
-      const nb = newBatchCount - 1
-      // Directly modify tabs that exceed the new batch count
-      for (let i = 0; i < store.tabs.length; i++) {
-        const tab = store.tabs[i]
-        if (tab.batch >= newBatchCount) {
-          store.tabs[i].batch = nb
-          if (tab.id === activeTabId) {
-            store[`activeTabId${nb}`] = activeTabId
-          }
-        }
-      }
-
-      // Adjust currentLayoutBatch if needed
-      if (store.currentLayoutBatch >= newBatchCount) {
-        store.currentLayoutBatch = newBatchCount - 1
-      }
-    } else if (
-      redistribute &&
-      store.config.autoDistributeTabsWhenLayoutChange &&
-      prevBatchCount === 1 &&
-      newBatchCount > 1
-    ) {
-      // leaving the single layout: hand the tabs out evenly
-      store.distributeTabs(newBatchCount)
-      store.fixActiveTabIds(newBatchCount)
-    }
-    store.focus()
-  }
-
-  Store.prototype.changeActiveTabId = function (id) {
+  changeActiveTabId (id) {
     const { store } = window
     const { tabs } = store
     const tab = tabs.find(t => t.id === id)
@@ -687,9 +566,9 @@ export default Store => {
     store.activeTabId = id
     store[`activeTabId${tab.batch}`] = id
     store.focus()
-  }
+  },
 
-  Store.prototype.updateHistory = function (tab) {
+  updateHistory (tab) {
     // A one-use invitation is neither reusable nor suitable for synced history.
     if (tab.type === terminalRemoteType && tab.remoteRoom) return
     if (
@@ -763,139 +642,19 @@ export default Store => {
         history.pop()
       }
     })()
-  }
+  },
 
-  Store.prototype.updateBatchInputSelectedTabIds = function () {
-    const { store } = window
-    if (!store._batchInputSelectedTabIds.has(store.activeTabId)) {
-      store._batchInputSelectedTabIds = new Set([store.activeTabId])
-    }
-  }
-
-  Store.prototype.onSelectBatchInputSelectedTabId = action(function (id) {
-    const { store } = window
-    const { _batchInputSelectedTabIds } = store
-    if (_batchInputSelectedTabIds.has(id)) {
-      _batchInputSelectedTabIds.delete(id)
-    } else {
-      _batchInputSelectedTabIds.add(id)
-    }
-    if (_batchInputSelectedTabIds.size === 0) {
-      _batchInputSelectedTabIds.add(store.activeTabId)
-    }
-  })
-
-  Store.prototype.filterBatchInputSelectedTabIds = action(function () {
-    const { store } = window
-    const { _batchInputSelectedTabIds, tabs } = store
-    const validTabIds = new Set(tabs.map(tab => tab.id))
-
-    // Filter out invalid tab IDs
-    for (const id of _batchInputSelectedTabIds) {
-      if (!validTabIds.has(id)) {
-        _batchInputSelectedTabIds.delete(id)
-      }
-    }
-
-    // If no valid tabs are selected, add the active tab
-    if (_batchInputSelectedTabIds.size === 0) {
-      _batchInputSelectedTabIds.add(store.activeTabId)
-    }
-  })
-
-  Store.prototype.selectAllBatchInputTabs = function () {
-    const { store } = window
-    const { tabs } = store
-    store._batchInputSelectedTabIds = new Set(tabs.map(tab => tab.id))
-  }
-
-  Store.prototype.selectNoneBatchInputTabs = action(function () {
-    const { store } = window
-    store._batchInputSelectedTabIds.clear()
-    // Ensure at least the active tab is selected
-    store._batchInputSelectedTabIds.add(store.activeTabId)
-  })
-
-  // The header can remount during a layout change. Keep its lock and the
-  // four-second activity signal read by MCP with the live session instead.
-  Store.prototype.notifyTabOnData = function (tabId, at = Date.now()) {
-    const { tabActivity, tabs } = window.store
-    const current = tabActivity.get(tabId)
-    const remaining = at + 4000 - Date.now()
-    if (remaining <= 0 || current?.type === 'password' || !tabs.some(t => t.id === tabId)) return
-    clearTimeout(current?.timer)
-    const timer = setTimeout(() => tabActivity.delete(tabId), remaining)
-    tabActivity.set(tabId, { type: 'feed', timer, at })
-  }
-
-  // The terminal in a tab rang the bell (BEL) or sent a notification message
-  // (OSC 9, OSC 777). Shows a bell icon on the tab when it is not shown and, if
-  // the terminalBell setting asks for it, a desktop notification when electerm
-  // is not focused; clicking the notification brings the window back on that
-  // tab.
-  Store.prototype.notifyTabBell = function (tabId, message = '') {
-    const { store } = window
-    const tab = store.tabs.find(t => t.id === tabId)
-    if (!tab) {
-      return
-    }
-    const { mark, desktop } = bellAttention({
-      mode: store._config.terminalBell,
-      visible: store[`activeTabId${tab.batch}`] === tabId,
-      windowFocused: document.hasFocus()
-    })
-    if (mark) {
-      store.ringingTabIds.add(tabId)
-    }
-    // The program controls the message, so hideIP cannot mask a host in it.
-    const text = store._config.hideIP ? '' : message
-    if (desktop && window.Notification?.permission === 'granted' && bellNotifyAllowed(tabId, Date.now(), !!text)) {
-      showBellNotification(tab, text)
-    }
-  }
-
-  Store.prototype.notifyTabPasswordPrompt = function (tabId) {
-    const { tabActivity, tabs } = window.store
-    if (!tabs.some(t => t.id === tabId)) return
-    clearTimeout(tabActivity.get(tabId)?.timer)
-    tabActivity.set(tabId, { type: 'password' })
-  }
-
-  Store.prototype.clearTabPasswordPrompt = function (tabId) {
-    const { tabActivity } = window.store
-    if (tabActivity.get(tabId)?.type === 'password') tabActivity.delete(tabId)
-  }
-
-  Store.prototype.remoteList = function (tabId) {
+  remoteList (tabId) {
     const sftp = refs.get('sftp-' + tabId)
     if (sftp) {
       sftp.remoteListDebounce()
     }
-  }
+  },
 
-  Store.prototype.localList = function (tabId) {
+  localList (tabId) {
     const sftp = refs.get('sftp-' + tabId)
     if (sftp) {
       sftp.localListDebounce()
     }
   }
-}
-
-// Electron prepends the origin to the tag. Windows rejects the resulting
-// toast ID above 64 characters. Tab numbers are unique within one window.
-const bellTagPrefix = 'bell-' + uid() + '-'
-
-// createTitle masks the host when hideIP is on. The tab title comes first, so
-// a message cannot pass for one from another tab.
-function showBellNotification (tab, message) {
-  showDesktopNotification({
-    body: '\u{1F514} ' + createTitle(tab) + (message ? '\n' + message : ''),
-    // One notification per tab on screen: a newer bell replaces the older.
-    tag: bellTagPrefix + tab.tabCount
-  }, () => {
-    const current = window.store.tabs.find(t => t.id === tab.id)
-    if (current) {
-      window.store.clickTab(current.id, current.batch)
-    }
-  })
 }

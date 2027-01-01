@@ -14,8 +14,8 @@ import { isAIDisabled } from '../common/ai-feature'
 
 const e = window.translate
 
-export default Store => {
-  Store.prototype.zoom = function (level = 1, plus = false, zoomOnly) {
+export default {
+  zoom (level = 1, plus = false, zoomOnly) {
     let nl = plus
       ? window.pre.getZoomFactor() + level
       : level
@@ -31,29 +31,29 @@ export default Store => {
     window.store.updateConfig({
       zoom: nl
     })
-  }
+  },
 
-  Store.prototype.onZoomIn = function () {
+  onZoomIn () {
     window.store.zoom(0.25, true)
-  }
+  },
 
-  Store.prototype.onZoomout = function () {
+  onZoomout () {
     window.store.zoom(-0.25, true)
-  }
+  },
 
-  Store.prototype.onZoomReset = function () {
+  onZoomReset () {
     window.store.zoom()
-  }
+  },
 
-  Store.prototype.openAbout = function (tab) {
+  openAbout (tab) {
     const { store } = window
     store.showInfoModal = true
     if (isString(tab)) {
       store.infoModalTab = tab
     }
-  }
+  },
 
-  Store.prototype.onNewSsh = function () {
+  onNewSsh () {
     const { store } = window
     store.storeAssign({
       settingTab: settingMap.bookmarks
@@ -62,18 +62,18 @@ export default Store => {
     store.openSettingModal()
     // on mobile, jump straight to the new bookmark form instead of the menu
     store.settingMobileView = 'content'
-  }
+  },
 
-  Store.prototype.onNewSshAI = function () {
+  onNewSshAI () {
     const { store } = window
     if (isAIDisabled()) {
       return
     }
     window.et.openBookmarkWithAIMode = true
     store.onNewSsh()
-  }
+  },
 
-  Store.prototype.confirmExit = function (type) {
+  confirmExit (type) {
     const { store } = window
     let mod = null
     mod = Modal.confirm({
@@ -84,23 +84,23 @@ export default Store => {
       cancelText: e('cancel'),
       content: ''
     })
-  }
+  },
 
-  Store.prototype.exit = function () {
+  exit () {
     window.exitFunction = 'doExit'
     window.store.doExit()
-  }
+  },
 
-  Store.prototype.restart = function () {
+  restart () {
     window.exitFunction = 'doRestart'
     window.store.doRestart()
-  }
+  },
 
-  Store.prototype.doExit = function () {
+  doExit () {
     window.pre.runGlobalAsync('closeApp', 'exit')
-  }
+  },
 
-  Store.prototype.doRestart = function () {
+  doRestart () {
     window.pre.runGlobalAsync('restart', 'restart')
   }
 }

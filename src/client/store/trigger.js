@@ -28,23 +28,23 @@ export function normalizeTrigger (t = {}) {
   }
 }
 
-export default Store => {
-  Store.prototype.addTrigger = function (trigger) {
+export default {
+  addTrigger (trigger) {
     window.store.addItem(normalizeTrigger(trigger), settingMap.triggers)
     window.store.refreshAllTriggers()
-  }
+  },
 
-  Store.prototype.editTrigger = function (id, update) {
+  editTrigger (id, update) {
     window.store.editItem(id, normalizeTrigger({ ...window.store.triggers.find(t => t.id === id), ...update }), settingMap.triggers)
     window.store.refreshAllTriggers()
-  }
+  },
 
-  Store.prototype.delTrigger = function ({ id }) {
+  delTrigger ({ id }) {
     window.store.delItem({ id }, settingMap.triggers)
     window.store.refreshAllTriggers()
-  }
+  },
 
-  Store.prototype.setTriggers = function (list) {
+  setTriggers (list) {
     const arr = (list || []).map(normalizeTrigger)
     const errors = validateTriggers(arr)
     if (errors.length) {
@@ -53,13 +53,13 @@ export default Store => {
     window.store.setItems(settingMap.triggers, arr)
     window.store.refreshAllTriggers()
     return []
-  }
+  },
 
   // effective triggers for a tab: predefined (global) triggers resolved with
   // per-session on/off overrides + tab session/bookmark triggers.
   // Only predefined triggers persist (db, synced); bookmark triggers stay on
   // the bookmark record; session temp rules live on the in-memory tab only.
-  Store.prototype.getEffectiveTriggers = function (tab) {
+  getEffectiveTriggers (tab) {
     const overrides = (tab && tab.triggerOverrides) || {}
     const globals = (window.store.triggers || [])
       .filter(t => t && t.match && t.match.value)
@@ -70,10 +70,10 @@ export default Store => {
     const session = (tab && tab.triggers) || []
     return [...globals, ...session.map(normalizeTrigger)]
       .filter(t => t.enabled !== false && t.match.value)
-  }
+  },
 
   // per-session on/off for a predefined trigger (memory only, not persisted)
-  Store.prototype.togglePredefinedTrigger = function (tabId, triggerId, enabled) {
+  togglePredefinedTrigger (tabId, triggerId, enabled) {
     const id = tabId || window.store.activeTabId
     const tab = window.store.tabs.find(t => t.id === id)
     if (!tab) {
@@ -83,14 +83,14 @@ export default Store => {
     overrides[triggerId] = !!enabled
     window.store.updateTab(id, { triggerOverrides: overrides })
     refs.get('term-' + id)?.refreshTriggers?.()
-  }
+  },
 
-  Store.prototype.getSessionTriggers = function (tabId) {
+  getSessionTriggers (tabId) {
     const tab = window.store.tabs.find(t => t.id === (tabId || window.store.activeTabId))
     return (tab && tab.triggers) || []
-  }
+  },
 
-  Store.prototype.setSessionTriggers = function (tabId, list) {
+  setSessionTriggers (tabId, list) {
     const id = tabId || window.store.activeTabId
     const arr = (list || []).map(normalizeTrigger)
     const errors = validateTriggers(arr.filter(t => t.match.value || t.name))
@@ -100,9 +100,9 @@ export default Store => {
     window.store.updateTab(id, { triggers: arr })
     refs.get('term-' + id)?.refreshTriggers?.()
     return []
-  }
+  },
 
-  Store.prototype.refreshAllTriggers = function () {
+  refreshAllTriggers () {
     for (const tab of window.store.tabs || []) {
       try {
         refs.get('term-' + tab.id)?.refreshTriggers?.()
@@ -110,9 +110,10 @@ export default Store => {
         console.debug(e)
       }
     }
-  }
+  },
 
-  Store.prototype.toggleTriggerSessionModal = function (open = null) {
+  /** @param {boolean | null} [open] */
+  toggleTriggerSessionModal (open = null) {
     window.store.triggerSessionOpen = open == null ? !window.store.triggerSessionOpen : !!open
   }
 }

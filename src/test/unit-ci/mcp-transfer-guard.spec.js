@@ -14,6 +14,7 @@
  */
 
 const { test, describe, before } = require('node:test')
+const { registerHooks } = require('node:module')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -220,9 +221,33 @@ const root = path.join(__dirname, '../../..')
 const read = rel => fs.readFileSync(path.join(root, rel), 'utf8')
 
 describe('transfer wiring', () => {
+  test('only loads the approval UI when required, and refuses a failed load or cancellation', async t => {
+    global.window = { pre: { homeOrTmp: HOME } }
+    let loadDialog = false
+    const hook = registerHooks({
+      resolve (name, context, next) {
+        if (!name.endsWith('/mcp-transfer-approval.jsx')) return next(name, context)
+        if (!loadDialog) throw new Error('Dialog unavailable')
+        return { url: 'data:text/javascript,export default () => false', shortCircuit: true }
+      }
+    })
+    t.after(() => {
+      hook.deregister()
+      delete global.window
+    })
+    const { default: sftp } = await import('../../client/store/mcp-sftp.js')
+    const file = { direction: 'download', fromPath: '/report', toPath: '/tmp/report' }
+    const policy = { autoConfirm: true }
+    assert.equal(await sftp.mcpApproveTransfer(file, policy), 'mergeOrOverwriteAll')
+    await assert.rejects(sftp.mcpApproveTransfer(file, { ...policy, strict: true }), /Dialog unavailable/)
+    loadDialog = true
+    await assert.rejects(sftp.mcpApproveTransfer({ ...file, toPath: '~/.bashrc' }, policy), /refused by the user/)
+  })
+
   test('the global conflict policy side channel is gone', () => {
     for (const rel of [
       'src/client/store/mcp-handler.js',
+      'src/client/store/mcp-sftp.js',
       'src/client/components/file-transfer/conflict-resolve.jsx'
     ]) {
       assert.ok(
@@ -233,7 +258,7 @@ describe('transfer wiring', () => {
   })
 
   test('MCP transfers resolve per transfer, and only through the guard', () => {
-    const src = read('src/client/store/mcp-handler.js')
+    const src = read('src/client/store/mcp-sftp.js')
     assert.ok(src.includes('transferItem.resolvePolicy = resolvePolicy'))
     assert.ok(src.includes('mcpApproveTransfer'))
     assert.ok(src.includes('decideTransferApproval'))

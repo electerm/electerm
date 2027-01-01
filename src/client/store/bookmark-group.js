@@ -9,8 +9,9 @@ import {
 import { findBookmarkGroupParent, getGroupBookmarkIds } from '../common/bookmark-group-tree.js'
 import { action } from 'manate'
 
-export default Store => {
-  Store.prototype.createDefaultBookmarkGroup = function () {
+export default {
+  /** @returns {import('./init-state.js').BookmarkGroup} */
+  createDefaultBookmarkGroup () {
     return {
       id: defaultBookmarkGroupId,
       title: window.translate(defaultBookmarkGroupId),
@@ -18,11 +19,11 @@ export default Store => {
       bookmarkIds: [],
       bookmarkGroupIds: []
     }
-  }
+  },
 
   // A partial backup can omit the entire table. Keep the non-deletable
   // destination available to all editors before publishing a replacement.
-  Store.prototype.prepareBookmarkGroups = function (groups) {
+  prepareBookmarkGroups (groups) {
     if (!groups.some(g => g.id === defaultBookmarkGroupId)) {
       groups.push(window.store.createDefaultBookmarkGroup())
     }
@@ -31,31 +32,32 @@ export default Store => {
       group.bookmarkGroupIds ??= []
     }
     return groups
-  }
+  },
 
-  Store.prototype.getBookmarkGroupsTotal = function () {
+  getBookmarkGroupsTotal () {
     return window.store.bookmarkGroups
-  }
+  },
 
-  Store.prototype.setBookmarkGroups = function (items) {
+  setBookmarkGroups (items) {
     return window.store.setItems('bookmarkGroups', items)
-  }
+  },
 
-  Store.prototype.addBookmarkGroup = async function (group) {
+  async addBookmarkGroup (group) {
     window.store.addItem(group, settingMap.bookmarkGroups)
-  }
+  },
 
-  Store.prototype.editBookmarkGroup = function (id, updates) {
+  editBookmarkGroup (id, updates) {
     window.store.editItem(id, updates, settingMap.bookmarkGroups)
-  }
+  },
 
-  Store.prototype.openAllBookmarkInCategory = function (item, panel) {
+  openAllBookmarkInCategory (item, panel) {
     const { store } = window
     const ids = getGroupBookmarkIds(store.bookmarkGroups, item, [defaultBookmarkGroupId])
     store.openBookmarks(ids, panel)
-  }
+  },
 
-  Store.prototype.delBookmarkGroup = action(function ({ id }) {
+  /** @type {(group: { id: import('./init-state.js').BookmarkId }) => void} */
+  delBookmarkGroup: action(function ({ id }) {
     const { store } = window
 
     // Cannot delete default group
@@ -108,9 +110,9 @@ export default Store => {
     if (id === store.currentBookmarkGroupId) {
       store.currentBookmarkGroupId = parentGroup.id
     }
-  })
+  }),
 
-  Store.prototype.fixBookmarkGroups = function ({ bookmarks, bookmarkGroups } = window.store) {
+  fixBookmarkGroups ({ bookmarks, bookmarkGroups } = window.store) {
     // Create sets for quick lookup
     const bookmarkIds = new Set(bookmarks.map(b => b.id))
     const groupIds = new Set(bookmarkGroups.map(g => g.id))

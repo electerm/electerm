@@ -4,16 +4,16 @@ function getType (item) {
     : 'addressBookmarksLocal'
 }
 
-export default Store => {
-  Store.prototype.addAddressBookmark = (item) => {
+export default {
+  addAddressBookmark (item) {
     return window.store.addItem(item, getType(item))
-  }
+  },
 
-  Store.prototype.delAddressBookmark = (item) => {
+  delAddressBookmark (item) {
     return window.store.delItem(item, getType(item))
-  }
+  },
 
-  Store.prototype.listAddressBookmark = () => {
+  listAddressBookmark () {
     const { store } = window
     return [
       ...store.addressBookmarksLocal,

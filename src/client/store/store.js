@@ -3,33 +3,7 @@
  */
 
 import initState from './init-state'
-import loadDataExtend from './load-data'
-import dbUpgradeExtend from './db-upgrade'
-import eventExtend from './event'
-import syncExtend from './sync'
-import appUpgradeExtend from './app-upgrade'
-import bookmarkGroupExtend from './bookmark-group'
-import bookmarkExtend from './bookmark'
-import commonExtend from './common'
-import aiConfigsExtend from './ai-configs'
-import itemExtend from './item'
-import quickCommandExtend from './quick-command'
-import triggerExtend from './trigger'
-import sessionExtend from './session'
-import settingExtend from './setting'
-import sidebarExtend from './sidebar'
-import sysMenuExtend from './system-menu'
-import tabExtend from './tab'
-import layoutExtend from './layout'
-import uiThemeExtend from './ui-theme'
-import terminalThemeExtend from './terminal-theme'
-import transferHistoryExtend from './transfer-history'
-import batchInputHistory from './batch-input-history'
-import transferExtend from './transfer-list'
-import addressBookmarkExtend from './address-bookmark'
-import widgetsExtend from './widgets'
-import mcpHandlerExtend from './mcp-handler'
-import workspaceExtend from './workspace'
+import methods from './methods.js'
 import isColorDark from '../common/is-color-dark'
 import { getReverseColor } from '../common/reverse-color'
 import { getQuickCommandTags } from '../common/quick-command-groups'
@@ -56,10 +30,7 @@ import { refsTabs } from '../components/common/ref'
 
 class Store {
   constructor () {
-    Object.assign(
-      this,
-      initState()
-    )
+    Object.assign(this, initState())
   }
 
   get width () {
@@ -139,6 +110,10 @@ class Store {
     ]
   }
 
+  /**
+   * @this {ClientStore}
+   * @returns {import('./init-state.js').StoreTab | null}
+   */
   get currentTab () {
     const {
       activeTabId
@@ -209,6 +184,7 @@ class Store {
     return createTitle(window.store.currentTab)
   }
 
+  /** @this {ClientStore} */
   get inActiveFileManager () {
     const { currentTab: tab, showModal, splitPaneFocus } = this
     if (!tab || showModal || tab.enableSftp === false) return false
@@ -256,6 +232,7 @@ class Store {
     return window.store.fileTransfers.length
   }
 
+  /** @this {ClientStore} */
   get settingSidebarList () {
     const {
       settingTab
@@ -366,32 +343,9 @@ class Store {
   }
 }
 
-loadDataExtend(Store)
-eventExtend(Store)
-dbUpgradeExtend(Store)
-syncExtend(Store)
-appUpgradeExtend(Store)
-bookmarkGroupExtend(Store)
-bookmarkExtend(Store)
-commonExtend(Store)
-aiConfigsExtend(Store)
-itemExtend(Store)
-quickCommandExtend(Store)
-triggerExtend(Store)
-sessionExtend(Store)
-settingExtend(Store)
-sidebarExtend(Store)
-sysMenuExtend(Store)
-tabExtend(Store)
-layoutExtend(Store)
-terminalThemeExtend(Store)
-uiThemeExtend(Store)
-transferHistoryExtend(Store)
-batchInputHistory(Store)
-transferExtend(Store)
-addressBookmarkExtend(Store)
-widgetsExtend(Store)
-mcpHandlerExtend(Store)
-workspaceExtend(Store)
+// Manate walks the prototype when it batches methods. Keep the methods
+// shared and the computed getters lazy, with only state on each instance.
+Object.assign(Store.prototype, methods)
 
-export const StateStore = Store
+/** @typedef {Store & ReturnType<typeof initState> & typeof methods} ClientStore */
+export const StateStore = /** @type {new () => ClientStore} */ (Store)

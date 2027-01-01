@@ -20,10 +20,10 @@ export function loadLayoutSplits () {
   }), {})
 }
 
-export default Store => {
+export default {
   // Fractions of the layout area, one entry per layout, so switching layouts
   // and restarting the app both keep the proportions the user dragged.
-  Store.prototype.setLayoutSplit = function (index, fraction, total) {
+  setLayoutSplit (index, fraction, total) {
     const { store } = window
     const { layout } = store
     const next = moveSplit(layout, store.layoutSplits[layout], index, fraction, total)
@@ -31,17 +31,17 @@ export default Store => {
       ...store.layoutSplits,
       [layout]: next
     }
-  }
+  },
 
-  Store.prototype.resetLayoutSplit = function (index, total) {
+  resetLayoutSplit (index, total) {
     const { store } = window
     const fraction = getDefaultSplits(store.layout)[index]
     store.setLayoutSplit(index, fraction, total)
-  }
+  },
 
   // Called once when a drag/keyboard adjustment settles: writing on every
   // pointer move would hammer localStorage for the whole gesture.
-  Store.prototype.saveLayoutSplits = function () {
+  saveLayoutSplits () {
     ls.setItemJSON(layoutSplitsLsKey, window.store.layoutSplits)
     window.store.triggerResize()
   }

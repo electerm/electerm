@@ -24,10 +24,8 @@ async function loadWidgetStore () {
     }
   })
   try {
-    const { default: install } = await import('../../client/store/widgets.js')
-    class Store {}
-    install(Store)
-    return new Store()
+    const { default: widgets } = await import('../../client/store/widgets.js')
+    return { ...widgets }
   } finally {
     hook.deregister()
   }

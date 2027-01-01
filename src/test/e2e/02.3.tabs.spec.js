@@ -1,3 +1,5 @@
+const { writeFileSync } = require('node:fs')
+const { join } = require('node:path')
 const { _electron: electron } = require('@playwright/test')
 const {
   test: it
@@ -11,6 +13,40 @@ const extendClient = require('./common/client-extend')
 const log = require('./common/log')
 
 describe('tabs', function () {
+  it('keeps detached store callbacks and computed tab titles live', async () => {
+    const vvFile = join(appOptions.env.HOME, 'console.vv')
+    writeFileSync(vvFile, '[virt-viewer]\ntype=spice\nhost=127.0.0.1\nport=5930\n')
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.store?.configLoaded && window.store.currentTab)
+      const result = await page.evaluate(async vvFile => {
+        const store = window.store
+        const { getTabs, updateTab, addTabFromCommandLine, ipcOpenTab, onError } = store
+        const id = store.currentTab.id
+        updateTab(id, { title: 'Store test' })
+        const titles = store.tabTitles
+        const sameTabs = getTabs() === store.tabs
+
+        // Exercise the IPC callback and lazy parser without starting a connection.
+        try {
+          const tab = await new Promise((resolve, reject) => {
+            store.ipcOpenTab = resolve
+            store.onError = reject
+            addTabFromCommandLine(null, { vvFile })
+          })
+          return { sameTabs, titles, type: tab.type, title: tab.title }
+        } finally {
+          store.ipcOpenTab = ipcOpenTab
+          store.onError = onError
+        }
+      }, vvFile)
+      expect(result).toEqual({ sameTabs: true, titles: 'Store test', type: 'spice', title: 'console.vv' })
+    } finally {
+      await app.close()
+    }
+  })
+
   it('applies the selected double-click action to the clicked tab', async () => {
     const app = await electron.launch({ ...appOptions, env: { ...appOptions.env, LC_ALL: 'en_US.UTF-8' } })
     try {

@@ -42,8 +42,8 @@ function autoRunConfig (item) {
   return { ...deepCopy(item.config || {}), ...savedWidgetConfig(item.widgetId) }
 }
 
-export default Store => {
-  Store.prototype.listWidgets = async () => {
+export default {
+  async listWidgets () {
     const widgets = await window.pre.runGlobalAsync('listWidgets')
     // The manifest is English; a widget may ship its own translations in
     // electerm.i18n. The language lives here, in the renderer, so apply it
@@ -58,9 +58,9 @@ export default Store => {
     // a password manager widget among them (bookmark form, connect)
     noteWidgets(localized)
     return localized
-  }
+  },
 
-  Store.prototype.runWidget = async (widgetId, config) => {
+  async runWidget (widgetId, config) {
     // If this is MCP server widget, initialize MCP handler first
     if (widgetId === 'mcp-server') {
       window.store.initMcpHandler()
@@ -72,7 +72,7 @@ export default Store => {
       await window.store.refreshWidgetInstances()
     }
     return result
-  }
+  },
 
   /**
    * Mirror the main process's running instances into the store.
@@ -86,7 +86,7 @@ export default Store => {
    * `autoRun` is the one field the renderer owns (store.autoRunWidgets), so it
    * is merged in rather than asked for.
    */
-  Store.prototype.refreshWidgetInstances = async function () {
+  async refreshWidgetInstances () {
     const { store } = window
     let list
     try {
@@ -115,19 +115,19 @@ export default Store => {
         autoRunId: auto ? auto.id : undefined
       }
     })
-  }
+  },
 
   // Drop one renderer-side entry. Only for reconciling a row whose instance the
   // main process no longer has (crash, re-import): everything else reads the
   // list back from the main process instead (refreshWidgetInstances).
-  Store.prototype.dropWidgetInstance = (instanceId) => {
+  dropWidgetInstance (instanceId) {
     const {
       widgetInstances
     } = window.store
     // assigned, not spliced: an in-place mutation fires no subscriber, and the
     // instance list, the sidebar badge and the detail panel all read this array
     window.store.widgetInstances = widgetInstances.filter(w => w.id !== instanceId)
-  }
+  },
 
   /**
    * Delete a running instance — the × on its row, labelled "delete", so it has
@@ -138,7 +138,7 @@ export default Store => {
    * row straight back — that is why the green "autoRun" tag is the tell. So
    * stop it *and* take it out of the launch list.
    */
-  Store.prototype.deleteWidgetInstance = async (instanceId) => {
+  async deleteWidgetInstance (instanceId) {
     const { store } = window
     const instance = store.widgetInstances.find(w => w.id === instanceId)
     if (!instance) {
@@ -153,26 +153,26 @@ export default Store => {
     if (store.settingItem && store.settingItem.id === instanceId) {
       store.closeWidgetInstance()
     }
-  }
+  },
 
   // Selecting a running instance in the widgets list shows its detail + log in
   // the right column, the same way selecting a widget shows its run form.
-  Store.prototype.selectWidgetInstance = (instance) => {
+  selectWidgetInstance (instance) {
     const { store } = window
     store.setSettingItem(instance)
     // narrow panels drill into the right col content after picking an instance
     if (window.store.innerWidth <= settingPanelMobileBreakpoint) {
       window.store.settingMobileView = 'content'
     }
-  }
+  },
 
   // back to the widget form — used when the instance being viewed is gone
-  Store.prototype.closeWidgetInstance = () => {
+  closeWidgetInstance () {
     const { store } = window
     store.setSettingItem(getInitItem([], settingMap.widgets))
-  }
+  },
 
-  Store.prototype.stopWidget = async (instanceId) => {
+  async stopWidget (instanceId) {
     const {
       store
     } = window
@@ -188,17 +188,17 @@ export default Store => {
     }
     await store.refreshWidgetInstances()
     return true
-  }
+  },
 
-  Store.prototype.runWidgetFunc = async (instanceId, funcName, ...args) => {
+  async runWidgetFunc (instanceId, funcName, ...args) {
     return window.pre.runGlobalAsync('runWidgetFunc', instanceId, funcName, ...args)
-  }
+  },
 
   // Apply the AI config a widget proposed with its result (see
   // app/widgets/ai-config.js, which whitelists the fields in the main process).
   // A widget offering a new endpoint must never inherit another provider's
   // API key or authenticated proxy. Reuse an identical offer when possible.
-  Store.prototype.applyWidgetAIConfig = (aiConfig) => {
+  applyWidgetAIConfig (aiConfig) {
     if (!aiConfig?.baseURLAI) return
     const { store } = window
     const existing = store.aiConfigs.find(conf => matchesWidgetAIConfig(conf, aiConfig))
@@ -212,21 +212,21 @@ export default Store => {
     })
     store.applyAIConfig(record.id)
     message.success(window.translate('saved'))
-  }
+  },
 
-  Store.prototype.openWidgetsModal = () => {
+  openWidgetsModal () {
     const {
       store
     } = window
     store.setSettingItem(getInitItem([], settingMap.widgets))
     store.settingTab = settingMap.widgets
     store.openSettingModal()
-  }
+  },
 
   // Autorun has two UIs: the sidebar thunderbolt and a UI widget's own switch.
   // One idempotent setter keeps the launch list, the sidebar badge and the
   // widget's stored choice on the same value, whichever one the user used.
-  Store.prototype.setWidgetAutoRun = (widgetId, enabled, config) => {
+  setWidgetAutoRun (widgetId, enabled, config) {
     const { store } = window
     if (!store.autoRunWidgets) {
       store.autoRunWidgets = []
@@ -252,23 +252,23 @@ export default Store => {
       instance.autoRunId = item?.id
     }
     safeSetItemJSON(`widget-config-${widgetId}`, { ...savedWidgetConfig(widgetId), autoRun: !!enabled })
-  }
+  },
 
   // Uninstall: the launch list is the renderer's, so the entry has to go here
   // as well — otherwise every launch tries to start a folder that is gone.
-  Store.prototype.forgetWidgetAutoRun = (widgetId) => {
+  forgetWidgetAutoRun (widgetId) {
     const { store } = window
     if (!store.autoRunWidgets) {
       return
     }
     store.autoRunWidgets = store.autoRunWidgets.filter(w => w.widgetId !== widgetId)
-  }
+  },
 
-  Store.prototype.toggleAutoRunWidget = (instance) => {
+  toggleAutoRunWidget (instance) {
     window.store.setWidgetAutoRun(instance.widgetId, !instance.autoRun, instance.config)
-  }
+  },
 
-  Store.prototype.startInstalledAssetWidget = async function (widget) {
+  async startInstalledAssetWidget (widget) {
     const { id, info } = widget
     if (!info.hasClientAssets || !info.autoRun) {
       return
@@ -285,9 +285,9 @@ export default Store => {
       await store.runWidget(id, runConfig)
     }
     store.setWidgetAutoRun(id, true, instance ? instance.config : runConfig)
-  }
+  },
 
-  Store.prototype.startAutoRunWidgets = async function (mcpLaunch) {
+  async startAutoRunWidgets (mcpLaunch) {
     const { store } = window
     // Restored windows can start together. Read the live instances inside
     // the lock so a slow startup cannot leave another window a stale list.
@@ -298,50 +298,50 @@ export default Store => {
     if (window.et.isWebApp) return start()
     return navigator.locks.request('electerm-widget-autorun', start)
   }
+}
 
-  async function autoRunWidgets (store, mcpLaunch) {
-    const items = store.autoRunWidgets || []
-    const running = new Set(store.widgetInstances.map(i => i.widgetId))
-    if (running.has('mcp-server')) store.initMcpHandler()
-    if (mcpLaunch) {
-      try {
-        const hasMcpAutoRun = items.some(item =>
-          item.widgetId === 'mcp-server' && autoRunConfig(item).autoRun !== false
-        )
-        const launch = await window.pre.runGlobalAsync('prepareMcpLaunch', hasMcpAutoRun)
-        if (launch?.notice) {
-          message.warning(launch.notice, 10)
-        } else if (launch && !running.has('mcp-server')) {
-          store.initMcpHandler()
-          const key = launch.needsKey ? getOrCreateApiKey('mcp-server', 'apiKey') : undefined
-          await window.pre.runGlobalAsync('startPendingMcp', key)
-          await store.refreshWidgetInstances()
-        }
-      } catch (err) {
-        store.onError(err)
+async function autoRunWidgets (store, mcpLaunch) {
+  const items = store.autoRunWidgets || []
+  const running = new Set(store.widgetInstances.map(i => i.widgetId))
+  if (running.has('mcp-server')) store.initMcpHandler()
+  if (mcpLaunch) {
+    try {
+      const hasMcpAutoRun = items.some(item =>
+        item.widgetId === 'mcp-server' && autoRunConfig(item).autoRun !== false
+      )
+      const launch = await window.pre.runGlobalAsync('prepareMcpLaunch', hasMcpAutoRun)
+      if (launch?.notice) {
+        message.warning(launch.notice, 10)
+      } else if (launch && !running.has('mcp-server')) {
+        store.initMcpHandler()
+        const key = launch.needsKey ? getOrCreateApiKey('mcp-server', 'apiKey') : undefined
+        await window.pre.runGlobalAsync('startPendingMcp', key)
+        await store.refreshWidgetInstances()
       }
+    } catch (err) {
+      store.onError(err)
     }
-    for (const item of items) {
-      if (running.has(item.widgetId)) {
+  }
+  for (const item of items) {
+    if (running.has(item.widgetId)) {
+      continue
+    }
+    try {
+      const runConfig = autoRunConfig(item)
+      // The widget's own switch can turn autorun off without the list being
+      // rewritten (older saved entries, or a config restored from backup).
+      if (runConfig.autoRun === false) {
         continue
       }
-      try {
-        const runConfig = autoRunConfig(item)
-        // The widget's own switch can turn autorun off without the list being
-        // rewritten (older saved entries, or a config restored from backup).
-        if (runConfig.autoRun === false) {
-          continue
-        }
-        if (item.widgetId === 'mcp-server') {
-          // An older launch entry may hold the only copy of the key.
-          runConfig.apiKey = getOrCreateApiKey(item.widgetId, 'apiKey', runConfig.apiKey)
-        }
-        // runWidget refreshes the instance list from the main process
-        await store.runWidget(item.widgetId, runConfig)
-        running.add(item.widgetId)
-      } catch (err) {
-        console.error(`Failed to autorun widget ${item.widgetId}:`, err)
+      if (item.widgetId === 'mcp-server') {
+        // An older launch entry may hold the only copy of the key.
+        runConfig.apiKey = getOrCreateApiKey(item.widgetId, 'apiKey', runConfig.apiKey)
       }
+      // runWidget refreshes the instance list from the main process
+      await store.runWidget(item.widgetId, runConfig)
+      running.add(item.widgetId)
+    } catch (err) {
+      console.error(`Failed to autorun widget ${item.widgetId}:`, err)
     }
   }
 }

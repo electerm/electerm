@@ -57,15 +57,14 @@ test('tab subscriptions receive only public fields and close tabs in their own w
 })
 
 test('bookmark selections emit an event for each opened tab with its picker context', { timeout: 3000 }, async t => {
-  const { default: addBookmarkMethods } = await import('../../client/store/bookmark.js')
+  const { default: bookmarks } = await import('../../client/store/bookmark.js')
   const { widgetTabChannel } = await import('../../client/common/widget-tab-events.js')
-  class Store {
+  const store = {
+    ...bookmarks,
     onSelectBookmark (id) {
       if (id !== 'missing') return 'tab-' + id
     }
   }
-  addBookmarkMethods(Store)
-  const store = new Store()
   global.window = { store }
   t.after(() => { delete global.window })
   const channel = widgetTabChannel()

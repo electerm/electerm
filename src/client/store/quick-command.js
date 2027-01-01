@@ -229,35 +229,35 @@ function runInTab (qm, tabId, askInput) {
   })
 }
 
-export default Store => {
-  Store.prototype.addQuickCommand = function (
+export default {
+  addQuickCommand (
     qm
   ) {
     window.store.addItem(qm, settingMap.quickCommands)
-  }
+  },
 
-  Store.prototype.editQuickCommand = function (id, update) {
+  editQuickCommand (id, update) {
     window.store.editItem(id, update, settingMap.quickCommands)
-  }
+  },
 
-  Store.prototype.delQuickCommand = function ({ id }) {
+  delQuickCommand ({ id }) {
     window.store.delItem({ id }, settingMap.quickCommands)
-  }
+  },
 
   // The UI summary omits runs during their first 500 ms.
-  Store.prototype.hasQuickCommandActivity = function (tabId) {
+  hasQuickCommandActivity (tabId) {
     return runs.has(tabId) || recording?.tabId === tabId
-  }
+  },
 
-  Store.prototype.runQuickCommand = function (cmd, inputOnly = false, tabId) {
+  runQuickCommand (cmd, inputOnly = false, tabId) {
     const tid = tabId || window.store.activeTabId
     if (blockedByMove(tid)) return false
     refs.get('term-' + tid)?.runQuickCommand(cmd, inputOnly)
-  }
+  },
 
   // runs the quick command in the given tabs, the active tab by default. An
   // empty list runs nothing: the terminal picker can come back with no tab.
-  Store.prototype.runQuickCommandItem = function (id, tabIds) {
+  runQuickCommandItem (id, tabIds) {
     const {
       store
     } = window
@@ -291,16 +291,16 @@ export default Store => {
     return Promise.all(ids.map(tabId => runInTab(
       qm, tabId, (step, index) => group.ask(step, index, tabId)
     )))
-  }
+  },
 
   // open the terminal picker for a quick command
-  Store.prototype.openQmRunInTabs = function (id) {
+  openQmRunInTabs (id) {
     const { store } = window
     store.filterBatchInputSelectedTabIds()
     store.qmRunInTabsId = id
-  }
+  },
 
-  Store.prototype.editQuickCommandItem = function (id) {
+  editQuickCommandItem (id) {
     const { store } = window
     store.storeAssign({
       settingTab: settingMap.quickCommands
@@ -314,30 +314,30 @@ export default Store => {
     store.setSettingItem(qm)
     store.openSettingModal()
     store.settingMobileView = 'content'
-  }
+  },
 
   // value is null when the user cancels
-  Store.prototype.answerQmPrompt = function (id, value) {
+  answerQmPrompt (id, value) {
     removePrompt(id)?.resolve(value)
     const { store } = window
     refs.get('term-' + store.activeTabId)?.term?.focus()
-  }
+  },
 
   // "send to all terminals" in a prompt dialog
-  Store.prototype.setQmPromptShared = function (id, shared) {
+  setQmPromptShared (id, shared) {
     prompts.find(p => p.id === id)?.onShared(shared)
-  }
+  },
 
   // stops every quick command running in the tab
-  Store.prototype.stopQuickCommand = function (tabId) {
+  stopQuickCommand (tabId) {
     const tid = tabId || window.store.activeTabId
     for (const entry of runs.get(tid) || []) {
       entry.run.stop()
     }
-  }
+  },
 
   // record what the user types in a tab, to save as a quick command
-  Store.prototype.startQuickCommandRecording = function (tabId) {
+  startQuickCommandRecording (tabId) {
     const { store } = window
     const tid = tabId || store.activeTabId
     const term = refs.get('term-' + tid)
@@ -352,10 +352,10 @@ export default Store => {
     // would end up in the quick command and in sync
     message.warning(e('recordingSecretsWarning'))
     term.term?.focus()
-  }
+  },
 
   // called with every chunk of user input, from the terminal's onData
-  Store.prototype.recordQuickCommandInput = function (tabId, data) {
+  recordQuickCommandInput (tabId, data) {
     if (!recording || recording.tabId !== tabId) {
       return
     }
@@ -365,10 +365,10 @@ export default Store => {
     if (count !== store.qmRecording?.count) {
       store.qmRecording = { tabId, count }
     }
-  }
+  },
 
   // save: open the recorded steps in the new quick command form
-  Store.prototype.stopQuickCommandRecording = function (save = true) {
+  stopQuickCommandRecording (save = true) {
     const { store } = window
     const r = recording
     recording = null
@@ -382,19 +382,19 @@ export default Store => {
       return
     }
     store.qmRecordedSteps = steps
-  }
+  },
 
-  Store.prototype.setQmSortByFrequency = function (v) {
+  setQmSortByFrequency (v) {
     window.store.qmSortByFrequency = v
     ls.setItem(qmSortByFrequencyKey, v ? 'yes' : 'no')
-  }
+  },
 
-  Store.prototype.setQmGroupByLabel = function (v) {
+  setQmGroupByLabel (v) {
     window.store.qmGroupByLabel = v
     ls.setItem(qmGroupByLabelKey, v ? 'yes' : 'no')
-  }
+  },
 
-  Store.prototype.toggleQmLabelCollapsed = function (label) {
+  toggleQmLabelCollapsed (label) {
     const { store } = window
     const list = store.qmCollapsedLabels
     const next = list.includes(label)
@@ -402,9 +402,9 @@ export default Store => {
       : [...list, label]
     store.qmCollapsedLabels = next
     ls.setItemJSON(qmCollapsedLabelsKey, next)
-  }
+  },
 
-  Store.prototype.handleSortByFrequency = function () {
+  handleSortByFrequency () {
     window.store.setQmSortByFrequency(!window.store.qmSortByFrequency)
   }
 }

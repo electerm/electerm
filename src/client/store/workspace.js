@@ -9,11 +9,11 @@ import {
 import getInitItem from '../common/init-setting-item'
 import generate from '../common/uid'
 
-export default Store => {
+export default {
   /**
    * Get current workspace state (layout + tabs for each batch)
    */
-  Store.prototype.getCurrentWorkspaceState = function () {
+  getCurrentWorkspaceState () {
     const { store } = window
     const { layout, tabs } = store
     // Group tabs by batch and get bookmark srcIds
@@ -35,12 +35,14 @@ export default Store => {
       layout,
       tabsByBatch
     }
-  }
+  },
 
   /**
    * Save current workspace
+   * @param {string} name
+   * @param {string | null} [id]
    */
-  Store.prototype.saveWorkspace = function (name, id = null) {
+  saveWorkspace (name, id = null) {
     const { store } = window
     const state = store.getCurrentWorkspaceState()
     const previous = id && store.workspaces.find(w => w.id === id)
@@ -61,25 +63,25 @@ export default Store => {
       store.addItem(workspace, settingMap.workspaces)
     }
     return workspace
-  }
+  },
 
   /**
    * Load a workspace - set layout and open tabs
    */
-  Store.prototype.loadWorkspace = function (workspaceId) {
+  loadWorkspace (workspaceId) {
     const { store } = window
     const workspace = store.workspaces.find(w => w.id === workspaceId)
     store.loadWorkspaceState(workspace)
-  }
+  },
 
   // Loading a workspace closes every open tab, so the menu asks first.
   // Startup calls loadWorkspace or loadWorkspaceState, which never ask.
-  Store.prototype.switchWorkspace = function (workspaceId) {
+  switchWorkspace (workspaceId) {
     const { store } = window
     store.confirmClosing(() => store.tabs, () => store.loadWorkspace(workspaceId))
-  }
+  },
 
-  Store.prototype.loadWorkspaceState = function (workspace) {
+  loadWorkspaceState (workspace) {
     const { store } = window
     if (!workspace || !Object.hasOwn(splitConfig, workspace.layout) || !workspace.tabsByBatch) {
       return
@@ -101,19 +103,19 @@ export default Store => {
         }
       }
     }
-  }
+  },
 
   /**
    * Delete a workspace
    */
-  Store.prototype.deleteWorkspace = function (id) {
+  deleteWorkspace (id) {
     window.store.delItem({ id }, settingMap.workspaces)
-  }
+  },
 
   /**
    * Open workspace settings
    */
-  Store.prototype.openWorkspaceSettings = function () {
+  openWorkspaceSettings () {
     const { store } = window
     store.storeAssign({
       settingTab: settingMap.workspaces
