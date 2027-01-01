@@ -30,7 +30,7 @@ type SelectName = 'encode' | 'txLineEnding' | 'rxLineEnding' | 'parity' | 'video
 
 type Defaults = typeof defaultSettings
 export type TerminalBackgroundDefaults = Pick<Defaults, Extract<keyof Defaults, `terminalBackground${string}`>>
-type Tunnel = Parameters<typeof formatSshTunnel>[0] & { id?: DataId, name?: string }
+export type Tunnel = Parameters<typeof formatSshTunnel>[0] & { id?: DataId, name?: string }
 type Script =
   | { type?: 'command', delay?: number | string | null, script?: string | null }
   | { type: 'expect', prompt?: string, response?: string }

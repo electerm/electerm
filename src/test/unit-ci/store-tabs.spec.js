@@ -107,6 +107,28 @@ test('history matches the original row index and excludes one-use session data',
   assert.equal(Object.hasOwn(store.tabs.at(-1), 'runScripts'), false)
 })
 
+test('Quick Connect tabs with numeric record IDs can be dragged between panes', async t => {
+  const { parseQuickConnect } = require('../../client/common/parse-quick-connect.ts')
+  const { startTabDrag, dropTab } = await import('../../client/components/tabs/on-tab-drop.ts')
+  const { store, window } = await setup()
+  global.window = window
+  t.after(() => { delete global.window })
+  const options = parseQuickConnect('https://example.org?opts={"id":123}')
+  assert.equal(options.id, 123)
+  const id = store.addTab({ ...options, from: 'quickConnect' })
+  assert.equal(typeof id, 'string')
+  const data = new Map()
+  const event = {
+    dataTransfer: { setData: data.set.bind(data), getData: data.get.bind(data) },
+    preventDefault () {}
+  }
+  startTabDrag(event, store.tabs[0])
+  dropTab(event, 1)
+  assert.equal(store.tabs[0].batch, 1)
+  assert.equal(store.activeTabId1, id)
+  assert.equal(store.addTab({ id: '123', from: 'widget:example' }), '123')
+})
+
 test('an IPC launch uses a string session ID even when options carry a numeric record ID', async () => {
   const { store } = await setup()
   const id = store.ipcOpenTab({ type: 'ssh', host: 'example.test', id: 42 })

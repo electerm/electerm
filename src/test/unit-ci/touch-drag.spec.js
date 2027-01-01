@@ -80,7 +80,7 @@ async function fixture (t) {
 
 describe('touch drag', () => {
   test('cancelling an in-document drag never detaches a desktop tab', async t => {
-    const { endTabDrag } = await import('../../client/components/tabs/on-tab-drop.js')
+    const { endTabDrag } = await import('../../client/components/tabs/on-tab-drop.ts')
     const { hold, move, fire, events } = await fixture(t)
     const detach = t.mock.fn()
     Object.assign(window, {

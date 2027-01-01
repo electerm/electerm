@@ -50,6 +50,7 @@ import type { FileTransfer, TransferHistory, TransferTab } from '../models/trans
 import type { bookmarkCommandLabel, stepDelay } from '../common/quick-command-steps'
 import type { resolveTheme } from '../common/resolve-theme'
 import type { ItermTheme, StoredTheme } from '../common/terminal-theme'
+import type { Tunnel } from '../types/bookmark-form'
 import type { Endpoint, Profile, UncheckedEndpoint } from '../models/profile'
 import type { StoredWorkspace } from './workspace'
 import type { StoreConfig } from '../types/platform'
@@ -108,6 +109,15 @@ export interface StoreTab extends Bookmark {
   tabCount: number
   from?: string
   srcId?: BookmarkId
+  titleTemp?: string
+  isEditting?: boolean
+  sshTunnelResults?: {
+    id?: DataId
+    sshTunnel: Tunnel
+    temporary?: boolean
+    status?: 'stopped' | 'starting' | 'running' | 'stopping' | 'error'
+    error?: string
+  }[]
   autoTitle?: boolean
   oscTitle?: string
   sftpCreated?: boolean

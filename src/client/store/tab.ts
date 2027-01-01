@@ -478,7 +478,9 @@ export default {
       delete newTab.oscTitle
       if (!isFreshTab) delete newTab.autoTitle
     }
-    if (!newTab.id) {
+    // Quick Connect, IPC and widgets may supply numeric record IDs.
+    // A live tab needs a string ID for drag payloads and session lookups.
+    if (typeof newTab.id !== 'string' || !newTab.id) {
       newTab.id = generate()
     }
     if (!newTab.status) {
@@ -517,9 +519,6 @@ export default {
     const safeTab = Object.fromEntries(
       Object.entries(parsed).filter(([key]) => !dangerousSessionFields.includes(key))
     )
-    // IDs from a URL or command line may be numeric database keys.
-    // Let addTab issue a session ID for anything but a string.
-    if (typeof safeTab.id !== 'string') delete safeTab.id
     return window.store.addTab(safeTab)
   },
 

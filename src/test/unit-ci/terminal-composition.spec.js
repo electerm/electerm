@@ -22,7 +22,7 @@ async function compile (name) {
 let terminal, control, tab, menu
 before(async () => {
   [terminal, control, tab, menu] = await Promise.all([
-    'terminal/terminal.jsx', 'shortcuts/shortcut-control.tsx', 'tabs/tab.jsx', 'sys-menu/menu-btn.tsx'
+    'terminal/terminal.jsx', 'shortcuts/shortcut-control.tsx', 'tabs/tab.tsx', 'sys-menu/menu-btn.tsx'
   ].map(compile))
 })
 

@@ -111,7 +111,7 @@ function attachWebview (win, guest, prefs = {}, params = {}) {
 
 describe('web session guest hardening', () => {
   test('the component no longer asks for a webview without same-origin policy', () => {
-    const file = path.join(srcRoot, 'client/components/web/web-session.jsx')
+    const file = path.join(srcRoot, 'client/components/web/web-session.tsx')
     const source = fs.readFileSync(file, 'utf8')
     // matches the attribute in JSX (`disablewebsecurity='true'`) and in the
     // props object (`disablewebsecurity: 'true'`), but not prose in comments

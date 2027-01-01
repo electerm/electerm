@@ -125,6 +125,7 @@ test('cancelling a web tab move keeps the original webview', async () => {
       type: 'web', title: 'Web page', url: window.location.origin + '/favicon.ico'
     }))
     const view = await page.locator('.session-current webview').elementHandle()
+    expect(await view.getAttribute('allowpopups')).toBe('true')
     const move = page.evaluate(id => window.store.moveTabToNewWindow(id), id)
     const dialog = page.locator('dialog.custom-modal-wrap')
     await expect(dialog).toContainText('Unsaved changes')
