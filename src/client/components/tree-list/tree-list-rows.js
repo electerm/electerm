@@ -1,4 +1,4 @@
-import { mapBookmarkGroupTree } from '../../common/bookmark-group-tree.js'
+import { mapBookmarkGroupTree } from '../../common/bookmark-group-tree.ts'
 import {
   parseSearchKeywords,
   hasSearchKeywords,

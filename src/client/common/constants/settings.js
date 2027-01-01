@@ -1,4 +1,4 @@
-import { buildConst } from '../build-const.js'
+import { buildConst } from '../build-const.ts'
 import { settingNames } from '../db-names.js'
 import { defaultThemeId, defaultThemeLightId } from '../theme-defaults.ts'
 import { defaultBookmarkGroupId } from './bookmark.js'

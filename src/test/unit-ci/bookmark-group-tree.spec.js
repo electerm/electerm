@@ -9,7 +9,7 @@ let buildVisibleTreeRows
 let getRowKey
 
 before(async () => {
-  const mod = await import('../../client/common/bookmark-group-tree.js')
+  const mod = await import('../../client/common/bookmark-group-tree.ts')
   getRootBookmarkGroups = mod.getRootBookmarkGroups
   mapBookmarkGroupTree = mod.mapBookmarkGroupTree
   findBookmarkGroupParent = mod.findBookmarkGroupParent

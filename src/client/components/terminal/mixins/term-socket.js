@@ -31,7 +31,7 @@ import {
 } from '../interactive-prompt-state.js'
 import { decideSessionEnd } from '../session-end.js'
 import { openBookmarkSession } from '../../../common/bookmark-password.js'
-import getSourceBookmark from '../../../common/get-source-bookmark.js'
+import getSourceBookmark from '../../../common/get-source-bookmark.ts'
 import { serialEncoding } from '../../bookmark-form/common/encodes.js'
 
 const execKey = isWin ? 'execWindows' : isMac ? 'execMac' : 'execLinux'

@@ -3,8 +3,9 @@
  */
 
 import { defaultBookmarkGroupId } from './constants/bookmark.js'
+import type { DataId, Identified } from './bookmark-types'
 
-export default (bookmarkGroups, id) => {
+export default <T extends Identified & { bookmarkIds: readonly DataId[] }> (bookmarkGroups: readonly T[], id: DataId) => {
   const obj = bookmarkGroups.find(bg => {
     return bg.bookmarkIds.includes(id)
   })

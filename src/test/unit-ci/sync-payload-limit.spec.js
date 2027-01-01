@@ -1,6 +1,6 @@
 /**
  * Unit tests for the electerm-cloud sync upload cap
- * (src/client/common/sync-payload-limit.js).
+ * (src/client/common/sync-payload-limit.ts).
  *
  * The raw upload limit and the server's stored size warning are independent.
  *
@@ -20,7 +20,7 @@ let nearLimitMessage
 let storageLimitMessage
 
 before(async () => {
-  const mod = await import('../../client/common/sync-payload-limit.js')
+  const mod = await import('../../client/common/sync-payload-limit.ts')
   maxSyncPayload = mod.maxSyncPayload
   maxSyncPayloadKb = mod.maxSyncPayloadKb
   syncWarnRatio = mod.syncWarnRatio

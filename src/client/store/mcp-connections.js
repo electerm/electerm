@@ -13,7 +13,7 @@ import dangerousSessionFields from '../common/dangerous-session-fields.js'
 import {
   describeBookmarkExportFilter,
   filterBookmarksForExport
-} from '../common/bookmark-export-filter.js'
+} from '../common/bookmark-export-filter.ts'
 
 // Dangerous props that must not be accepted from MCP/AI tool calls.
 // Shared with src/client/store/tab.js and the quick connect parser so the

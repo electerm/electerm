@@ -6,7 +6,7 @@ import {
   defaultBookmarkGroupId,
   settingMap
 } from '../common/constants'
-import { findBookmarkGroupParent, getGroupBookmarkIds } from '../common/bookmark-group-tree.js'
+import { findBookmarkGroupParent, getGroupBookmarkIds } from '../common/bookmark-group-tree.ts'
 import { action } from 'manate'
 
 export default {

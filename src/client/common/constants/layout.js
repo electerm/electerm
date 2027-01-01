@@ -1,4 +1,4 @@
-import { buildConst } from '../build-const.js'
+import { buildConst } from '../build-const.ts'
 
 export const termControlHeight = 32
 export const maxDragMove = 30

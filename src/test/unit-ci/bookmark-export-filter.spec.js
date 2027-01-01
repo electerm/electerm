@@ -9,7 +9,7 @@ let describeBookmarkExportFilter
 let buildBookmarkExportPayload
 
 before(async () => {
-  const mod = await import('../../client/common/bookmark-export-filter.js')
+  const mod = await import('../../client/common/bookmark-export-filter.ts')
   getBookmarkType = mod.getBookmarkType
   getBookmarkPort = mod.getBookmarkPort
   normalizeBookmarkExportFilter = mod.normalizeBookmarkExportFilter

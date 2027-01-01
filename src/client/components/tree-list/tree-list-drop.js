@@ -1,4 +1,4 @@
-import buildMap from '../../common/build-map.js'
+import buildMap from '../../common/build-map.ts'
 
 // An import can reference a group through more than one parent. The rendered
 // tree only shows the first path, so cache the full graph checks for dragover.

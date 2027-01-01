@@ -11,6 +11,32 @@
  * src/test/unit-ci (see the note in bookmark-uncategorized.js).
  */
 
+import type { BookmarkGroup, DataId, Identified } from './bookmark-types'
+
+interface ExportBookmark {
+  id?: DataId | null
+  type?: string | null
+  host?: string | null
+  path?: string | null
+  url?: string | null
+  title?: string | null
+  username?: string | null
+  user?: string | null
+  description?: string | null
+  authType?: string | null
+  port?: number | string | null
+  // These fields are only checked for presence, including on legacy records.
+  privateKey?: unknown
+  privateKeyPath?: unknown
+  password?: unknown
+  certificate?: unknown
+  certificatePath?: unknown
+  proxy?: unknown
+  sshTunnels?: unknown
+  connectionHoppings?: unknown
+  quickCommands?: unknown
+}
+
 // bookmark types that can appear in the filter. Kept in sync with
 // components/bookmark-form/bookmark-schema.js by hand -- the schemas there carry
 // descriptions for the AI prompt, this list only names the types.
@@ -28,7 +54,7 @@ export const bookmarkExportTypes = [
 
 // default ports, so "port: 22" also matches an ssh bookmark that left the port
 // empty instead of surprising the user with an empty result
-const defaultPorts = {
+const defaultPorts: Record<string, number> = {
   ssh: 22,
   telnet: 23,
   ftp: 21,
@@ -37,12 +63,12 @@ const defaultPorts = {
   rdp: 3389
 }
 
-function text (value) {
+function text (value: unknown) {
   return typeof value === 'string' ? value.trim() : ''
 }
 
 // "the field carries something" -- an empty string and an empty array do not
-function filled (value) {
+function filled (value: unknown) {
   if (Array.isArray(value)) {
     return value.length > 0
   }
@@ -52,7 +78,7 @@ function filled (value) {
   return value !== undefined && value !== null
 }
 
-function flagOrNull (value) {
+function flagOrNull (value: unknown) {
   if (value === true || value === 'true') {
     return true
   }
@@ -62,7 +88,7 @@ function flagOrNull (value) {
   return null
 }
 
-function includesText (haystack, needle) {
+function includesText (haystack: unknown, needle: string) {
   return text(haystack).toLowerCase().includes(needle.toLowerCase())
 }
 
@@ -73,7 +99,7 @@ function includesText (haystack, needle) {
  * connection, a `path` is a serial port, a `url` is a web page, and the rest is
  * a local terminal. Same rule terminal.jsx uses when it picks a renderer.
  */
-export function getBookmarkType (bookmark) {
+export function getBookmarkType<T extends object> (bookmark?: T & ExportBookmark | null) {
   if (!bookmark) {
     return ''
   }
@@ -95,9 +121,9 @@ export function getBookmarkType (bookmark) {
 
 /**
  * Port the bookmark actually connects to, default filled in.
- * @returns {number|null} null when the type has no port
+ * Returns null when the type has no port.
  */
-export function getBookmarkPort (bookmark) {
+export function getBookmarkPort<T extends object> (bookmark?: T & ExportBookmark | null) {
   const port = Number(bookmark && bookmark.port)
   if (Number.isFinite(port) && port > 0) {
     return port
@@ -110,10 +136,10 @@ export function getBookmarkPort (bookmark) {
  * Unknown keys are dropped, `type` and `types` are merged, and 'any'/'all'
  * (which models like to send) means "no type constraint".
  */
-export function normalizeBookmarkExportFilter (filter) {
-  const raw = filter && typeof filter === 'object' ? filter : {}
-  const types = []
-  const addType = value => {
+export function normalizeBookmarkExportFilter (filter?: unknown) {
+  const raw = filter && typeof filter === 'object' ? filter as Record<string, unknown> : {}
+  const types: string[] = []
+  const addType = (value: unknown) => {
     const type = text(value).toLowerCase()
     if (type && type !== 'any' && type !== 'all' && !types.includes(type)) {
       types.push(type)
@@ -128,7 +154,7 @@ export function normalizeBookmarkExportFilter (filter) {
 
   const port = Number(raw.port)
   const ids = Array.isArray(raw.ids)
-    ? raw.ids.map(id => text(id)).filter(Boolean)
+    ? raw.ids.map(text).filter(Boolean)
     : []
 
   return {
@@ -150,19 +176,22 @@ export function normalizeBookmarkExportFilter (filter) {
   }
 }
 
-// boolean field filters, each one reads the same "does it carry this" rule
-const flagFields = {
-  hasPrivateKey: b => filled(b.privateKey) || filled(b.privateKeyPath),
-  hasPassword: b => filled(b.password),
-  hasCertificate: b => filled(b.certificate) || filled(b.certificatePath),
-  hasProxy: b => filled(b.proxy),
-  hasSshTunnels: b => filled(b.sshTunnels),
-  hasConnectionHoppings: b => filled(b.connectionHoppings),
-  hasQuickCommands: b => filled(b.quickCommands)
-}
+type Filter = ReturnType<typeof normalizeBookmarkExportFilter>
+type Flag = Extract<keyof Filter, `has${string}`>
 
-function matches (bookmark, filter, groups) {
-  if (filter.ids.length && !filter.ids.includes(bookmark.id)) {
+// Keep each boolean filter's label with its presence check.
+const flagFields: [Flag, string, (bookmark: ExportBookmark) => boolean][] = [
+  ['hasPrivateKey', 'private key', b => filled(b.privateKey) || filled(b.privateKeyPath)],
+  ['hasPassword', 'password', b => filled(b.password)],
+  ['hasCertificate', 'certificate', b => filled(b.certificate) || filled(b.certificatePath)],
+  ['hasProxy', 'proxy', b => filled(b.proxy)],
+  ['hasSshTunnels', 'ssh tunnels', b => filled(b.sshTunnels)],
+  ['hasConnectionHoppings', 'connection hopping', b => filled(b.connectionHoppings)],
+  ['hasQuickCommands', 'quick commands', b => filled(b.quickCommands)]
+]
+
+function matches (bookmark: ExportBookmark, filter: Filter, groups: BookmarkGroup[]) {
+  if (filter.ids.length && (typeof bookmark.id !== 'string' || !filter.ids.includes(bookmark.id))) {
     return false
   }
   if (filter.types.length && !filter.types.includes(getBookmarkType(bookmark))) {
@@ -203,7 +232,7 @@ function matches (bookmark, filter, groups) {
   if (filter.authType && text(bookmark.authType).toLowerCase() !== filter.authType) {
     return false
   }
-  for (const [key, read] of Object.entries(flagFields)) {
+  for (const [key,, read] of flagFields) {
     if (filter[key] !== null && read(bookmark) !== filter[key]) {
       return false
     }
@@ -214,14 +243,15 @@ function matches (bookmark, filter, groups) {
 /**
  * Bookmarks matching a filter, in store order.
  *
- * @param {Array} bookmarks bookmarks from the store
- * @param {Array} bookmarkGroups categories from the store, for `group`
- * @param {Object} rawFilter filter as the agent sent it (or any object shape)
- * @returns {{ids: string[], byType: Object, total: number, filter: Object}}
+ * The agent may supply an arbitrary filter shape.
  */
-export function filterBookmarksForExport (bookmarks = [], bookmarkGroups = [], rawFilter) {
+export function filterBookmarksForExport<T extends ExportBookmark, G extends BookmarkGroup> (
+  bookmarks: readonly (T | null | undefined)[] | null = [],
+  bookmarkGroups: readonly G[] | null = [],
+  rawFilter?: unknown
+) {
   const filter = normalizeBookmarkExportFilter(rawFilter)
-  const groupsByBookmark = new Map()
+  const groupsByBookmark = new Map<DataId, BookmarkGroup[]>()
   for (const group of bookmarkGroups || []) {
     for (const id of group.bookmarkIds || []) {
       const owned = groupsByBookmark.get(id)
@@ -233,8 +263,8 @@ export function filterBookmarksForExport (bookmarks = [], bookmarkGroups = [], r
     }
   }
 
-  const ids = []
-  const byType = {}
+  const ids: DataId[] = []
+  const byType: Partial<Record<string, number>> = {}
   for (const bookmark of bookmarks || []) {
     if (!bookmark || !bookmark.id) {
       continue
@@ -254,7 +284,7 @@ export function filterBookmarksForExport (bookmarks = [], bookmarkGroups = [], r
  * so the user can see what the agent asked for, and returned to the agent in
  * place of the raw object.
  */
-export function describeBookmarkExportFilter (filter) {
+export function describeBookmarkExportFilter (filter?: unknown) {
   const f = normalizeBookmarkExportFilter(filter)
   const parts = [f.types.length ? f.types.join('/') : 'any type']
   if (f.keyword) {
@@ -275,15 +305,7 @@ export function describeBookmarkExportFilter (filter) {
   if (f.authType) {
     parts.push(`auth ${f.authType}`)
   }
-  for (const [key, label] of Object.entries({
-    hasPrivateKey: 'private key',
-    hasPassword: 'password',
-    hasCertificate: 'certificate',
-    hasProxy: 'proxy',
-    hasSshTunnels: 'ssh tunnels',
-    hasConnectionHoppings: 'connection hopping',
-    hasQuickCommands: 'quick commands'
-  })) {
+  for (const [key, label] of flagFields) {
     if (f[key] === true) {
       parts.push(`with ${label}`)
     } else if (f[key] === false) {
@@ -296,21 +318,28 @@ export function describeBookmarkExportFilter (filter) {
   return parts.join(', ')
 }
 
+type ExportedGroup<G> = Identified & Omit<G, 'bookmarkIds' | 'bookmarkGroupIds'> & {
+  bookmarkIds: DataId[]
+  bookmarkGroupIds: DataId[]
+}
+
 /**
  * The file contents: the selected bookmarks, plus the categories that hold
  * them (ancestors included, so the tree still nests on import).
  *
  * This is the only place credentials leave the store, and it only ever goes to
  * the file the user asked for -- never to the agent.
- *
- * @returns {{bookmarks: Array, bookmarkGroups: Array}}
  */
-export function buildBookmarkExportPayload (bookmarks = [], bookmarkGroups = [], ids = []) {
+export function buildBookmarkExportPayload<T extends Identified, G extends BookmarkGroup> (
+  bookmarks: readonly (T | null | undefined)[] | null = [],
+  bookmarkGroups: readonly G[] | null = [],
+  ids: readonly DataId[] | null = []
+) {
   const selected = new Set(ids)
   const groups = bookmarkGroups || []
-  const keep = new Set()
+  const keep = new Set<DataId>()
 
-  const keepGroup = group => {
+  const keepGroup = (group: G) => {
     if (!group || keep.has(group.id)) {
       return
     }
@@ -328,10 +357,10 @@ export function buildBookmarkExportPayload (bookmarks = [], bookmarkGroups = [],
   }
 
   return {
-    bookmarks: (bookmarks || []).filter(b => b && selected.has(b.id)),
+    bookmarks: (bookmarks || []).filter((b): b is T => !!b && selected.has(b.id)),
     bookmarkGroups: groups
       .filter(group => keep.has(group.id))
-      .map(group => ({
+      .map<ExportedGroup<G>>(group => ({
         ...group,
         bookmarkIds: (group.bookmarkIds || []).filter(id => selected.has(id)),
         bookmarkGroupIds: (group.bookmarkGroupIds || []).filter(id => keep.has(id))

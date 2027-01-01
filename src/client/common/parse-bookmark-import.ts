@@ -12,14 +12,14 @@
  * unrecognized object now raises instead of silently importing nothing.
  */
 
-import { normalizeImportIds } from './validate-import-ids.js'
+import { normalizeImportIds } from './validate-import-ids.ts'
 
-function isPlainObject (value) {
+function isPlainObject (value: unknown): value is Record<string, unknown> {
   return Object.prototype.toString.call(value) === '[object Object]'
 }
 
 // A local terminal has no remote host, serial path or web URL.
-function isBookmark (obj) {
+function isBookmark (obj: Record<string, unknown>) {
   return obj.type === 'local' || 'host' in obj || 'path' in obj || 'url' in obj
 }
 
@@ -36,13 +36,10 @@ function unsupported () {
  * Categories are only ever taken from the file; bookmarks the file leaves
  * uncategorized are collected into `uncategory-bookmarks-<stamp>` by
  * collectUncategorizedBookmarks() once they are in the store.
- *
- * @param {*} content parsed JSON of the imported file
- * @returns {{bookmarks: Array, bookmarkGroups: Array}}
  */
-export default function parseBookmarkImport (content) {
-  let bookmarks
-  let bookmarkGroups = []
+export default function parseBookmarkImport (content: unknown) {
+  let bookmarks: unknown[]
+  let bookmarkGroups: unknown[] = []
   if (Array.isArray(content)) {
     bookmarks = content
   } else if (isPlainObject(content) && Array.isArray(content.bookmarks)) {

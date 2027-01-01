@@ -24,7 +24,7 @@ import dayjs from 'dayjs'
 import { upgradeBackupSettings, validBackupSettings } from './backup-settings.js'
 import parseJsonSafe from '../common/parse-json-safe'
 import { runImportTask } from '../common/import-task'
-import { normalizeImportIds } from '../common/validate-import-ids.js'
+import { normalizeImportIds } from '../common/validate-import-ids.ts'
 import { encodeSyncData, decryptSyncData, isJSONArray } from '../common/sync-data-codec'
 import syncSettings from './sync-settings.js'
 

@@ -7,8 +7,8 @@ import {
   BookOutlined
 } from '@ant-design/icons'
 import HelpIcon from '../common/help-icon'
-import buildMap from '../../common/build-map.js'
-import { mapBookmarkGroupTree } from '../../common/bookmark-group-tree.js'
+import buildMap from '../../common/build-map.ts'
+import { mapBookmarkGroupTree } from '../../common/bookmark-group-tree.ts'
 
 const e = window.translate
 const { SHOW_CHILD } = TreeSelect

@@ -1,5 +1,5 @@
 // electerm.org groups package architecture aliases under a single download tab.
-const downloadTabs = [
+const downloadTabs: [RegExp, string][] = [
   [/^win-x64(?:-installer\.exe|(?:-portable|-loose)?\.tar\.gz|\.appx)$/, 'windows-win7'],
   [/^mac10-x64\.dmg$/, 'mac-old'],
   [/^mac-arm64\.dmg$/, 'mac-arm64'],
@@ -10,7 +10,7 @@ const downloadTabs = [
   [/^linux-(loong64|loongarch64)\.(tar\.gz|deb)$/, 'linux-loong64_legacy']
 ]
 
-export function nodePtyDownload (src) {
-  const tab = downloadTabs.find(([pattern]) => pattern.test(src))
+export function nodePtyDownload (src?: string | null) {
+  const tab = downloadTabs.find(([pattern]) => pattern.test(src || ''))
   return 'https://electerm.org/#' + (tab ? tab[1] : 'downloads')
 }

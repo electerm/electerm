@@ -2,7 +2,7 @@
  * bookmark import/upload logic
  */
 
-import { importBookmarksById } from '../../common/import-bookmarks-by-id.js'
+import { importBookmarksById } from '../../common/import-bookmarks-by-id.ts'
 import copy from 'json-deep-copy'
 import { uniq } from 'lodash-es'
 import { action } from 'manate'

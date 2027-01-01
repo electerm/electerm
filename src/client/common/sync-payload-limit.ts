@@ -20,28 +20,28 @@ export const syncWarnRatio = 0.8
  * non-ASCII and the wire is UTF-8, so a character count can understate a
  * Chinese bookmark set by 3x.
  */
-export function payloadSize (obj) {
+export function payloadSize (obj: unknown) {
   return new TextEncoder().encode(JSON.stringify(obj)).length
 }
 
-export function checkSyncPayloadSize (obj) {
+export function checkSyncPayloadSize (obj: unknown) {
   const bytes = payloadSize(obj)
   const kb = Math.ceil(bytes / 1024)
-  const level = bytes > maxSyncPayload
+  const level: 'over' | 'warn' | 'ok' = bytes > maxSyncPayload
     ? 'over'
     : bytes > maxSyncPayload * syncWarnRatio ? 'warn' : 'ok'
   return { bytes, kb, level }
 }
 
-export function tooLargeMessage (kb) {
+export function tooLargeMessage (kb: number) {
   return `Sync data too large: ${kb}KB, max ${maxSyncPayloadKb}KB. ` +
     'Try syncing fewer data types, or delete unused bookmarks.'
 }
 
-export function nearLimitMessage (kb) {
+export function nearLimitMessage (kb: number) {
   return `The sync upload uses ${kb}KB of the ${maxSyncPayloadKb}KB limit.`
 }
 
-export function storageLimitMessage ({ kb, maxKb }) {
+export function storageLimitMessage ({ kb, maxKb }: { kb: number, maxKb: number }) {
   return `Sync succeeded. Stored data uses ${kb}KB of the ${maxKb}KB limit. Consider syncing fewer data types.`
 }
