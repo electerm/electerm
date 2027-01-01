@@ -402,7 +402,7 @@ export default function initState () {
     credentialProviderName: '',
     // move item
     openMoveModal: false,
-    moveItem: null as StoreRecord | null,
+    moveItem: null as Bookmark | BookmarkGroup | null,
     moveItemIsGroup: false
   }
 }

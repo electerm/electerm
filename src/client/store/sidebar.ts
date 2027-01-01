@@ -62,7 +62,9 @@ export default {
     store.setOpenedSideBar('')
   },
 
-  handleSidebarPanelTab (tab: SidebarTab) {
+  // Ant Design reports the selected key as a string.
+  handleSidebarPanelTab (tab: string) {
+    if (tab !== 'bookmarks' && tab !== 'history') return
     window.store.sidebarPanelTab = tab
   },
 

@@ -94,3 +94,12 @@ test('language lists tolerate startup and exit prompts dispatch the requested ac
   modal.onOk()
   assert.deepEqual(calls, ['destroy', 'restart', 'quit'])
 })
+
+test('sidebar selection accepts tab keys and ignores unrelated strings', async () => {
+  const window = { store: { sidebarPanelTab: 'bookmarks' } }
+  const { handleSidebarPanelTab } = await load('sidebar', window)
+  handleSidebarPanelTab('history')
+  assert.equal(window.store.sidebarPanelTab, 'history')
+  handleSidebarPanelTab('')
+  assert.equal(window.store.sidebarPanelTab, 'history')
+})

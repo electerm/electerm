@@ -1,3 +1,4 @@
+import type { TabsProps } from 'antd'
 import store from '../../client/store/index.ts'
 
 store.toggleInfoPanel()
@@ -23,8 +24,7 @@ store.openLeftSidePanel('history')
 store.setOpenedSideBar('')
 store.handlePin()
 store.handleSidebarPanelTab('bookmarks')
-// @ts-expect-error Closing the panel is separate from selecting a tab.
-store.handleSidebarPanelTab('')
+store.handleSidebarPanelTab satisfies NonNullable<TabsProps['onChange']>
 // @ts-expect-error The info panel belongs on the right.
 store.openLeftSidePanel('info')
 

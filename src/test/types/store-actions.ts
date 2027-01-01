@@ -5,6 +5,8 @@ import type { loadOnlineThemes } from '../../client/common/online-themes.ts'
 declare const online: Awaited<ReturnType<typeof loadOnlineThemes>>[number]
 const { store } = window
 onConfirmExit(store.beforeExitApp)
+window.pre.ipcOnEvent('checkupdate', () => store.onCheckUpdate(true))
+store.toggleSessFullscreen(true)
 store.onResize()?.then(() => {})
 store.storeAssign({ termSearchMatchCount: 3 })
 store.setTermSearchOption({ wholeWord: true })
@@ -43,3 +45,9 @@ store.setConfig({ syncSetting: { autoSync: true, autoSyncDirection: 'download', 
 store.setConfig({ syncSetting: { autoSync: 'false' } })
 // @ts-expect-error Settings rows only accept string or number IDs.
 store.setSettingItem({ id: false })
+
+const group = store.bookmarkGroups[0]
+if (typeof group !== 'string') {
+  store.storeAssign({ openMoveModal: true, moveItem: group, moveItemIsGroup: true })
+}
+store.storeAssign({ openMoveModal: true, moveItem: store.bookmarks[0], moveItemIsGroup: false })
