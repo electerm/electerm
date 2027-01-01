@@ -2,7 +2,7 @@ const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
 const loadAddon = () => import('../../client/components/terminal/highlight-addon.js')
-const loadPresets = () => import('../../client/common/keyword-presets.js')
+const loadPresets = () => import('../../client/common/keyword-presets.ts')
 
 const colors = ['red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white']
 const presetByName = (presets, name) => presets.find(p => p.name === name)
@@ -87,6 +87,16 @@ describe('keyword presets', () => {
     assert.equal(merged[0].keyword, 'mine')
     assert.equal(merged.length, 1 + preset.keywords.length)
     assert.equal(mergeKeywordPreset(merged, preset).length, merged.length)
+  })
+
+  test('merge preserves existing references and copies only new rules', async () => {
+    const { mergeKeywordPreset } = await loadPresets()
+    const rule = { keyword: 'ok', color: 'green' }
+    const extra = { keyword: 'warn', color: 'yellow' }
+    const result = mergeKeywordPreset([null, {}, rule], { keywords: [rule, extra] })
+    assert.deepEqual(result, [rule, extra])
+    assert.equal(result[0], rule)
+    assert.notEqual(result[1], extra)
   })
 
   test('presets that share a rule only add it once', async () => {

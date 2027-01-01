@@ -14,7 +14,7 @@ before(async () => {
   applyTreeDrop = drop.applyTreeDrop
   const tree = await import('../../client/common/bookmark-group-tree.ts')
   getRootBookmarkGroups = tree.getRootBookmarkGroups
-  const init = await import('../../client/common/init-data.js')
+  const init = await import('../../client/common/init-data.ts')
   toItems = init.toItems
 })
 

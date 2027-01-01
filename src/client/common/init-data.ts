@@ -7,22 +7,45 @@
  */
 
 import { decObj } from './pass-enc.js'
+import type { DataId, Identified } from './bookmark-types'
+
+interface StoredRow {
+  _id: DataId
+  id?: DataId
+  password?: string
+  passwordEncrypted?: boolean
+}
+
+// Decoding can change the password and remove the legacy flag.
+type Item<Row> = Identified & Omit<Row, keyof StoredRow> & Pick<StoredRow, 'password' | 'passwordEncrypted'>
+
+interface InitTable {
+  rows?: readonly StoredRow[] | null
+  order?: readonly DataId[] | null
+}
+
+interface InitPayload<Tables> {
+  tables?: Tables | null
+  lastDataUpdateTime?: number | null
+}
+
+type TableItems<Table> = Table extends { rows: readonly (infer Row)[] } ? Item<Row>[] : Identified[]
+
+type InitFields<Tables, Name extends string> = { lastDataUpdateTime: number } & {
+  [K in keyof Tables & Name]?: TableItems<Tables[K]> | ('lastDataUpdateTime' extends K ? number : never)
+}
 
 /**
  * Turn raw db rows into store items, then apply the saved display order.
  * Same shape `find()` used to produce, including `_id` -> `id` and decObj.
- *
- * @param {Array} rows
- * @param {Array<string>} order saved id order, may be undefined
- * @returns {Array}
  */
-export function toItems (rows, order) {
+export function toItems<Row extends StoredRow> (rows?: readonly Row[] | null, order?: readonly DataId[] | null) {
   const items = (rows || []).map(row => {
     const { _id, ...rest } = row
     return {
       id: _id,
       ...decObj(rest)
-    }
+    } as Item<Row>
   })
   if (order && order.length) {
     // index map instead of findIndex inside the comparator:
@@ -42,17 +65,16 @@ export function toItems (rows, order) {
  * Returns null when the payload is missing or incomplete, so the caller can
  * fall back to per-table reads instead of assigning a half-empty store (a
  * stale main-process bundle answers an unknown IPC name with `undefined`).
- *
- * @param {Object} payload result of the main process `loadInitData`
- * @param {Array<string>} names tables the renderer expects
- * @returns {Object|null}
  */
-export function buildInitData (payload, names) {
+export function buildInitData<Tables extends Partial<Record<string, InitTable | null>>, Name extends string> (
+  payload: InitPayload<Tables> | null | undefined,
+  names: readonly Name[]
+) {
   const tables = payload && payload.tables
   if (!tables) {
     return null
   }
-  const ext = {}
+  const ext: Record<string, Identified[] | number> = {}
   for (const name of names) {
     const table = tables[name]
     if (!table || !Array.isArray(table.rows)) {
@@ -61,5 +83,5 @@ export function buildInitData (payload, names) {
     ext[name] = toItems(table.rows, table.order)
   }
   ext.lastDataUpdateTime = payload.lastDataUpdateTime || 0
-  return ext
+  return ext as InitFields<Tables, Name>
 }

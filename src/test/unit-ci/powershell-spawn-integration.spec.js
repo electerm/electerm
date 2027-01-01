@@ -6,7 +6,7 @@ const { resolve } = require('path')
 // The module is CommonJS on the server side; the renderer copy is ESM. Both are
 // the same code, which the drift test below enforces.
 const shared = require('../../app/common/powershell-integration.js')
-const loadClient = () => import('../../client/common/powershell-integration.js')
+const loadClient = () => import('../../client/common/powershell-integration.ts')
 
 const read = (file) => readFileSync(resolve(__dirname, '../../..', file), 'utf8')
 
@@ -159,12 +159,13 @@ describe('the injected script', () => {
 describe('the two copies of the module', () => {
   // The server spawns with the script, the renderer decides whether to type it:
   // they must always agree, so one copy is mirrored for the other process.
-  test('differ only in module syntax', () => {
+  test('emit identical logic after normalizing module syntax', () => {
+    const emit = require('../common/emit-mirrored-module')
     const normalize = src => src.replace(/^module\.exports = \{/m, 'export {')
     assert.strictEqual(
-      normalize(read('src/app/common/powershell-integration.js')),
-      read('src/client/common/powershell-integration.js'),
-      'src/app/common and src/client/common powershell-integration.js have drifted'
+      emit(normalize(read('src/app/common/powershell-integration.js'))),
+      emit(read('src/client/common/powershell-integration.ts')),
+      'client and app PowerShell integration logic has drifted'
     )
   })
 

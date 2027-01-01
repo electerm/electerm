@@ -15,8 +15,8 @@
  *
  * The renderer has to know whether this happened - typing the same script on
  * top of an injected one is exactly the failure above - so the predicate and
- * the script live here and are mirrored, verbatim, in
- * src/client/common/powershell-integration.js. A unit test keeps the two from
+ * the script live here and are mirrored in
+ * src/client/common/powershell-integration.ts. A unit test keeps the two from
  * drifting, the same way dangerous-session-fields.js is kept in sync.
  */
 
@@ -74,7 +74,7 @@ const integrationScript = [
  * @param {string} shellPath
  * @returns {boolean}
  */
-const isPowerShellPath = (shellPath) => {
+const isPowerShellPath = (shellPath: unknown) => {
   const shell = String(shellPath || '').trim().replace(/^"|"$/g, '')
   if (!shell) {
     return false
@@ -90,7 +90,7 @@ const isPowerShellPath = (shellPath) => {
  * @param {string} arg
  * @returns {string}
  */
-const parameterName = (arg) => String(arg || '')
+const parameterName = (arg: string) => String(arg || '')
   .trim()
   .replace(/^[-/]+/, '')
   .split(':')[0]
@@ -109,11 +109,11 @@ const parameterName = (arg) => String(arg || '')
  * @param {string[]} [userArgs] - configured arguments (`execWindowsArgs`)
  * @returns {string[]|null}
  */
-const getPowerShellSpawnArgs = (shellPath, userArgs) => {
+const getPowerShellSpawnArgs = (shellPath: unknown, userArgs?: unknown): string[] | null => {
   if (!isPowerShellPath(shellPath)) {
     return null
   }
-  const args = Array.isArray(userArgs)
+  const args: string[] = Array.isArray(userArgs)
     ? userArgs.filter(arg => typeof arg === 'string')
     : []
   if (args.some(arg => {

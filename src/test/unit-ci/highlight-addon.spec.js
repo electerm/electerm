@@ -49,7 +49,7 @@ describe('keyword highlight addon', () => {
 
   test('applies Networking, edits and removal to an open writer without reattaching', async t => {
     const { KeywordHighlighterAddon } = await loadAddon()
-    const { keywordPresets } = await import('../../client/common/keyword-presets.js')
+    const { keywordPresets } = await import('../../client/common/keyword-presets.ts')
     const { keywords } = keywordPresets.find(preset => preset.name === 'Networking')
     const line = 'connected 192.168.1.166 link up 0 errors'
     const cyan = '\x1b[36m'

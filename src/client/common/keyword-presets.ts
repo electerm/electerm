@@ -32,6 +32,17 @@ const srcExt = 'c|cc|cpp|cxx|h|hh|hpp|hxx|m|mm|go|rs|java|kt|kts|scala|ts|tsx|js
 const srcFile = '\\b[\\w./~-]+\\.(' + srcExt + ')\\b'
 const srcLoc = '\\b[\\w./~-]+\\.(' + srcExt + ')\\b(:\\d+){1,2}'
 
+interface Keyword {
+  keyword: string
+  color: string
+}
+
+interface KeywordPreset {
+  name: string
+  description: string
+  keywords: Keyword[]
+}
+
 export const keywordPresets = [
   {
     name: 'Networking',
@@ -266,12 +277,15 @@ export const keywordPresets = [
       { keyword: ipv6, color: 'magenta' }
     ]
   }
-]
+] satisfies KeywordPreset[]
 
 // Append a preset's rules to existing keywords, skipping duplicates and the
 // empty placeholder row the settings form starts with.
-export function mergeKeywordPreset (existing = [], preset) {
-  const kept = existing.filter(k => k && k.keyword)
+export function mergeKeywordPreset<T extends Partial<Keyword>, U extends Pick<Keyword, 'keyword'>> (
+  existing: readonly (T | null | undefined)[] = [],
+  preset: { keywords: readonly U[] }
+) {
+  const kept = existing.filter((k): k is T & { keyword: string } => !!(k && k.keyword))
   const seen = new Set(kept.map(k => k.keyword))
   const added = preset.keywords.filter(k => !seen.has(k.keyword))
   return [...kept, ...added.map(k => ({ ...k }))]

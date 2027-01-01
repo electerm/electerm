@@ -15,8 +15,8 @@
  *
  * The renderer has to know whether this happened - typing the same script on
  * top of an injected one is exactly the failure above - so the predicate and
- * the script live here and are mirrored, verbatim, in
- * src/client/common/powershell-integration.js. A unit test keeps the two from
+ * the script live here and are mirrored in
+ * src/client/common/powershell-integration.ts. A unit test keeps the two from
  * drifting, the same way dangerous-session-fields.js is kept in sync.
  */
 
