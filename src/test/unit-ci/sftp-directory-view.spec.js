@@ -1,7 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const directory = import('../../client/components/sftp/directory-view.js')
-const locations = import('../../client/components/sftp/location-history.js')
+const directory = import('../../client/components/sftp/directory-view.ts')
+const locations = import('../../client/components/sftp/location-history.ts')
 
 test('each pane reuses its filtered and sorted view without reading entries again', async () => {
   const { createDirectoryView } = await directory

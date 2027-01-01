@@ -16,7 +16,7 @@ before(async () => {
   }
   // Skip upload-only file helpers.
   const stubs = {
-    '../sftp/file-read.js': 'export const getLocalFileInfo = () => {}'
+    '../sftp/file-read.ts': 'export const getLocalFileInfo = () => {}'
   }
   const hook = registerHooks({
     resolve (name, context, next) {

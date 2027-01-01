@@ -4,7 +4,7 @@ import ShowItem from '../../common/show-item.tsx'
 import { getTerminalInfoRef } from '../../common/ref.ts'
 import { saveDialog } from '../../../services/dialogs.ts'
 import { startTerminalLogFile, toggleTerminalLog } from '../terminal-apis.js'
-import { getFolderFromFilePath } from '../../sftp/file-read.js'
+import { getFolderFromFilePath } from '../../sftp/file-read.ts'
 
 const e = window.translate
 

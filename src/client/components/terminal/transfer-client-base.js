@@ -6,7 +6,7 @@
 import { chooseSaveDirectory } from '../../common/choose-save-folder.ts'
 import { openDialog } from '../../services/dialogs.ts'
 import { checkWritableDirectory } from '../../common/check-writable-directory.ts'
-import { getLocalFileInfo } from '../sftp/file-read.js'
+import { getLocalFileInfo } from '../sftp/file-read.ts'
 import { isAbsoluteLocalPath } from './local-path-links.js'
 import { isWin } from '../../common/platform.ts'
 

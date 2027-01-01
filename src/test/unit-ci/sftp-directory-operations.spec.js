@@ -1,8 +1,8 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const loader = import('../../client/components/sftp/directory-loader.js')
-const directory = import('../../client/components/sftp/directory-state.js')
-const navigation = import('../../client/components/sftp/navigation.js')
+const loader = import('../../client/components/sftp/directory-loader.ts')
+const directory = import('../../client/components/sftp/directory-state.ts')
+const navigation = import('../../client/components/sftp/navigation.ts')
 
 const buildTree = files => new Map(files.map(file => [file.id, file]))
 const getFileList = (type, files) => files.filter(file => !file.name.startsWith('.'))

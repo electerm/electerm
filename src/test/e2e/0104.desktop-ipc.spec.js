@@ -248,6 +248,25 @@ test('desktop control, shells, SFTP and downloads work with network WebSockets b
     await expect(page.locator('.file-edit-form textarea')).toHaveValue('draft')
     expect(await page.evaluate(id => window.store.moveTabToNewWindow(id), shared)).toBe(false)
     await expect(page.locator('.file-edit-form textarea')).toHaveValue('draft')
+    // Search treats punctuation literally. A shorter edit must not leave
+    // the selection past the last match or steal focus from the editor.
+    const editorText = page.locator('.file-edit-form textarea')
+    const search = page.locator('.file-edit-form .simple-editor-search')
+    const counter = search.locator('b')
+    await editorText.fill('Draft. draft! DRAFT.')
+    await search.locator('input').fill('draft.')
+    await expect(counter).toHaveText('1/2')
+    await search.locator('.anticon-arrow-down').click()
+    await expect(counter).toHaveText('2/2')
+    await expect.poll(() => editorText.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe('DRAFT.')
+    await editorText.fill('draft.')
+    await expect(counter).toHaveText('1/1')
+    await expect(editorText).toBeFocused()
+    await search.locator('.anticon-arrow-up').click()
+    await expect.poll(() => editorText.evaluate(el => el.selectionStart)).toBe(0)
+    await editorText.fill('draft')
+    await expect(counter).toHaveText('0/0')
+
     // Closing the dialog doesn't complete a pending save. Open also
     // downloads outside the transfer queue. Hold each operation in turn.
     for (const method of ['writeFile', 'openWithDefaultApp']) {

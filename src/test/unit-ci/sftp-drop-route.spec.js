@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const route = import('../../client/components/sftp/drop-route.js')
+const route = import('../../client/components/sftp/drop-route.ts')
 
 test('split-pane transfers use the connection that owns the remote path', async () => {
   const { dropRoute } = await route

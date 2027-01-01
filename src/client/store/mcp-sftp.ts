@@ -4,7 +4,7 @@ import { getSftpRef } from '../components/common/ref.ts'
 import {
   getLocalFileInfo,
   getRemoteFileInfo
-} from '../components/sftp/file-read.js'
+} from '../components/sftp/file-read.ts'
 import {
   decideTransferApproval,
   normalizeConflictPolicy
@@ -20,7 +20,6 @@ export interface SftpPane {
   connectRemote(): Promise<SftpOperations | null | undefined>
 }
 
-type SourceFile = NonNullable<FileTransfer['fromFile']>
 type QueuedTransfer = FileTransfer & { id: string }
 
 export default {
@@ -155,7 +154,7 @@ export default {
       throw new Error('remotePath is required')
     }
 
-    const fromFile = await getLocalFileInfo(localPath) as SourceFile
+    const fromFile = await getLocalFileInfo(localPath)
     const destination = fromFile.isDirectory
       ? null
       : await getRemoteFileInfo(sftp, remotePath).catch(() => null)
@@ -215,7 +214,7 @@ export default {
       throw new Error('localPath is required')
     }
 
-    const fromFile = await getRemoteFileInfo(sftp, remotePath) as SourceFile
+    const fromFile = await getRemoteFileInfo(sftp, remotePath)
     const transferItem: QueuedTransfer = {
       host: tab.host,
       tabType: tab.type || 'ssh',

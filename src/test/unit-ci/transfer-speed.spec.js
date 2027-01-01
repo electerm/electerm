@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 test('footer sums active transfer rates before rounding and ignores inactive tasks', async () => {
-  const { transferSummary } = await import('../../client/components/file-transfer/transfer-speed-format.js')
+  const { transferSummary } = await import('../../client/components/file-transfer/transfer-speed-format.ts')
   const now = 5000
   const task = { inited: true, startTime: 4000, transferred: 750000 }
   assert.equal(transferSummary([], now).speed, '0.0KB/s')
@@ -18,7 +18,7 @@ test('footer sums active transfer rates before rounding and ignores inactive tas
 })
 
 test('footer moves to MB/s once the KB/s figure rounds to 1000', async () => {
-  const { transferSummary } = await import('../../client/components/file-transfer/transfer-speed-format.js')
+  const { transferSummary } = await import('../../client/components/file-transfer/transfer-speed-format.ts')
   const speedOf = transferred => transferSummary([{ inited: true, startTime: 4000, transferred }], 5000).speed
   assert.equal(speedOf(999940), '999.9KB/s')
   assert.equal(speedOf(999960), '1.0MB/s')
@@ -26,7 +26,7 @@ test('footer moves to MB/s once the KB/s figure rounds to 1000', async () => {
 })
 
 test('footer shows queue progress by size and falls back to bytes for unknown totals', async () => {
-  const { transferSummary } = await import('../../client/components/file-transfer/transfer-speed-format.js')
+  const { transferSummary } = await import('../../client/components/file-transfer/transfer-speed-format.ts')
   const upload = { transferred: 300, totalBytes: 500 }
   const folder = { fromFile: { isDirectory: true, size: 4096 } }
   assert.equal(transferSummary([upload]).progress, '60%')
@@ -37,7 +37,7 @@ test('footer shows queue progress by size and falls back to bytes for unknown to
 })
 
 test('passed and left time pad minutes and seconds with zeros', async (t) => {
-  const { computePassedTime, computeLeftTime } = await import('../../client/components/file-transfer/transfer-speed-format.js')
+  const { computePassedTime, computeLeftTime } = await import('../../client/components/file-transfer/transfer-speed-format.ts')
   const now = 1e12
   t.mock.timers.enable({ apis: ['Date'], now })
   const times = [
@@ -59,7 +59,7 @@ test('passed and left time pad minutes and seconds with zeros', async (t) => {
 })
 
 test('per-job progress leaves unknown folder totals open until a known total arrives', async t => {
-  const { transferProgress } = await import('../../client/components/file-transfer/transfer-speed-format.js')
+  const { transferProgress } = await import('../../client/components/file-transfer/transfer-speed-format.ts')
   t.mock.timers.enable({ apis: ['Date'], now: 2000 })
   const partial = transferProgress({ transferred: 500, total: null }, 4096, 1000)
   assert.equal(partial.percent, null)
