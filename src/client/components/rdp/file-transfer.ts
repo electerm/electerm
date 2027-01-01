@@ -258,6 +258,7 @@ export class FileTransferManager {
       return await this.readText()
     } catch (err) {
       this.log(`Local clipboard read failed: ${errorText(err)}`, 'warn')
+      return undefined
     }
   }
 

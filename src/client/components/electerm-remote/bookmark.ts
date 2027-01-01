@@ -6,7 +6,7 @@ type StaticEndpoint = Pick<BookmarkFormValues, 'type' | 'host' | 'port' | 'remot
 export function staticEndpoint (value?: string): StaticEndpoint | undefined {
   if (!value || !/^electerm-remote:\/\//i.test(value)) return
   const parsed = parseQuickConnect(value)
-  if (parsed?.type === 'electerm-remote' && parsed.remoteRoom?.length === 64) return parsed
+  return parsed?.type === 'electerm-remote' && parsed.remoteRoom?.length === 64 ? parsed : undefined
 }
 
 // Both the header's Copy menu and Save must see the normalized address.

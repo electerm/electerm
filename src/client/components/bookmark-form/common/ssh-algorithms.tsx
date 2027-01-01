@@ -1,3 +1,4 @@
+import type { AlgorithmChoices } from '../../../types/common-channel'
 import { useEffect, useId, useRef, useState, type ComponentRef } from 'react'
 import { Alert, Button, Checkbox, Form, Input, Modal } from 'antd'
 import { ArrowDownOutlined, ArrowUpOutlined, HolderOutlined } from '@ant-design/icons'
@@ -15,13 +16,6 @@ const labels = [
 ] as const
 
 type AlgorithmName = typeof labels[number][0]
-type AlgorithmLists = Record<AlgorithmName, string[]>
-
-export interface AlgorithmChoices {
-  defaults: AlgorithmLists
-  supported: AlgorithmLists
-}
-
 interface EditorProps {
   selected: string[]
   supported: string[]
@@ -195,7 +189,7 @@ export default function SshAlgorithms () {
   const [error, setError] = useState('')
   useEffect(() => {
     let active = true
-    wsFetch<AlgorithmChoices>({ action: 'ssh-algorithms' }).then(
+    wsFetch({ action: 'ssh-algorithms' }).then(
       data => { if (active) setChoices(data) },
       (err: unknown) => { if (active) setError(errorText(err)) }
     )

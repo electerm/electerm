@@ -70,4 +70,5 @@ export function requireTermOfUse<T> (type: Term, onConfirmed: () => T) {
       onConfirmed()
     }
   })
+  return undefined
 }

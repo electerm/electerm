@@ -1,0 +1,26 @@
+name: Client checks
+
+on: pull_request
+
+permissions:
+  contents: read
+
+concurrency:
+  group: client-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts --legacy-peer-deps --replace-registry-host=always
+      - run: npm run typecheck
+      - run: npm run lint:ts

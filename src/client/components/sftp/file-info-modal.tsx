@@ -309,6 +309,7 @@ export default class FileMode extends React.PureComponent<{}, State> {
         </Button>
       )
     }
+    return undefined
   }
 
   render () {

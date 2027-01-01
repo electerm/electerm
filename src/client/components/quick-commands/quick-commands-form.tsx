@@ -91,6 +91,7 @@ export default class QuickCommandFormIndex extends PureComponent<Props, State> {
     }
     message.success(e('saved'))
     onSaved?.()
+    return undefined
   }
 
   render () {

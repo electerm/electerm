@@ -31,6 +31,7 @@ import syncSettings from './sync-settings.ts'
 
 import type { DataId, Identified } from '../common/bookmark-types'
 import type { dbNamesForSync } from '../common/db-names'
+import type { CommonRequest, SyncResponse } from '../types/common-channel'
 import type { SyncType } from '../common/constants/sync'
 import type { ClientStore, StoreConfig, SyncSettings } from '../types/platform'
 import type { StoreState } from './init-state'
@@ -40,14 +41,6 @@ type Config = Partial<StoreConfig>
 type ImportSource = { fileContent: string, fileName?: string, filePath?: string } | { fileContent?: undefined, filePath: string }
 type Backup = Partial<Record<SyncName, unknown[]>> & { config?: Config }
 type SyncFiles = Record<string, { content: string }>
-interface SyncResponse {
-  id?: string
-  html_url?: string
-  files?: SyncFiles
-  error?: unknown
-  storageWarning?: Parameters<typeof storageLimitMessage>[0]
-}
-
 const e = window.translate
 
 // Only an outdated profile snapshot warrants an automatic retry. An ordinary
@@ -174,28 +167,18 @@ function checkCloudPayloadSize (type: SyncType, gistData: unknown) {
   if (level === 'over') {
     throw new Error(tooLargeMessage(kb))
   }
-  if (level === 'warn') {
-    return nearLimitMessage(kb)
-  }
+  return level === 'warn' ? nearLimitMessage(kb) : undefined
 }
 
-async function fetchData (
-  type: SyncType,
-  func: 'test' | 'upload' | 'download' | 'getOne' | 'update',
-  args: unknown[],
-  token?: string,
-  proxy?: string
-) {
-  if (type === syncTypes.webdav && !token) throw new Error('Enter the WebDAV credentials for this server before syncing.')
-  const data = {
-    type,
-    action: 'sync',
-    func,
-    args,
-    token,
-    proxy
-  }
-  return fetch<SyncResponse>(data)
+async function fetchData<R extends Extract<CommonRequest, { action: 'sync' }>> (request: R) {
+  if (request.type === syncTypes.webdav && !request.token) throw new Error('Enter the WebDAV credentials for this server before syncing.')
+  return fetch(request)
+}
+
+function downloadData (type: SyncType, gistId?: string, token?: string, proxy?: string) {
+  return type === syncTypes.webdav
+    ? fetchData({ action: 'sync', type, func: 'download', args: [], token, proxy })
+    : fetchData({ action: 'sync', type, func: 'getOne', args: [gistId], token, proxy })
 }
 
 function updateSyncServerStatusFromGist (store: ClientStore, gist: SyncResponse, type: SyncType) {
@@ -389,13 +372,7 @@ export default function createSyncMethods () {
       const { store } = window
       store.isSyncingSetting = true
       const token = store.getSyncToken(type)
-      const gist = await fetchData(
-        type,
-        'test',
-        [],
-        token,
-        store.getSyncProxy(type)
-      )
+      const gist = await fetchData({ action: 'sync', type, func: 'test', args: [], token, proxy: store.getSyncProxy(type) })
         .catch(err => {
           console.error(err)
           return err
@@ -454,6 +431,7 @@ export default function createSyncMethods () {
       } finally {
         window.onSyncAll = false
       }
+      return undefined
     },
 
     async downloadSettingAll (): Promise<Stale | undefined> {
@@ -475,6 +453,7 @@ export default function createSyncMethods () {
       } finally {
         window.onSyncAll = false
       }
+      return undefined
     },
 
     async uploadSetting (type: SyncType, automatic = false): Promise<TransferResult> {
@@ -495,19 +474,13 @@ export default function createSyncMethods () {
       }
     },
 
-    async previewServerData (type: SyncType) {
+    async previewServerData (type: SyncType): Promise<SyncResponse> {
       const { store } = window
       const token = store.getSyncToken(type)
       const gistId = store.getSyncGistId(type)
 
       const webdav = type === syncTypes.webdav
-      const gist = await fetchData(
-        type,
-        webdav ? 'download' : 'getOne',
-        webdav ? [] : [gistId],
-        token,
-        store.getSyncProxy(type)
-      )
+      const gist = await downloadData(type, gistId, token, store.getSyncProxy(type))
       if (!webdav || gist?.files) updateSyncServerStatusFromGist(store, gist, type)
       return gist
     },
@@ -579,7 +552,7 @@ export default function createSyncMethods () {
       }
     },
 
-    uploadSettingAction: guardTransfer(async (type, automatic) => {
+    uploadSettingAction: guardTransfer(async (type, automatic): Promise<TransferResult> => {
       const { store } = window
       const revision = window.et?.profileRevision
       const options = getUploadOptions(store, type)
@@ -629,13 +602,7 @@ export default function createSyncMethods () {
         }
         uploadData['electerm-status.json'] = JSON.stringify(status)
 
-        const res = await fetchData(
-          type,
-          'upload',
-          [uploadData],
-          token,
-          proxy
-        )
+        const res = await fetchData({ action: 'sync', type, func: 'upload', args: [uploadData], token, proxy })
         if (res && !res.error) {
           store.updateSyncSetting({
             [type + 'LastSyncTime']: now
@@ -656,19 +623,13 @@ export default function createSyncMethods () {
         }
       }
       const uploadWarning = checkCloudPayloadSize(type, gistData)
-      const res = await fetchData(
-        type,
-        'update',
-        [gistId, gistData],
-        token,
-        proxy
-      )
+      const res = await fetchData({ action: 'sync', type, func: 'update', args: [gistId, gistData], token, proxy })
       if (res) {
         store.updateSyncSetting({
           [type + 'LastSyncTime']: now
         })
         updateSyncServerStatusFromGist(store, gistData, type)
-        const warning = type === syncTypes.cloud && res.storageWarning
+        const warning = type === syncTypes.cloud && res !== 'ok' && res.storageWarning
           ? storageLimitMessage(res.storageWarning)
           : uploadWarning
         if (warning) {
@@ -684,7 +645,7 @@ export default function createSyncMethods () {
       return trackTransfer(store.downloadSettingAction(type, automatic)).catch(store.onError)
     },
 
-    downloadSettingAction: guardTransfer(async (type, automatic) => {
+    downloadSettingAction: guardTransfer(async (type, automatic): Promise<TransferResult> => {
       const { store } = window
       const revision = window.et?.profileRevision
       const { dataSyncSelected } = store.config
@@ -707,13 +668,7 @@ export default function createSyncMethods () {
       const pass = store.getSyncPassword(type)
 
       const webdav = type === syncTypes.webdav
-      const gist = await fetchData(
-        type,
-        webdav ? 'download' : 'getOne',
-        webdav ? [] : [gistId],
-        token,
-        store.getSyncProxy(type)
-      )
+      const gist = await downloadData(type, gistId, token, store.getSyncProxy(type))
       if (stale()) return cancelStaleDownload()
       if (webdav && !gist?.files) return
       // Validate the whole selection before replacing any local collection.
@@ -772,6 +727,7 @@ export default function createSyncMethods () {
         up[`${type}SyncPassword`] = pass
       }
       store.updateSyncSetting(up)
+      return undefined
     }),
 
     updateLastDataUpdateTime,

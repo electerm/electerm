@@ -101,3 +101,12 @@ test('resuming FTP restores the account and moving blocks RPCs and transfers', a
     transfer.destroy()
   }
 })
+
+test('a failed asynchronous reply subscription rejects the waiting file operation', async t => {
+  const { ws } = socket(t)
+  const client = await createSftp('term', 'sftp', 22, session)
+  ws.once = async () => { throw new Error('subscription failed') }
+  await assert.rejects(client.list('/dir'), /subscription failed/)
+  ws.s = () => {}
+  await assert.rejects(createSftp('term', 'ftp', 22, session, 'move'), /subscription failed/)
+})

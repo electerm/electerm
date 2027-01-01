@@ -44,6 +44,7 @@ function scrollAtEdge ({ clientX, clientY }: Point) {
     el.scrollTop += dy
     if (el.scrollLeft !== scrollLeft || el.scrollTop !== scrollTop) return el
   }
+  return undefined
 }
 
 function edgeStep (position: number, start: number, end: number) {

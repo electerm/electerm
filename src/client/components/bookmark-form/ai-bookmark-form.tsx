@@ -127,6 +127,7 @@ export default function AIBookmarkForm (props: Props) {
     } finally {
       setLoading(false)
     }
+    return undefined
   }
 
   function getGeneratedData (txt = editorText) {

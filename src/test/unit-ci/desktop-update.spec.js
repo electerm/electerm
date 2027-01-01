@@ -111,3 +111,21 @@ test('archive install replaces application resources and preserves adjacent user
   assert.equal(fs.readFileSync(path.join(target, 'resources/app.asar'), 'utf8'), 'new')
   assert.equal(fs.existsSync(path.join(target, 'resources/obsolete')), false)
 })
+
+test('release metadata skips malformed mirror payloads and filters unusable assets', async () => {
+  const { readRelease } = await import('../../client/common/release-info.ts')
+  for (const payload of [null, '<html>', {}, { release: { body: {} } }]) {
+    assert.equal(readRelease(payload), undefined)
+  }
+  const asset = { name: 'app.dmg', browser_download_url: 'https://example.org/app.dmg' }
+  const release = { body: 'notes', published_at: '2026-01-01', assets: [null, {}, { name: 4 }, asset] }
+  for (const body of [null, undefined]) {
+    assert.deepEqual(readRelease({ release: { body, assets: [asset] } }), {
+      body: '', publishedAt: undefined, downloads: [asset]
+    })
+  }
+  assert.deepEqual(readRelease({ release }), {
+    body: 'notes', publishedAt: '2026-01-01', downloads: [asset]
+  })
+  assert.deepEqual(readRelease({ release: { body: 'notes', assets: {} } }).downloads, [])
+})

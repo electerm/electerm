@@ -19,6 +19,8 @@ test('color contrast handles shorthand, the brightness threshold and missing val
   assert.equal(isColorDark('#fff'), false)
   assert.equal(isColorDark('#7f7f7f'), true)
   assert.equal(isColorDark('#808080'), false)
+  assert.equal(isColorDark('#000000ff'), true)
+  assert.equal(isColorDark('#ffffff00'), false)
   assert.equal(isColorDark(undefined), true)
   assert.equal(getReverseColor('#fF01FF'), '#00fe00')
   assert.equal(getReverseColor('#fff'), '#0088cc')

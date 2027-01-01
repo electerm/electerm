@@ -1,26 +1,17 @@
-function expandShorthandColor (color: string): string | undefined {
+function expandShorthandColor (color: string): string {
   if (color.length === 4) {
     return '#' + color[1] + color[1] + color[2] + color[2] + color[3] + color[3]
-  }
-  if (color.length === 7) {
-    return color
   }
   if (color.length < 7) {
     return expandShorthandColor(color + 'f')
   }
-  if (color.length > 7) {
-    return expandShorthandColor(color.slice(0, 7))
-  }
-  if (!/^#[A-Fa-f0-9]{6}$/.test(color)) {
-    return '#141314'
-  }
+  return color.slice(0, 7)
 }
 
 export default function isColorDark (_color?: string | null) {
   if (_color == null) return true
   try {
     let color = expandShorthandColor(_color)
-    if (color === undefined) return true
     if (color.charAt(0) === '#') {
       color = color.slice(1) // Remove the '#' if present
     }

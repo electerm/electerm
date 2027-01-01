@@ -644,6 +644,7 @@ export default {
         history.pop()
       }
     })()
+    return undefined
   },
 
   remoteList (tabId: DataId) {

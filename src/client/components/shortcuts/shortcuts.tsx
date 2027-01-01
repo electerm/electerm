@@ -36,6 +36,7 @@ export default class Shortcuts extends PureComponent<Pick<StoreConfig, 'shortcut
     window.store.updateConfig({
       shortcuts: {}
     })
+    return undefined
   }
 
   updateConfig = (name: string, value: string) => {
@@ -55,6 +56,7 @@ export default class Shortcuts extends PureComponent<Pick<StoreConfig, 'shortcut
           onChange={async value => {
             if (isTaken(value, await readNativeKeyLayout())) return message.info(e('shortcutAlreadyExists'))
             this.updateConfig(binding.name, value)
+            return undefined
           }}
         />
       )

@@ -171,6 +171,7 @@ export function runSteps (steps: readonly Step[], {
       }
       sendText(value, step.enter)
     }
+    return undefined
   }
 
   async function run (): Promise<StepResult> {

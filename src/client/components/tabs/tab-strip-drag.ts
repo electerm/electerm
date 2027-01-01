@@ -52,4 +52,5 @@ export function dragOverStrip (e: DragEvent, row: TabRow, batch: number) {
     })
   }
   row.dataset.preview = String(index)
+  return undefined
 }

@@ -3,31 +3,23 @@
  */
 
 import { nanoid } from 'nanoid'
-import type { DataId } from '../../common/bookmark-types'
-import type { StoreTab } from '../../store/init-state'
-import type { TerminalEndpoint } from '../../types/socket'
+import type { Endpoint } from '../../models/profile'
+import type { TunnelRequest } from '../../types/common-channel'
 import fetch from '../../common/fetch-from-server'
 import { ownSession } from './terminal-transport.ts'
 
-export interface ExecOutput {
-  stdout: string
-  stderr: string
-  exitCode: number | null
-  timedOut: boolean
-}
+export type { ExecOutput, TunnelRequest } from '../../types/common-channel'
 
 type Options = Parameters<typeof fetch>[1]
-type TunnelResults = NonNullable<StoreTab['sshTunnelResults']>
-export type TunnelRequest = { command: 'list' } |
-  { command: 'add', tunnel: TunnelResults[number]['sshTunnel'] } |
-  { command: 'start' | 'stop' | 'remove', tunnelId: DataId }
 
 // Identifies this page across web control socket reconnects. A reload creates a new owner.
 const sshPageOwner = nanoid()
 
-export async function createTerm (body: object, signal?: AbortSignal) {
-  const session = await fetch<TerminalEndpoint>({
-    body,
+export async function createTerm (body: Endpoint, signal?: AbortSignal) {
+  const { uid } = body
+  if (typeof uid !== 'number' && !uid) throw new Error('Missing terminal session ID')
+  const session = await fetch({
+    body: { ...body, uid: String(uid) },
     sshPageOwner,
     action: 'create-terminal'
   })
@@ -35,7 +27,7 @@ export async function createTerm (body: object, signal?: AbortSignal) {
 }
 
 export function runCmd (pid: string, cmd: string, options?: Options) {
-  return fetch<string>({
+  return fetch({
     pid,
     cmd,
     action: 'run-cmd'
@@ -43,7 +35,7 @@ export function runCmd (pid: string, cmd: string, options?: Options) {
 }
 
 export function execCmd (pid: string, cmd: string, timeoutMs?: number, options?: Options) {
-  return fetch<ExecOutput>({
+  return fetch({
     pid,
     cmd,
     timeoutMs,
@@ -52,11 +44,11 @@ export function execCmd (pid: string, cmd: string, timeoutMs?: number, options?:
 }
 
 export function manageSshTunnel (pid: string, request: TunnelRequest) {
-  return fetch<TunnelResults>({ action: 'manage-ssh-tunnel', pid, request, sshPageOwner })
+  return fetch({ action: 'manage-ssh-tunnel', pid, request, sshPageOwner })
 }
 
 export function resizeTerm (pid: string, cols: number, rows: number) {
-  return fetch<'ok'>({
+  return fetch({
     pid,
     cols,
     rows,
@@ -65,21 +57,21 @@ export function resizeTerm (pid: string, cols: number, rows: number) {
 }
 
 export function toggleTerminalLog (pid: string) {
-  return fetch<'ok'>({
+  return fetch({
     pid,
     action: 'toggle-terminal-log'
   })
 }
 
 export function toggleTerminalLogTimestamp (pid: string) {
-  return fetch<'ok'>({
+  return fetch({
     pid,
     action: 'toggle-terminal-log-timestamp'
   })
 }
 
 export function setTerminalLogPath (pid: string, logPath: string) {
-  return fetch<'ok'>({
+  return fetch({
     pid,
     logPath,
     action: 'set-terminal-log-path'
@@ -87,7 +79,7 @@ export function setTerminalLogPath (pid: string, logPath: string) {
 }
 
 export function startTerminalLogFile (pid: string, logFilePath: string, addTimeStampToTermLog: boolean) {
-  return fetch<'ok'>({
+  return fetch({
     pid,
     logFilePath,
     addTimeStampToTermLog,

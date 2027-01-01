@@ -52,7 +52,7 @@ export default class Remote2RemoteHandler {
       remote2remoteStep: 1,
       remote2remoteId: this.id
     }])
-    if (added === false) return this.stop()
+    return added === false ? this.stop() : undefined
   }
 
   onStepEnd (id: DataId, success: boolean) {
@@ -76,7 +76,7 @@ export default class Remote2RemoteHandler {
       remote2remoteId: this.id,
       originalId: this.downloadId
     }])
-    if (added === false) return this.stop()
+    return added === false ? this.stop() : undefined
   }
 
   async stop () {

@@ -282,6 +282,7 @@ export const initMixin = {
     if (this.shouldActivateTerminalLink(event)) {
       window.openLink(url)
     }
+    return undefined
   },
 
   /**

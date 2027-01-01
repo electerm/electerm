@@ -49,13 +49,12 @@ function MessageItem ({ id, type, content, duration, onRemove, timestamp }: Acti
   const timeoutIdRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
-    if (duration !== 0) {
-      const timer = setTimeout(onRemove, duration * 1000)
-      timeoutIdRef.current = timer
-      return () => {
-        if (timeoutIdRef.current !== null) clearTimeout(timeoutIdRef.current)
-        timeoutIdRef.current = null
-      }
+    if (duration === 0) return
+    const timer = setTimeout(onRemove, duration * 1000)
+    timeoutIdRef.current = timer
+    return () => {
+      if (timeoutIdRef.current !== null) clearTimeout(timeoutIdRef.current)
+      timeoutIdRef.current = null
     }
   }, [duration, onRemove, timestamp])
 

@@ -107,5 +107,6 @@ export const fileDropMixin = {
     } catch (err) {
       message.error(err instanceof Error ? err.message : String(err))
     }
+    return undefined
   }
 } satisfies ThisType<TerminalHost>
