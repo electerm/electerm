@@ -36,6 +36,12 @@ function messageType (type: unknown): 'success' | 'warning' | 'error' | 'info' {
   return type === 'success' || type === 'warning' || type === 'error' ? type : 'info'
 }
 
+// Ant Design uses arrays as nested paths. Only the React key is scalar.
+function columnIndex (key: unknown): string | number | (string | number)[] {
+  if (Array.isArray(key) && key.every(part => typeof part === 'string' || typeof part === 'number')) return key
+  return typeof key === 'string' || typeof key === 'number' ? key : ''
+}
+
 // Narrow the display fields once per action. Keep the original reply for the
 // JSON fallback and pass untouched row objects back to the widget.
 export function widgetActionResult (raw: Record<string, unknown>) {
@@ -53,12 +59,16 @@ export function widgetActionResult (raw: Record<string, unknown>) {
     })),
     table: table && {
       rows: records(table.rows),
-      columns: records(table.columns).map(column => ({
-        key: String(column.key ?? ''),
-        title: String(column.title ?? ''),
-        copy: !!column.copy,
-        secret: !!column.secret
-      })),
+      columns: records(table.columns).map(column => {
+        const dataIndex = columnIndex(column.key)
+        return {
+          dataIndex,
+          key: Array.isArray(dataIndex) ? JSON.stringify(dataIndex) : String(dataIndex),
+          title: String(column.title || (Array.isArray(dataIndex) ? dataIndex.join('.') : dataIndex)),
+          copy: !!column.copy,
+          secret: !!column.secret
+        }
+      }),
       rowButtons: buttons(table.rowButtons)
     },
     aiConfig: widgetAIConfigFromResult(raw)

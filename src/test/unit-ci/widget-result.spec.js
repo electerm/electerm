@@ -24,6 +24,8 @@ test('config widget tables retain row identity, action targets and hidden fields
   assert.equal(result.details[1].secret, true)
   assert.equal(result.buttons[1].action, 'offerBookmarks')
   assert.equal(result.table.rowButtons[0].action, 'openRow')
+  assert.deepEqual(result.table.columns[2].dataIndex, ['endpoints', 0, 'host'])
+  assert.equal(typeof result.table.columns[2].key, 'string')
   assert.equal(result.table.rows, raw.table.rows)
   const row = raw.table.rows[0]
   const key = widgetRowKey(row)

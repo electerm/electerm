@@ -225,8 +225,8 @@ function ResultView ({ result, busy, onAction, onBack, canBack }: ResultProps) {
           pagination={table.rows.length > 20 ? { pageSize: 20 } : false}
           dataSource={table.rows}
           columns={table.columns.map<TableColumnType<WidgetRow>>((column, ci) => ({
-            title: column.title || column.key,
-            dataIndex: column.key,
+            title: column.title,
+            dataIndex: column.dataIndex,
             key: column.key || ci,
             ellipsis: true,
             render: (value: unknown) => {

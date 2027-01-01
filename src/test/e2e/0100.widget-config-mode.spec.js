@@ -77,6 +77,7 @@ test('config mode renders the form and the action result', async () => {
     await page.waitForSelector('.cwf-result')
     await page.waitForFunction(() => document.body.textContent.includes('Searched demo.local'))
     assert.equal(await page.locator('.cwf-table .ant-table-row').count(), 1)
+    assert.equal(await page.locator('.cwf-table .ant-table-row .cwf-cell').nth(2).innerText(), 'demo.local')
 
     // secret details are masked until revealed, and the passphrase is not in
     // the persisted form copy in local storage

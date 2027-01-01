@@ -15,10 +15,11 @@ module.exports = {
       table: {
         columns: [
           { key: 'name', title: 'Name' },
-          { key: 'username', title: 'Username' }
+          { key: 'username', title: 'Username' },
+          { key: ['endpoints', 0, 'host'], title: 'Host' }
         ],
         rows: [
-          { id: 'r1', name: 'Root', username: 'root' }
+          { id: 'r1', name: 'Root', username: 'root', endpoints: [{ host: config.host }] }
         ],
         rowButtons: [
           { label: 'Open', action: 'openRow' }
