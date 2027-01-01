@@ -9,7 +9,7 @@ test('the full tab close button closes exactly one tab', async () => {
     env,
     args: [
       resolve(__dirname, 'common/titlebar-app.js'),
-      ...(process.platform === 'linux' ? ['--no-sandbox'] : [])
+      ...appOptions.args.slice(1)
     ]
   })
   let stderr = ''

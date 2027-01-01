@@ -1,6 +1,6 @@
 import { auto } from 'manate/react'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { dropTab, isTabDrag, onTabDropRequest } from '../tabs/on-tab-drop.js'
+import { dropTab, isTabDrag, onTabDropRequest } from '../tabs/on-tab-drop.ts'
 import Layout from '../layout/layout'
 import { dismissLoading } from '../../common/dismiss-loading'
 import FileInfoModalEntry from '../sftp/file-info-modal-entry'
@@ -13,7 +13,7 @@ import { TransferContext } from '../sidebar/transfer-modal'
 import CssOverwrite from '../bg/css-overwrite'
 import UiTheme from './ui-theme'
 import TitleBarOverlay from './title-bar-overlay'
-import CustomCss from '../bg/custom-css.jsx'
+import CustomCss from '../bg/custom-css.tsx'
 import TerminalInteractive from '../terminal/terminal-interactive'
 import ConfirmModalStore from '../file-transfer/conflict-resolve.jsx'
 import TransferQueue from '../file-transfer/transfer-queue'
@@ -88,7 +88,7 @@ const InfoModal = lazy(() => import('../sidebar/info-modal'))
 // window opacity is electron-only: lazy so the web app never loads the chunk
 const Opacity = lazy(() => import('../common/opacity'))
 
-export default auto(function Index (props) {
+export default auto(function Index (/** @type {{ store: import('../../types/platform').ClientStore, startupFallback?: import('react').ReactNode }} */ props) {
   useEffect(installTouchDrag, [])
   useEffect(installPinchZoom, [])
 
@@ -441,7 +441,7 @@ export default auto(function Index (props) {
               other one, and both are the same component (see cmd-history.tsx) */}
           <CmdHistory store={store} inline />
           {/* same for the quick command panel: the footer box is the other home
-              (see quick-commands-box.jsx) */}
+              (see quick-commands-box.tsx) */}
           <QuickCommandsFooterBox store={store} inline />
         </RightSidePanel>
         <SshConfigLoadNotify {...sshConfigProps} />

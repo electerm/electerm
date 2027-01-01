@@ -5,7 +5,7 @@ import LazyBoundary from '../common/lazy-boundary'
 
 const RemoteMonitorBar = lazy(() => import('./remote-monitor-bar'))
 
-export default auto(function RemoteMonitorBarEntry (props) {
+export default auto(function RemoteMonitorBarEntry (/** @type {{ store: import('../../types/platform').ClientStore, style: import('react').CSSProperties }} */ props) {
   if (!isRemoteMonitorBarVisible(props.store)) return null
 
   return (

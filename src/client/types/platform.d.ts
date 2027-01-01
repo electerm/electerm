@@ -43,7 +43,8 @@ export interface RemoteDesktopEvent {
   stopped?: boolean
 }
 
-interface WebviewAuthRequest {
+export interface WebviewAuthRequest {
+  realm?: string
   id: number
   url: string
   host: string

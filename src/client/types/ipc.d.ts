@@ -133,6 +133,7 @@ type AIReply =
   | { error?: never, isStream: false, response: unknown, usage?: unknown }
 
 interface AsyncCommands {
+  checkPassword(password: string): boolean
   getEnv(key: string): string | undefined | Dictionary
   watchFile(path: string): unknown
   unwatchFile(path: string): unknown
@@ -234,6 +235,7 @@ interface McpRequest {
 }
 
 interface Events {
+  'tab-drop': [request: { dragId: string, ticket: string }]
   'file-change': [text: string]
   'mcp-request': [request: McpRequest]
   'add-tab-from-command-line': [data: CommandLine]

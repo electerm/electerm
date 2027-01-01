@@ -3,7 +3,7 @@
  */
 import { createRef, lazy, Suspense } from 'react'
 import { Component } from 'manate/react/class-components'
-import { dropTab } from '../tabs/on-tab-drop.js'
+import { dropTab } from '../tabs/on-tab-drop.ts'
 import Term from '../terminal/terminal.jsx'
 import TermSearch from '../terminal/term-search'
 import Sftp from '../sftp/sftp-entry'
@@ -44,7 +44,7 @@ const desktopViewers = {
   [terminalSpiceType]: lazy(() => import('../spice/spice-session')),
   [terminalRemoteType]: lazy(() => import('../electerm-remote/remote-session'))
 }
-const WebSession = lazy(() => import('../web/web-session.jsx'))
+const WebSession = lazy(() => import('../web/web-session'))
 const e = window.translate
 const splitKey = 'session.splitView'
 const minFilePaneWidth = 240
