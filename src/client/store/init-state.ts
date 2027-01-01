@@ -100,14 +100,6 @@ export interface Bookmark extends Endpoint {
   triggers?: TriggerInput[]
 }
 
-export interface TerminalInfoData {
-  pid: string
-  id: string
-  logName: string
-  isRemote: boolean
-  isActive: boolean
-}
-
 // addTab normalizes these fields before a tab enters the store. Protocols
 // supply additional fields, and local tabs may have no explicit type.
 export interface StoreTab extends Bookmark {
@@ -138,6 +130,15 @@ export interface StoreTab extends Bookmark {
   pane: string
   enableSftp?: boolean
   sshSftpSplitView?: boolean
+}
+
+export interface TerminalInfoData {
+  pid: string
+  id: string
+  logName: string
+  // Terminal.isRemote() returns the host. Local info can omit it after a deep copy.
+  isRemote?: StoreTab['host']
+  isActive: boolean
 }
 
 export interface HistoryEntry {

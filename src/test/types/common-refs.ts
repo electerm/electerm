@@ -7,6 +7,11 @@ import type { ComponentProps } from 'react'
 import type RemoteSessionShell from '../../client/components/common/remote-session-shell'
 
 const tab = window.store.tabs[0]
+const localInfo = { id: tab.id, pid: tab.id, logName: 'session', isActive: true }
+window.store.terminalInfoProps = localInfo
+window.store.terminalInfoProps = { ...localInfo, isRemote: tab.host }
+// @ts-expect-error Terminal.isRemote() supplies the hostname.
+window.store.terminalInfoProps = { ...localInfo, isRemote: true }
 getTerminalRef(tab.id)?.zoom(-1)
 getSftpRef(tab.id)?.localListDebounce()
 getTabRef(tab.id)?.props.tab.id.trim()
