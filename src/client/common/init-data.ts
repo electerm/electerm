@@ -7,7 +7,7 @@
  */
 
 import { decObj } from './pass-enc.js'
-import type { DataId, Identified } from './bookmark-types'
+import type { DataId } from './bookmark-types'
 
 interface StoredRow {
   _id: DataId
@@ -16,8 +16,13 @@ interface StoredRow {
   passwordEncrypted?: boolean
 }
 
-// Decoding can change the password and remove the legacy flag.
-type Item<Row> = Identified & Omit<Row, keyof StoredRow> & Pick<StoredRow, 'password' | 'passwordEncrypted'>
+// A supplied id wins the spread, even if undefined. Decoding can change
+// the password and remove the legacy flag.
+type Item<Row extends StoredRow> = Row extends StoredRow
+  ? Omit<Row, keyof StoredRow> & Pick<StoredRow, 'password' | 'passwordEncrypted'> & {
+      id: 'id' extends keyof Row ? DataId | Row['id'] : DataId
+    }
+  : never
 
 interface InitTable {
   rows?: readonly StoredRow[] | null
@@ -29,7 +34,7 @@ interface InitPayload<Tables> {
   lastDataUpdateTime?: number | null
 }
 
-type TableItems<Table> = Table extends { rows: readonly (infer Row)[] } ? Item<Row>[] : Identified[]
+type TableItems<Table> = Table extends { rows: readonly (infer Row extends StoredRow)[] } ? Item<Row>[] : Item<StoredRow>[]
 
 type InitFields<Tables, Name extends string> = { lastDataUpdateTime: number } & {
   [K in keyof Tables & Name]?: TableItems<Tables[K]> | ('lastDataUpdateTime' extends K ? number : never)
@@ -50,7 +55,7 @@ export function toItems<Row extends StoredRow> (rows?: readonly Row[] | null, or
   if (order && order.length) {
     // index map instead of findIndex inside the comparator:
     // comparator sort is O(n²) with findIndex, O(n log n) with a map
-    const orderMap = new Map(order.map((id, i) => [id, i]))
+    const orderMap = new Map<DataId | undefined, number>(order.map((id, i) => [id, i]))
     items.sort((a, b) =>
       (orderMap.get(a.id) ?? -1) -
       (orderMap.get(b.id) ?? -1)
@@ -74,7 +79,7 @@ export function buildInitData<Tables extends Partial<Record<string, InitTable | 
   if (!tables) {
     return null
   }
-  const ext: Record<string, Identified[] | number> = {}
+  const ext: Record<string, Item<StoredRow>[] | number> = {}
   for (const name of names) {
     const table = tables[name]
     if (!table || !Array.isArray(table.rows)) {

@@ -25,3 +25,10 @@ declare const name: string
 const dynamic = buildInitData({ tables: dynamicTables }, [name])
 // @ts-expect-error A runtime key may refer to lastDataUpdateTime.
 dynamic?.[name]?.length.toFixed()
+
+const shadowed = [{ _id: 1, id: undefined }]
+// @ts-expect-error A supplied id replaces _id even when its value is undefined.
+toItems(shadowed)[0].id.toString()
+const loaded = buildInitData({ tables: { bookmarks: { rows: shadowed } } }, ['bookmarks'])
+// @ts-expect-error The batched transform uses the same row semantics.
+loaded?.bookmarks?.[0].id.toString()

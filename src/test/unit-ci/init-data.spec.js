@@ -240,3 +240,10 @@ describe('createLoadInitData', () => {
     })
   })
 })
+
+test('an explicit id takes precedence over the database key', () => {
+  assert.deepEqual(toItems([{ _id: 1, id: undefined }, { _id: 2, id: 'override' }], ['override']), [
+    { id: undefined },
+    { id: 'override' }
+  ])
+})
