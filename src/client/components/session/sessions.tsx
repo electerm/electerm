@@ -1,5 +1,8 @@
 import { Component } from 'manate/react/class-components'
-import Session from './session.jsx'
+import Session, { type SessionProps } from './session.tsx'
+import type { StoreTab } from '../../store/init-state'
+import type layoutAlg from '../layout/layout-alg'
+import type { sessionSizes } from '../layout/session-size-alg'
 
 import { pick } from 'lodash-es'
 import classNames from 'classnames'
@@ -9,24 +12,33 @@ import {
 } from '../../common/constants.ts'
 import pixed from '../layout/pixed'
 
-export default class Sessions extends Component {
+type SessionsProps = Omit<SessionProps,
+  'tab' | 'currentBatchTabId' | 'delTab' | 'editTab' | 'reloadTab' | 'computeHeight' | 'width' | 'height'> & {
+  tabs: readonly StoreTab[]
+  styles: ReturnType<typeof layoutAlg>['wrapStyles']
+  sizes: ReturnType<typeof sessionSizes>
+  layoutStyle: ReturnType<typeof pixed>
+  [key: `activeTabId${number}`]: string | undefined
+}
+
+export default class Sessions extends Component<SessionsProps> {
   // Function to reload a tab using store.reloadTab
-  reloadTab = (tab) => {
+  reloadTab = (tab: StoreTab) => {
     window.store.updateTab(tab.id, tab)
     window.store.reloadTab(tab.id)
   }
 
   // Function to delete tab using store.delTab
-  delTab = (id) => {
+  delTab = (id: string) => {
     window.store.delTab(id)
   }
 
   // Function to edit tab properties using store.editItem
-  editTab = (id, update) => {
+  editTab = (id: string, update: Partial<StoreTab>) => {
     window.store.updateTab(id, update)
   }
 
-  computeHeight = (height) => {
+  computeHeight = (height: number) => {
     const {
       tabsHeight
     } = this.props
@@ -35,7 +47,7 @@ export default class Sessions extends Component {
       termControlHeight
   }
 
-  computeSessionStyle = (batch) => {
+  computeSessionStyle = (batch: number) => {
     const style = this.props.styles[batch] || this.props.styles[0] || {}
     return pixed(style)
   }
@@ -53,7 +65,7 @@ export default class Sessions extends Component {
       // MCP/AI-created tabs may carry an out-of-range or missing batch.
       // Never crash the whole UI on bad data — fall back to batch 0 size.
       const { height, width } = sizes[batch] || fallbackSize
-      const currentBatchTabId = this.props['activeTabId' + batch]
+      const currentBatchTabId = this.props[`activeTabId${batch}`]
       const cls = classNames(
         `session-wrap session-${id}`,
         {

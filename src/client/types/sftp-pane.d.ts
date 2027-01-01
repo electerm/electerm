@@ -7,7 +7,7 @@ import type { DirectoryFile, DirectoryState } from './sftp-view'
 export interface PaneProps {
   id?: string
   tab: StoreTab
-  config: StoreConfig
+  config: Partial<StoreConfig>
   currentBatchTabId?: string
   sessionOptions?: Parameters<SftpCommands['connect']>[0] | null
   fileOperation?: FileTransfer['operation']

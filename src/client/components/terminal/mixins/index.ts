@@ -32,7 +32,7 @@ export interface TerminalProps extends Pick<ClientStore, 'activeTabId'> {
   editTab(id: string, update: Partial<StoreTab>): void
   tab: StartupHost['props']['tab'] & Pick<BookmarkFormValues,
   'closeSequence' | 'closeSequenceDelay' | 'fontFamily' | 'fontSize' | 'enableTerminalImage' | 'displayRaw'>
-  config: StoreConfig & Parameters<typeof terminalSessionOptions>[1]
+  config: Partial<StoreConfig> & Parameters<typeof terminalSessionOptions>[1]
   currentBatchTabId?: string
   pane: string
   width: number

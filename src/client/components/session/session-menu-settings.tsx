@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Button, Checkbox, Radio } from 'antd'
 import { UndoOutlined } from '@ant-design/icons'
 import { backspaceModes } from '../../common/setting-options'
@@ -5,6 +6,26 @@ import { shiftEnterSequence } from '../../common/terminal-key-sequences'
 import HelpIcon from '../common/help-icon'
 import { terminalSettingWikiLinks } from '../../common/constants'
 import defaultSettings from '../../common/default-setting'
+import type { StoreConfig } from '../../types/platform'
+import type { TerminalSnapshot } from '../../types/tab-move'
+
+type Preferences = TerminalSnapshot['preferences']
+type Overrides = Preferences['terminalOverrides']
+type SequenceOption = { value: string, label?: string }
+type SequenceSetting = 'backspaceMode' | 'shiftEnterMode'
+type ToggleSetting = Exclude<keyof Overrides, SequenceSetting>
+type Setting = keyof Overrides | 'disableWrap'
+
+export interface SessionMenuSettingsProps {
+  split: Preferences['split'] | null
+  hasRemote: boolean
+  updateSplit(change: Partial<Preferences['split']>): void
+  config: Partial<StoreConfig>
+  overrides: Overrides
+  wrapDisabled: boolean
+  toggleWrap(): void
+  onChange<K extends keyof Overrides>(name: K, value: Overrides[K]): void
+}
 
 const e = window.translate
 const backspaceOptions = backspaceModes.map(value => ({
@@ -19,13 +40,13 @@ const shiftEnterOptions = [
 
 export default function SessionMenuSettings ({
   split, hasRemote, updateSplit, config, overrides, wrapDisabled, toggleWrap, onChange
-}) {
-  function changeSetting (name, value, globalValue) {
+}: SessionMenuSettingsProps) {
+  function changeSetting<K extends keyof Overrides> (name: K, value: Overrides[K], globalValue: Overrides[K]) {
     onChange(name, value === globalValue ? undefined : value)
   }
 
-  function resetButton (name, label) {
-    if (overrides[name] === undefined) return null
+  function resetButton (name: Setting, label: string) {
+    if (name === 'disableWrap' || overrides[name] === undefined) return null
     const title = `${e('reset')} (${label})`
     return (
       <Button
@@ -39,7 +60,7 @@ export default function SessionMenuSettings ({
     )
   }
 
-  function settingRow (name, label, control = label) {
+  function settingRow (name: Setting, label: string, control: ReactNode = label) {
     return (
       <div className='session-setting-row'>
         <div>
@@ -51,7 +72,7 @@ export default function SessionMenuSettings ({
     )
   }
 
-  function renderToggle (name, label = e(name)) {
+  function renderToggle (name: ToggleSetting, label = e(name)) {
     const globalValue = !!config[name]
     return settingRow(name, label, (
       <Checkbox
@@ -63,7 +84,7 @@ export default function SessionMenuSettings ({
     ))
   }
 
-  function renderSequence (name, label, options, globalValue) {
+  function renderSequence (name: SequenceSetting, label: string, options: SequenceOption[], globalValue: string) {
     return (
       <div>
         {settingRow(name, label)}
