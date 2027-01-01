@@ -28,6 +28,7 @@
  * The guard is inert while no program is asking for the mouse: xterm sends
  * nothing in that state, so a plain shell behaves exactly as it always has.
  */
+import type { Terminal } from '@xterm/xterm'
 import {
   getRightClickBehavior,
   rightClickBehaviors
@@ -41,7 +42,7 @@ import {
  * @param {object} term - xterm instance
  * @returns {boolean}
  */
-export function isMouseTrackingActive (term) {
+export function isMouseTrackingActive (term?: Pick<Terminal, 'modes'> | null) {
   const mode = term && term.modes && term.modes.mouseTrackingMode
   return !!mode && mode !== 'none'
 }
@@ -54,11 +55,17 @@ export function isMouseTrackingActive (term) {
  * @param {boolean} [options.altKey] - was Alt held for this click
  * @returns {boolean} true = let the click reach xterm, which reports it
  */
+interface RightClickOptions {
+  config?: Parameters<typeof getRightClickBehavior>[0] & { mouseEventsRequireAlt?: boolean }
+  mouseTrackingActive?: boolean
+  altKey?: boolean
+}
+
 export function shouldForwardRightClick ({
   config,
   mouseTrackingActive,
   altKey = false
-} = {}) {
+}: RightClickOptions = {}) {
   if (!mouseTrackingActive) {
     return true
   }

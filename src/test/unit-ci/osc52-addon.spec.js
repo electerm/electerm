@@ -16,7 +16,7 @@ global.window.pre = {
   }
 }
 
-const loadAddon = () => import('../../client/components/terminal/osc52-addon.js')
+const loadAddon = () => import('../../client/components/terminal/osc52-addon.ts')
 
 // Minimal stand-in for the xterm parser: hands back the OSC handler the addon
 // registers so a test can feed it the payload that follows "ESC ] 52 ;".

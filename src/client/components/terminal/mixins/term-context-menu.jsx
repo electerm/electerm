@@ -16,7 +16,7 @@ import {
 import {
   isMouseTrackingActive,
   shouldForwardRightClick
-} from '../right-click-report.js'
+} from '../right-click-report.ts'
 
 const e = window.translate
 

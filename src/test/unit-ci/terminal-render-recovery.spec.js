@@ -1,7 +1,7 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const loadModule = () => import('../../client/components/terminal/terminal-render-recovery.mjs')
+const loadModule = () => import('../../client/components/terminal/terminal-render-recovery.mts')
 
 describe('terminal render recovery', () => {
   test('refreshes all rows after the window regains focus', async () => {

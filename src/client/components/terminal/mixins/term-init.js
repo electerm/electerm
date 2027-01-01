@@ -1,10 +1,10 @@
-import { loadTerminalDependencies } from '../xterm-loader.js'
+import { loadTerminalDependencies } from '../xterm-loader.ts'
 import { isEqual, throttle } from 'lodash-es'
 import { CommandTrackerAddon } from '../command-tracker-addon.ts'
-import { Osc52Addon } from '../osc52-addon.js'
+import { Osc52Addon } from '../osc52-addon.ts'
 import { rendererTypes } from '../../../common/constants.ts'
 import { isWin } from '../../../common/platform.ts'
-import { fileUrlToPath } from '../local-path-links.js'
+import { fileUrlToPath } from '../local-path-links.ts'
 import { refsStatic } from '../../common/ref.ts'
 import keyControlPressed from '../../../common/key-control-pressed.ts'
 import { listenOscNotifications } from '../../../common/osc-notification.ts'
@@ -252,7 +252,7 @@ export const initMixin = {
       return
     }
     try {
-      const { LocalPathLinkProvider } = await import('../local-path-link-provider.js')
+      const { LocalPathLinkProvider } = await import('../local-path-link-provider')
       this.localPathLinkDisposable = term.registerLinkProvider(
         new LocalPathLinkProvider({
           term,

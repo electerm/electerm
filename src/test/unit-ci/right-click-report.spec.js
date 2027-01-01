@@ -1,7 +1,7 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const load = () => import('../../client/components/terminal/right-click-report.js')
+const load = () => import('../../client/components/terminal/right-click-report.ts')
 
 // A terminal whose program has asked for mouse reports (vim `set mouse=a`,
 // tmux `set -g mouse on`) - the only state the guard has an opinion about.

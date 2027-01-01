@@ -1,7 +1,7 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const loadAddon = () => import('../../client/components/terminal/highlight-addon.js')
+const loadAddon = () => import('../../client/components/terminal/highlight-addon.ts')
 const loadPresets = () => import('../../client/common/keyword-presets.ts')
 
 const colors = ['red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white']

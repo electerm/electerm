@@ -57,7 +57,7 @@ test('closing a connection releases a pending read immediately', async () => {
 })
 
 test('the native cwd response is control data and never appears in the terminal', async (t) => {
-  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.ts')
   const output = []
   const addon = new AttachAddon({ write: data => output.push(data) }, makeSocket())
   t.after(() => addon.dispose())

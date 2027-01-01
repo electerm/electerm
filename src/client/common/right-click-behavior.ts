@@ -11,7 +11,7 @@
  *
  * The first two own the click outright: a program that asked for mouse reports
  * does not get that right click either, so it cannot act on a click the user
- * aimed at the menu (see terminal/right-click-report.js).
+ * aimed at the menu (see terminal/right-click-report.ts).
  */
 
 export const rightClickBehaviors = {

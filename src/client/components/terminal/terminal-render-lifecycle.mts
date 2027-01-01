@@ -1,3 +1,5 @@
+import type { RendererType } from '../../common/constants/terminal.ts'
+
 export const rendererStates = Object.freeze({
   dom: 'DOM',
   domHidden: 'DOM_HIDDEN',
@@ -6,6 +8,24 @@ export const rendererStates = Object.freeze({
   webgl: 'WEBGL_ACTIVE',
   disposed: 'DISPOSED'
 })
+
+export type RendererState = typeof rendererStates[keyof typeof rendererStates]
+
+interface RendererOptions {
+  disposed?: boolean
+  rendererType?: RendererType
+  visible: boolean
+  webglAllowed: boolean
+}
+
+interface LifecycleOptions {
+  getTarget(): ReturnType<typeof getRendererTarget>
+  activate(options: { reason: string, generation: number, isCurrent(): boolean }): boolean | Promise<boolean>
+  deactivate(options: { reason: string, releaseContext: boolean }): void | Promise<void>
+  requestFrame(callback: () => void): number
+  cancelFrame(id: number): void
+  onStateChange?(snapshot: { state: RendererState, generation: number, reason: string }): void
+}
 
 /**
  * Two separate facts can forbid WebGL: the page-level circuit breaker, and this
@@ -16,14 +36,13 @@ export const rendererStates = Object.freeze({
  *
  * Kept a pure zero-dependency function: this module imports nothing.
  */
-export function resolveWebglAllowed (circuitAllowed, activationFailed) {
+export function resolveWebglAllowed (circuitAllowed: boolean | undefined, activationFailed?: boolean) {
   return !!circuitAllowed && !activationFailed
 }
 
-export function getRendererTarget ({ disposed = false, rendererType, visible, webglAllowed }) {
+export function getRendererTarget ({ disposed = false, rendererType, visible, webglAllowed }: RendererOptions) {
   if (disposed) return rendererStates.disposed
-  // Matches rendererTypes.webGL in src/client/common/constants.js. Kept a
-  // literal because this module deliberately imports nothing.
+  // Matches rendererTypes.webGL without loading the constants at runtime.
   if (rendererType !== 'webGL') return rendererStates.dom
   if (!webglAllowed) return rendererStates.domFallback
   return visible ? rendererStates.webgl : rendererStates.domHidden
@@ -36,18 +55,22 @@ export function createTerminalRendererLifecycle ({
   requestFrame,
   cancelFrame,
   onStateChange = () => {}
-}) {
-  let state = rendererStates.dom
+}: LifecycleOptions) {
+  type Activation = ReturnType<typeof createActivationEntry>
+  type Deactivation = ReturnType<typeof createDeactivationEntry>
+  type Entry = Activation | Deactivation
+
+  let state: RendererState = rendererStates.dom
   let generation = 0
-  let frame = null
-  let pending = null
+  let frame: number | null = null
+  let pending: Entry | null = null
   let disposed = false
 
   function getSnapshot () {
     return { state, generation }
   }
 
-  function setState (next, reason) {
+  function setState (next: RendererState, reason: string) {
     if (state === next) return
     state = next
     onStateChange({ ...getSnapshot(), reason })
@@ -59,11 +82,11 @@ export function createTerminalRendererLifecycle ({
     frame = null
   }
 
-  function release (entry) {
+  function release (entry: Entry) {
     if (pending === entry) pending = null
   }
 
-  function track (entry) {
+  function track (entry: Entry) {
     pending = entry
     entry.promise.then(() => release(entry), () => release(entry))
   }
@@ -91,27 +114,27 @@ export function createTerminalRendererLifecycle ({
     return !disposed && expected === generation && getTarget() === rendererStates.webgl
   }
 
-  function finishActivation (entry) {
+  function finishActivation (entry: Activation) {
     release(entry)
     entry.settle(state)
   }
 
-  function deferred () {
-    let resolveEntry
-    let rejectEntry
-    const promise = new Promise((resolve, reject) => {
+  function deferred<T> () {
+    let resolveEntry!: (value: T) => void
+    let rejectEntry!: (error: unknown) => void
+    const promise = new Promise<T>((resolve, reject) => {
       resolveEntry = resolve
       rejectEntry = reject
     })
     return { promise, resolve: resolveEntry, reject: rejectEntry }
   }
 
-  function createDeactivationEntry (target) {
-    const { promise, resolve, reject } = deferred()
-    return { kind: 'deactivate', target, promise, settle: resolve, reject, started: true }
+  function createDeactivationEntry (target: RendererState) {
+    const { promise, resolve, reject } = deferred<void>()
+    return { kind: 'deactivate', target, promise, settle: resolve, reject, started: true } as const
   }
 
-  function deactivateTo (target, reason, releaseContext) {
+  function deactivateTo (target: RendererState, reason: string, releaseContext: boolean) {
     invalidate()
     const expected = generation
     const entry = createDeactivationEntry(target)
@@ -150,14 +173,14 @@ export function createTerminalRendererLifecycle ({
   }
 
   function createActivationEntry () {
-    const { promise, resolve } = deferred()
-    return { kind: 'activate', promise, settle: resolve, started: false }
+    const { promise, resolve } = deferred<RendererState>()
+    return { kind: 'activate' as const, promise, settle: resolve, started: false }
   }
 
   // The frame callback starts loading the addon synchronously (visible before
   // any await, like deactivate) and hands the resulting promise to the
   // continuation; the frame callback itself never awaits it.
-  function callActivate (expected, reason) {
+  function callActivate (expected: number, reason: string) {
     try {
       return Promise.resolve(activate({
         reason,
@@ -171,7 +194,7 @@ export function createTerminalRendererLifecycle ({
 
   // The real side effect of an activation: confirm this is still the current
   // decision, then defer starting the addon by one frame.
-  function runActivation (entry, reason) {
+  function runActivation (entry: Activation, reason: string) {
     if (pending !== entry || disposed || getTarget() !== rendererStates.webgl) {
       release(entry)
       entry.settle(state)
@@ -224,7 +247,7 @@ export function createTerminalRendererLifecycle ({
     if (queued) frame = token
   }
 
-  function startActivation (reason) {
+  function startActivation (reason: string) {
     const entry = createActivationEntry()
     track(entry)
     runActivation(entry, reason)
@@ -235,7 +258,7 @@ export function createTerminalRendererLifecycle ({
   // tail would overwrite the new state), but the release itself must not be
   // serialised either: hiding / falling back has to release synchronously.
   // Only the activation waits for it to settle.
-  function chainActivationAfter (blocker, reason) {
+  function chainActivationAfter (blocker: Deactivation, reason: string) {
     const entry = createActivationEntry()
     track(entry)
     const activateNext = () => runActivation(entry, reason)
@@ -243,7 +266,7 @@ export function createTerminalRendererLifecycle ({
     return entry.promise
   }
 
-  function reconcile (reason) {
+  function reconcile (reason: string) {
     if (disposed) return Promise.resolve(rendererStates.disposed)
     const target = getTarget()
     if (target !== rendererStates.webgl) {
@@ -261,7 +284,7 @@ export function createTerminalRendererLifecycle ({
     return startActivation(reason)
   }
 
-  function fallback (reason, { releaseContext = false } = {}) {
+  function fallback (reason: string, { releaseContext = false } = {}) {
     if (disposed) return Promise.resolve(rendererStates.disposed)
     return deactivateTo(rendererStates.domFallback, reason, releaseContext)
   }

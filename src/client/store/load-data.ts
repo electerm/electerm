@@ -13,7 +13,7 @@ import { getItemJSON, safeGetItemJSON, restoreWindowStorage } from '../common/sa
 import { initWindowState } from './init-state'
 import generate from '../common/id-with-stamp'
 import { refsStatic } from '../components/common/ref'
-import { preloadDefaultTerminal } from '../components/terminal/xterm-loader.js'
+import { preloadDefaultTerminal } from '../components/terminal/xterm-loader.ts'
 import defaultSettings from '../common/default-setting'
 import encodes from '../components/bookmark-form/common/encodes'
 import { initWsCommon } from '../common/fetch-from-server'

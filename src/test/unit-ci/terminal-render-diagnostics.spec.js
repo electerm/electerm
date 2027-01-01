@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const load = () => import('../../client/components/terminal/terminal-render-diagnostics.mjs')
+const load = () => import('../../client/components/terminal/terminal-render-diagnostics.mts')
 
 function fixture () {
   return {

@@ -29,15 +29,15 @@ const MODE_CHANGE = new RegExp([
 const PRIVATE_MODES = new Set([1, 6, 7, 9, 12, 25, 45, 47, 66, 1000, 1002, 1003, 1004, 1006, 1016, 1047, 1049, 2004, 2026, 2031, 9001])
 
 // A control sequence may span writes, including the start of a dropped batch.
-export function trailingModePrefix (text) {
+export function trailingModePrefix (text: string) {
   return text.slice(-64).match(MODE_PREFIX)?.[0] || ''
 }
 
 // Preserve the last change per mode, in order (mouse protocols and alternate
 // screens share state). A program's cleanup often precedes a large final log.
-function restoreModes (skipped) {
-  const modes = new Map()
-  const remember = (key, sequence) => {
+function restoreModes (skipped: string) {
+  const modes = new Map<string, string>()
+  const remember = (key: string, sequence: string) => {
     modes.delete(key)
     modes.set(key, sequence)
   }
@@ -65,7 +65,7 @@ function restoreModes (skipped) {
   return modes.size ? '\x18' + [...modes.values()].join('') : ''
 }
 
-export function trimBacklog (text, limit, prefix, maxChars) {
+export function trimBacklog (text: string, limit: number, prefix: string, maxChars: number) {
   // Never replay a restore at an invented cursor position. Parse through
   // the last save/restore, then skip only the ordinary log that follows.
   let keep = 0
@@ -81,7 +81,7 @@ export function trimBacklog (text, limit, prefix, maxChars) {
   return { output: text.slice(0, keep) + restoreModes(skipped) + output, dropped }
 }
 
-function ansiSequenceEnd (str, start) {
+function ansiSequenceEnd (str: string, start: number) {
   const type = str[start + 1]
   if (!type) {
     return -1
@@ -118,7 +118,7 @@ function ansiSequenceEnd (str, start) {
   return -1
 }
 
-export function stripLeadingCursorOps (str) {
+export function stripLeadingCursorOps (str: string) {
   let index = 0
   let safePrefix = ''
   while (index < str.length) {
@@ -146,7 +146,7 @@ export function stripLeadingCursorOps (str) {
   return safePrefix + str.slice(index)
 }
 
-function startAfterPartialAnsi (str, start) {
+function startAfterPartialAnsi (str: string, start: number) {
   if (start <= 0) {
     return start
   }
@@ -159,14 +159,14 @@ function startAfterPartialAnsi (str, start) {
   return end < 0 || end > start ? Math.max(start, end < 0 ? str.length : end) : start
 }
 
-function truncationMarker (dropped) {
+function truncationMarker (dropped: number) {
   const kb = Math.round(dropped / 1024)
   // Cancel unfinished controls, close any OSC 8 link and reset log colors
   // before writing the marker and prompt. SGR 0 alone leaves links active.
   return `\x18\x1b]8;;\x1b\\\x1b[0m\r\n...[electerm] output truncated, ${kb}K skipped...\r\n`
 }
 
-export function truncateTerminalOutput (str, maxChars) {
+export function truncateTerminalOutput (str: string, maxChars: number) {
   if (str.length <= maxChars) {
     return { output: str, dropped: 0 }
   }

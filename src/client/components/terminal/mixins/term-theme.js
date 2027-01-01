@@ -1,27 +1,27 @@
 import message from '../../common/message'
-import { logTerminalRender } from '../terminal-render-diagnostics.mjs'
-import { loadWebglAddon } from '../xterm-loader.js'
+import { logTerminalRender } from '../terminal-render-diagnostics.mts'
+import { loadWebglAddon } from '../xterm-loader.ts'
 import { rendererTypes } from '../../../common/constants.ts'
 import {
   createRendererThemeConfig,
   handleTerminalColorQuery,
   blendSelectionOverBackground,
   resolveRendererThemeType
-} from '../terminal-color-query.mjs'
+} from '../terminal-color-query.mts'
 import {
   activateWebglAddon,
   disposeWebglAddon,
   invalidateWebglGlyphTextures
-} from '../terminal-render-recovery.mjs'
+} from '../terminal-render-recovery.mts'
 import {
   createTerminalRendererLifecycle,
   getRendererTarget,
   resolveWebglAllowed
-} from '../terminal-render-lifecycle.mjs'
+} from '../terminal-render-lifecycle.mts'
 import {
   isWebglAllowed,
   tripWebglCircuit
-} from '../terminal-webgl-circuit-breaker.mjs'
+} from '../terminal-webgl-circuit-breaker.mts'
 
 // The fallback notice is page-wide and worth showing once only, no matter how
 // many terminals lose their context in the same wave. It stays English on

@@ -1,15 +1,22 @@
+import type { ITheme, Terminal } from '@xterm/xterm'
+import type { RendererType, rendererTypes } from '../../common/constants/terminal.ts'
+
+type Rgba = [number, number, number, number]
+type Color = string | null | undefined
+type FallbackColor = Color | (() => Color)
+
 const ESC = '\x1b'
 const ST = '\x1b\\'
 
-function toHexByte (value) {
+function toHexByte (value: number) {
   return value.toString(16).padStart(2, '0')
 }
 
-function clampByte (value) {
+function clampByte (value: number) {
   return Math.max(0, Math.min(255, Math.round(value)))
 }
 
-function parseChannel (value) {
+function parseChannel (value: string) {
   const trimmed = value.trim()
   if (!trimmed) {
     return null
@@ -26,7 +33,7 @@ function parseChannel (value) {
     : null
 }
 
-function parseAlpha (value) {
+function parseAlpha (value?: string) {
   if (!value) {
     return 1
   }
@@ -39,7 +46,7 @@ function parseAlpha (value) {
   return Number.isFinite(num) ? num : null
 }
 
-function parseHexColor (color) {
+function parseHexColor (color: string): Rgba | null {
   const match = color.match(/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i)
   if (!match) {
     return null
@@ -62,7 +69,7 @@ function parseHexColor (color) {
   ]
 }
 
-function parseRgbColor (color) {
+function parseRgbColor (color: string): Rgba | null {
   const match = color.match(/^rgba?\((.*)\)$/i)
   if (!match) {
     return null
@@ -75,23 +82,25 @@ function parseRgbColor (color) {
   if (parts.length < 3) {
     return null
   }
-  const channels = parts.slice(0, 3).map(parseChannel)
-  if (channels.some(channel => channel === null)) {
+  const r = parseChannel(parts[0])
+  const g = parseChannel(parts[1])
+  const b = parseChannel(parts[2])
+  if (r === null || g === null || b === null) {
     return null
   }
   const alpha = parseAlpha(slashAlpha || parts[3])
   if (alpha === null || alpha <= 0) {
     return null
   }
-  return [...channels, alpha]
+  return [r, g, b, alpha]
 }
 
-export function parseColorToRgb (color) {
+export function parseColorToRgb (color: unknown) {
   const rgba = parseColorToRgba(color)
   return rgba ? rgba.slice(0, 3) : null
 }
 
-export function parseColorToRgba (color) {
+export function parseColorToRgba (color: unknown) {
   if (typeof color !== 'string') {
     return null
   }
@@ -102,7 +111,7 @@ export function parseColorToRgba (color) {
   return parseHexColor(trimmed) || parseRgbColor(trimmed)
 }
 
-export function colorToOscRgb (color) {
+export function colorToOscRgb (color: unknown) {
   const rgb = parseColorToRgb(color)
   if (!rgb) {
     return ''
@@ -128,7 +137,7 @@ export function colorToOscRgb (color) {
  * themeConfig.selectionBackground; `visibleBackground` is an opaque colour
  * string.
  */
-export function blendSelectionOverBackground (visibleBackground, selectionColor) {
+export function blendSelectionOverBackground (visibleBackground: Color, selectionColor: Color) {
   const bg = parseColorToRgb(visibleBackground)
   const sel = parseColorToRgba(selectionColor)
   if (!bg || !sel) {
@@ -136,7 +145,7 @@ export function blendSelectionOverBackground (visibleBackground, selectionColor)
   }
   const [br, bgg, bb] = bg
   const [sr, sg, sb, sa] = sel
-  const toCss = (r, g, b, alpha) =>
+  const toCss = (r: number, g: number, b: number, alpha: number) =>
     `#${[r, g, b, alpha].map(toHexByte).join('')}`
   if (sa >= 1) {
     // Fully opaque: use the configured colour as-is, just normalised to
@@ -156,7 +165,7 @@ export function blendSelectionOverBackground (visibleBackground, selectionColor)
   }
 }
 
-export function buildOscColorResponse (identifier, color, fallbackColor) {
+export function buildOscColorResponse (identifier: number, color: Color, fallbackColor?: FallbackColor) {
   const oscColor = colorToOscRgb(color) ||
     colorToOscRgb(typeof fallbackColor === 'function' ? fallbackColor() : fallbackColor)
   return oscColor
@@ -164,7 +173,13 @@ export function buildOscColorResponse (identifier, color, fallbackColor) {
     : ''
 }
 
-export function handleTerminalColorQuery (terminal, identifier, color, fallbackColor, data) {
+export function handleTerminalColorQuery (
+  terminal: Pick<Terminal, 'input'> | null | undefined,
+  identifier: number,
+  color: Color,
+  fallbackColor: FallbackColor,
+  data: unknown
+) {
   if (typeof data !== 'string' || data.trim() !== '?') {
     return false
   }
@@ -185,11 +200,11 @@ export function handleTerminalColorQuery (terminal, identifier, color, fallbackC
  * Pure and import-free so it can be unit-tested directly; `rendererTypes` is
  * passed in rather than imported to keep this module dependency-free.
  */
-export function resolveRendererThemeType (hasWebglAddon, rendererTypes) {
-  return hasWebglAddon ? rendererTypes.webGL : rendererTypes.dom
+export function resolveRendererThemeType (hasWebglAddon: boolean | null | undefined, types: typeof rendererTypes) {
+  return hasWebglAddon ? types.webGL : types.dom
 }
 
-export function createRendererThemeConfig (themeConfig = {}, rendererType) {
+export function createRendererThemeConfig (themeConfig: ITheme = {}, rendererType: RendererType) {
   return {
     ...themeConfig,
     background: rendererType === 'webGL' && colorToOscRgb(themeConfig.background)

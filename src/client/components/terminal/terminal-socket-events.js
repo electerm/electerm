@@ -1,6 +1,6 @@
 import { statusMap } from '../../common/constants/connection.ts'
-import { focusTerminalUnlessSearching } from './terminal-render-recovery.mjs'
-import { isTerminalReport } from './terminal-reports.js'
+import { focusTerminalUnlessSearching } from './terminal-render-recovery.mts'
+import { isTerminalReport } from './terminal-reports.ts'
 
 function isPassiveMouseMotion (data) {
   // Motion without buttons is 35 plus Shift, Alt or Ctrl. The default

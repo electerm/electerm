@@ -1,8 +1,8 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { decodeTerminalBytes } = require('../../client/components/terminal/output-decoder.js')
-const { trailingModePrefix, trimBacklog } = require('../../client/components/terminal/output-backlog.js')
-const { findOsc633Frame, osc633PartialTail } = require('../../client/components/terminal/terminal-reports.js')
+const { decodeTerminalBytes } = require('../../client/components/terminal/output-decoder.ts')
+const { trailingModePrefix, trimBacklog } = require('../../client/components/terminal/output-backlog.ts')
+const { findOsc633Frame, osc633PartialTail } = require('../../client/components/terminal/terminal-reports.ts')
 
 test('interleaved desktop streams keep independent decoder carry', () => {
   const left = { decoder: new TextDecoder() }

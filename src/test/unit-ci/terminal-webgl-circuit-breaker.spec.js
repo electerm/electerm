@@ -1,7 +1,7 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const load = () => import('../../client/components/terminal/terminal-webgl-circuit-breaker.mjs')
+const load = () => import('../../client/components/terminal/terminal-webgl-circuit-breaker.mts')
 
 describe('terminal WebGL circuit breaker', () => {
   // Regression guard for the privacy boundary: window.__terminalWebglDiagnostic
@@ -17,7 +17,7 @@ describe('terminal WebGL circuit breaker', () => {
     global.window = {}
     try {
       await import(
-        '../../client/components/terminal/terminal-webgl-circuit-breaker.mjs?privacy-boundary'
+        '../../client/components/terminal/terminal-webgl-circuit-breaker.mts?privacy-boundary'
       )
       const diagnostic = global.window.__terminalWebglDiagnostic
       assert.ok(diagnostic, 'the module did not install window.__terminalWebglDiagnostic')

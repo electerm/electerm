@@ -97,6 +97,7 @@ const STEP = {
  * this list in step with the waits in the tests.
  */
 const STEP_SEQUENCE = [
+  STEP.boot, // opt in to diagnostics and reload within one boot budget
   STEP.boot, STEP.terminal, // waitForTerminal
   STEP.activation, // visible terminal settles on WEBGL_ACTIVE
   STEP.state, // the WEBGL_ACTIVE record is observed
@@ -141,7 +142,12 @@ const VISIBLE_WRAP_SRC = "[...document.querySelectorAll('.term-wrap')]" +
   '.find(el => el.clientWidth > 0 && el.clientHeight > 0) || null'
 
 /** Collect every `[terminal-render] {json}` line the renderer logs. */
-function collectRenderRecords (page) {
+async function collectRenderRecords (page) {
+  // Production reads the opt-in once when the renderer module loads. Enable
+  // it only in this launch's disposable profile, before the observed reload.
+  const deadline = Date.now() + STEP.boot
+  await page.waitForFunction(() => !!window.store, null, { timeout: STEP.boot })
+  await page.evaluate(() => window.localStorage.setItem('electermRenderDebug', '1'))
   const records = []
   page.on('console', msg => {
     const text = msg.text()
@@ -155,6 +161,8 @@ function collectRenderRecords (page) {
       records.push({ seq: -1, event: 'unparsable-log-line', raw: text.slice(at) })
     }
   })
+  // Playwright treats a zero timeout as unlimited.
+  await page.reload({ timeout: Math.max(1, deadline - Date.now()) })
   return records
 }
 
@@ -539,7 +547,7 @@ test('keeps WebGL only on visible terminals and releases it when a terminal is h
   let originalRendererType = null
   try {
     page = await app.firstWindow()
-    const records = collectRenderRecords(page)
+    const records = await collectRenderRecords(page)
     await waitForTerminal(page)
 
     originalRendererType = (await probe(page)).rendererType
@@ -909,7 +917,7 @@ test('falls back to DOM when the webgl addon can not be loaded, without tripping
   let originalRendererType = null
   try {
     page = await app.firstWindow()
-    const records = collectRenderRecords(page)
+    const records = await collectRenderRecords(page)
 
     // The addon is a lazily imported chunk served over http from the app's own
     // local server, so aborting the request makes the dynamic import reject —

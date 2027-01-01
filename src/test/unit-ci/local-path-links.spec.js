@@ -1,7 +1,7 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const load = () => import('../../client/components/terminal/local-path-links.js')
+const load = () => import('../../client/components/terminal/local-path-links.ts')
 
 const win = { isWin: true }
 const posix = { isWin: false }
@@ -197,6 +197,43 @@ describe('terminal line cells', () => {
         cursor += width
       }
       return null
+    }
+  })
+
+  test('uses xterm columns for path offsets after emoji and combined characters', async () => {
+    const { findPathCandidates, readLineCells } = await load()
+    const line = makeLine([
+      { text: '😀', wide: true }, { text: 'e\u0301' }, { text: ' ' },
+      { text: '/' }, { text: 'a' }, { text: '😀', wide: true }, { text: 'b' }
+    ])
+    const { text, cells } = readLineCells(line)
+    const [candidate] = findPathCandidates(text)
+    assert.equal(candidate.text, '/a😀b')
+    assert.equal(cells[candidate.start], 4)
+    assert.equal(cells[candidate.end - 1], 8)
+  })
+
+  test('the full width of a final emoji is clickable, up to the last column', async t => {
+    const { Terminal } = require('@xterm/headless')
+    const { Unicode11Addon } = require('@xterm/addon-unicode11')
+    const { loadStoreModule } = require('../common/load-store-actions')
+    const { LocalPathLinkProvider } = await loadStoreModule('../components/terminal/local-path-link-provider', {}, {
+      './local-path-links.ts': await load()
+    })
+    for (const cols of [8, 4]) {
+      const term = new Terminal({ cols, rows: 2, allowProposedApi: true })
+      t.after(() => term.dispose())
+      term.loadAddon(new Unicode11Addon())
+      term.unicode.activeVersion = '11'
+      await new Promise(resolve => term.write(cols === 4 ? '/a😀' : '/a😀 x', resolve))
+      const provider = new LocalPathLinkProvider({
+        term,
+        getCwd: () => '/',
+        statPath: async path => path === '/a😀'
+      })
+      const [link] = await new Promise(resolve => provider.provideLinks(1, resolve))
+      assert.equal(link.range.start.x, 1)
+      assert.equal(link.range.end.x, 4)
     }
   })
 

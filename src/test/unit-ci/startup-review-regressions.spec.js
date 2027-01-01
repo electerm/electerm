@@ -7,7 +7,7 @@ const tick = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 async function session (t) {
   const { StartupQueue } = await import('../../client/components/terminal/startup-queue.ts')
-  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.ts')
   const sent = []
   const broadcast = []
   const term = { write (data, done) { done?.() } }

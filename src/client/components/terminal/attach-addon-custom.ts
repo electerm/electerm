@@ -1,11 +1,60 @@
-import { loadAttachAddon } from './xterm-loader.js'
+import { loadAttachAddon } from './xterm-loader.ts'
 import { promptText, stripAnsi } from './automation/strip-ansi.ts'
-import { decodeTerminalBytes } from './output-decoder.js'
-import { SCREEN_SWITCH, trailingModePrefix, trimBacklog } from './output-backlog.js'
-import { findOsc633Frame, isTerminalReport, osc633PartialTail } from './terminal-reports.js'
+import { decodeTerminalBytes } from './output-decoder.ts'
+import { SCREEN_SWITCH, trailingModePrefix, trimBacklog } from './output-backlog.ts'
+import { findOsc633Frame, isTerminalReport, osc633PartialTail } from './terminal-reports.ts'
+import type { AttachAddon, IAttachOptions } from '@xterm/addon-attach'
+import type { IDisposable, ITerminalAddon, Terminal } from '@xterm/xterm'
+import type { SendResult, SessionSocket, TerminalSocket } from '../../types/socket'
+import type { MoveInput } from '../../types/tab-move'
+import type { StartupAddon, StartupInput } from '../../types/terminal-startup'
+import type { CommandTrackerAddon } from './command-tracker-addon'
+import type { DecoderPending } from './output-decoder'
+import type { BroadcastTarget } from './startup-broadcast'
+import type { StartupQueue } from './startup-queue'
 
-export { stripLeadingCursorOps, truncateTerminalOutput } from './output-backlog.js'
-export { isTerminalReport } from './terminal-reports.js'
+export { stripLeadingCursorOps, truncateTerminalOutput } from './output-backlog.ts'
+export { isTerminalReport } from './terminal-reports.ts'
+
+type Timer = ReturnType<typeof setTimeout>
+type DataTap = (data: string) => void
+type SendInput = (data: StartupInput) => SendResult
+type TerminalOutput = string | ArrayBuffer | Uint8Array
+type InputLine = { row: number, text: string }
+
+// We use the attach addon's socket checks and sender without activating its
+// own listeners. The public typings omit that private method.
+type AttachSender = new (socket: SessionSocket, options: IAttachOptions) => AttachAddon & {
+  _sendData(data: StartupInput): void
+}
+
+interface AttachPane {
+  startupQueue?: Pick<StartupQueue,
+    'inputGate' | 'pausedForPassword' | 'warnAuthPause' | 'onUserInput' | 'cancelExpect' |
+    'onStartupWrite' | 'running' | 'queue' | 'pauseForChallenge' | 'pauseForPassword' |
+    'onExpectOutput' | 'expect' | 'onOutputParsed'> & { pendingUserInput?: number }
+  cmdAddon?: Pick<CommandTrackerAddon, 'powerShellVersion' | 'onPrompt' | 'currentCommand' | 'isAtTrackedPrompt' | 'trackPrompt'> | null
+  props?: { broadcastInput?: boolean }
+  sendingBatchInput?: boolean
+  onZmodem?: boolean
+  isActiveTerminal?(): boolean
+  getBroadcastTargets?(): BroadcastTarget[]
+  isSsh?(): boolean
+  resetTypedLine(): void
+  handleInputEvent(data: string): void
+  onPasswordPromptCancelled?(): void
+  onPasswordPromptDetected?(): void
+  invalidateImagePaste?(): void
+  onOutputActivity?(lastFlushTime: number, lastInputTime: number, length: number): void
+  notifyOnData(): void
+  onTerminalWrite?(): void
+  sendControl(data: string): SendResult
+}
+
+interface AttachTerminal extends Pick<Terminal, 'write' | 'onData' | 'onBinary' | 'onKey' | 'buffer' | 'registerMarker'> {
+  parent?: AttachPane
+  _core?: { _inputHandler?: { _parser?: { currentState: number, initialState: number } } }
+}
 
 const ESC = String.fromCharCode(27)
 // Upper bound on output buffered while suppression is active (UTF-16 code
@@ -24,18 +73,83 @@ const WRITE_WINDOW = 32 * 1024
 const INTERRUPT_TAIL = 4096
 const INTERRUPT_BURST_MS = 250
 
-function submitsInput (data) {
+function submitsInput (data: StartupInput) {
   return typeof data === 'string' && (data.endsWith('\r') || data.endsWith('\n') || data.endsWith('\x03'))
+}
+
+// xterm's onBinary emits a string with one byte per code unit. Match the
+// upstream attach addon's byte conversion before applying the input gate.
+function binaryInput (data: string | Uint8Array) {
+  if (typeof data !== 'string') return new Uint8Array(data)
+  const bytes = new Uint8Array(data.length)
+  for (let i = 0; i < data.length; i++) bytes[i] = data.charCodeAt(i) & 255
+  return bytes
 }
 
 // A trigger can reply before the closing bytes of a styling sequence arrive.
 // Both prompt detection and the input gate must see the same visible text.
-function visiblePromptText (raw) {
+function visiblePromptText (raw: string) {
   return stripAnsi(promptText(raw).text).trim()
 }
 
-export default class AttachAddonCustom {
-  constructor (term, socket, isWindowsShell) {
+export default class AttachAddonCustom implements StartupAddon, ITerminalAddon {
+  declare term: AttachTerminal | null
+  declare socket: TerminalSocket
+  declare isWindowsShell?: boolean
+  declare outputSuppressed: boolean
+  declare suppressedData: string[]
+  declare suppressedChars: number
+  declare _startupOutput: string
+  declare _osc633Carry: string
+  declare suppressTimeout: Timer | null
+  declare _suppressionLine?: InputLine | null
+  declare onSuppressionEndCallback: StartupAddon['onSuppressionEndCallback']
+  declare hasReceivedInitialData: boolean
+  declare onInitialDataCallback: (() => void) | null
+  declare _bidirectional: boolean
+  declare _disposables: IDisposable[]
+  declare _socket: TerminalSocket
+  declare _sendData: StartupAddon['_sendData']
+  declare decoder: TextDecoder
+  declare _trackedDecoder?: TextDecoder
+  declare _decoderPending?: DecoderPending
+  declare _lastDataTime: number
+  declare _lastInputTime: number
+  declare disposed: boolean
+  declare _keepaliveTimer: Timer | null
+  declare _keepaliveInterval: number
+  declare _pendingInputLength: number
+  declare _pendingInputUnknown: boolean
+  declare _lineBaseline: { row: number, length: number } | null
+  declare _lastOutputLine: string
+  declare _outputLineTruncated: boolean
+  declare _authPromptAbove: boolean
+  declare _awaitingOutput: boolean
+  declare _passwordPromptDetected: boolean
+  declare _startupAuthInputActive: boolean
+  declare _pendingEchoCheck: { char: StartupInput, time: number } | null
+  declare _echoCheckTimer: Timer | null
+  declare _writeBuffer: string[]
+  declare _bufferChars: number
+  declare _pendingWrite: (() => void) | null
+  declare _inFlight: number
+  declare _interruptUntil: number
+  declare _repeatInterruptUntil: number
+  declare _cancelInterruptInput?: (() => void) | null
+  declare holdInterruptInput?: ((data: StartupInput, send: SendInput) => boolean) | null
+  declare _screenWrite: (() => void) | null
+  declare _modePrefix: string
+  declare _flushScheduled: boolean
+  declare _flushTimer: Timer | null
+  declare _flushIntervalMs: number
+  declare _lastFlushTime: number
+  declare _maxBufferChars: number
+  declare _droppedChars: number
+  declare _droppedWarned: boolean
+  declare _dataTaps: Set<DataTap>
+  declare moveReports?: MoveInput['reports']
+
+  constructor (term: AttachTerminal, socket: TerminalSocket, isWindowsShell?: boolean) {
     this.term = term
     this.socket = socket
     this.isWindowsShell = isWindowsShell
@@ -132,18 +246,19 @@ export default class AttachAddonCustom {
     this._dataTaps = new Set()
   }
 
-  addDataTap = (fn) => {
+  addDataTap = (fn: DataTap) => {
     this._dataTaps.add(fn)
     return () => {
       this._dataTaps.delete(fn)
     }
   }
 
-  _captureStartupInput = (data, { startupWrite = false, fromTerminal = false, report = false } = {}) => {
+  _captureStartupInput = (data: StartupInput, { startupWrite = false, fromTerminal = false, report = false } = {}) => {
     const pane = this.term?.parent
     const queue = pane?.startupQueue
-    const gated = queue?.inputGate?.isActive(this)
-    if (!gated && queue?.pausedForPassword !== this) return false
+    if (!pane || !queue) return false
+    const gated = queue.inputGate?.isActive(this)
+    if (!gated && queue.pausedForPassword !== this) return false
     // 用户名和部分 OTP 会回显，开始输入后整行仍属认证，直到提交或中断。
     if (!startupWrite && !report && (this._passwordPromptDetected || this._isAuthPrompt())) {
       this._startupAuthInputActive = true
@@ -168,7 +283,7 @@ export default class AttachAddonCustom {
     const socket = this._socket
     if (!this.isWindowsShell || !tracker?.powerShellVersion || socket.attached === false) return
     const port = socket.port
-    const pending = []
+    const pending: { data: StartupInput, send: SendInput }[] = []
     const repeated = Date.now() < this._repeatInterruptUntil
     this._repeatInterruptUntil = this._interruptUntil
     const finish = (cancel = false) => {
@@ -183,7 +298,7 @@ export default class AttachAddonCustom {
     const timer = setTimeout(finish, INTERRUPT_BURST_MS)
     // Two rapid interrupts can redraw the prompt several times. ConPTY
     // discards input between redraws, so use the timeout for repeats.
-    let unsubscribe
+    let unsubscribe: (() => void) | undefined
     this._cancelInterruptInput = () => finish(true)
     this.holdInterruptInput = (data, send) => {
       if (data === '\x03' || socket.port !== port || socket.attached === false) {
@@ -204,7 +319,7 @@ export default class AttachAddonCustom {
   }
 
   _initBase = async () => {
-    const AttachAddon = await loadAttachAddon()
+    const AttachAddon = await loadAttachAddon() as AttachSender
     const base = new AttachAddon(this._socket, { bidirectional: this._bidirectional })
     this._sendData = (data, startupWrite = false, fromTerminal = false) => {
       if (this._socket.moving) return false
@@ -268,19 +383,19 @@ export default class AttachAddonCustom {
         this._lastOutputLine = ''
         this._outputLineTruncated = false
         this._pendingEchoCheck = null
-        clearTimeout(this._echoCheckTimer)
+        if (this._echoCheckTimer !== null) clearTimeout(this._echoCheckTimer)
         this._echoCheckTimer = null
       }
       // Reset the line before an Expect write so a prompt can arrive immediately.
       if (startupWrite) {
         this._awaitingOutput = true
-        this.term?.parent?.startupQueue?.onStartupWrite?.(this, data)
+        if (typeof data === 'string') this.term?.parent?.startupQueue?.onStartupWrite?.(this, data)
         base._sendData(data)
       }
     }
   }
 
-  onInitialData = (callback) => {
+  onInitialData = (callback: () => void) => {
     if (this.disposed) {
       // Never let a caller wait on a dead connection.
       return
@@ -316,9 +431,9 @@ export default class AttachAddonCustom {
     if (this.disposed || !this.term) {
       return Promise.resolve(false)
     }
-    return new Promise((resolve) => {
+    return new Promise<boolean>((resolve) => {
       let done = false
-      const finish = (result) => {
+      const finish = (result: boolean) => {
         if (done) {
           return
         }
@@ -340,7 +455,7 @@ export default class AttachAddonCustom {
     })
   }
 
-  startOutputSuppression = (timeout = 3000, onEnd = null, discardOnTimeout = false) => {
+  startOutputSuppression = (timeout = 3000, onEnd: StartupAddon['onSuppressionEndCallback'] = null, discardOnTimeout = false) => {
     if (this.disposed) {
       onEnd?.()
       return
@@ -405,7 +520,7 @@ export default class AttachAddonCustom {
     }
   }
 
-  activate = async (terminal = this.term) => {
+  activate = async (terminal = this.term!) => {
     await this._initBase()
     this._disposables.push(this.addSocketListener(this._socket, 'message', this.onMsg))
     if (this._socket.route === 'terminals') {
@@ -420,7 +535,7 @@ export default class AttachAddonCustom {
         this._disposables.push(terminal.onKey(() => terminal.parent?.startupQueue?.cancelExpect?.(this)))
       }
       this._disposables.push(terminal.onData((data) => this.sendToServer(data)))
-      this._disposables.push(terminal.onBinary((data) => this.sendToServer(new Uint8Array(data))))
+      this._disposables.push(terminal.onBinary((data) => this.sendToServer(binaryInput(data))))
     }
 
     this._disposables.push(this.addSocketListener(this._socket, 'close', () => this.dispose()))
@@ -433,13 +548,13 @@ export default class AttachAddonCustom {
     !this._screenWrite && !this.term.parent?.onZmodem && !this.outputSuppressed &&
     !SCREEN_SWITCH.test(this._modePrefix + this._writeBuffer.join('') + incoming)
 
-  onMsg = (ev) => {
+  onMsg = (ev: { data: TerminalOutput, interrupted?: boolean }) => {
     if (typeof ev.data === 'string') {
       try {
-        const msg = JSON.parse(ev.data)
+        const msg: { action: string, encode?: string } = JSON.parse(ev.data)
         if (msg.action === 'session-exit') {
           // The socket closes immediately afterwards, cancelling the timer.
-          clearTimeout(this._flushTimer)
+          if (this._flushTimer !== null) clearTimeout(this._flushTimer)
           this._flushWrites(true)
           return
         }
@@ -491,7 +606,7 @@ export default class AttachAddonCustom {
 
   _isAuthPrompt = () => this._authPromptAbove || !!this._authPromptKind(visiblePromptText(this._lastOutputLine))
 
-  _authPromptKind = (line) => {
+  _authPromptKind = (line: string) => {
     // A PowerShell prompt can legitimately end in a directory named `login`
     // or `password`; it is never an authentication challenge.
     if (!line || /^PS\s+[A-Za-z]:[\\/]/.test(line)) {
@@ -501,7 +616,7 @@ export default class AttachAddonCustom {
     return AttachAddonCustom.authPromptPattern.test(line) ? 'challenge' : ''
   }
 
-  _readAuthPrompt = (str) => {
+  _readAuthPrompt = (str: string) => {
     // Extract last non-empty line from the output
     const lines = str.split(/\r?\n|\r/)
     lines[0] = this._lastOutputLine + lines[0]
@@ -531,7 +646,7 @@ export default class AttachAddonCustom {
     return this._lastOutputLine.length
   }
 
-  matchesExpectPrompt = (prompt, receivedChars) => {
+  matchesExpectPrompt = (prompt: string, receivedChars: number) => {
     if (this.disposed || this.outputSuppressed || this.socket.readyState !== 1 ||
         this._pendingInputLength || this._pendingInputUnknown || this._outputLineTruncated || !receivedChars) return false
     // The raw line can already be on a different screen than xterm's last
@@ -555,14 +670,14 @@ export default class AttachAddonCustom {
     this._pendingEchoCheck = null
   }
 
-  _handleEchoDetection = (str) => {
+  _handleEchoDetection = (str: string) => {
     if (this._pendingEchoCheck) {
       // Server sent data back while we were waiting → echo is ON → not password
-      if (str.includes(this._pendingEchoCheck.char)) {
+      if (str.includes(String(this._pendingEchoCheck.char))) {
         this._passwordPromptDetected = false
         this._lastOutputLine = ''
         this._outputLineTruncated = false
-        clearTimeout(this._echoCheckTimer)
+        if (this._echoCheckTimer !== null) clearTimeout(this._echoCheckTimer)
         this._pendingEchoCheck = null
         this._echoCheckTimer = null
         // Cancel the password dropdown if it was shown
@@ -571,7 +686,7 @@ export default class AttachAddonCustom {
     }
   }
 
-  writeToTerminalDirect = (data) => {
+  writeToTerminalDirect = (data: string) => {
     const { term } = this
     if (!term || term.parent?.onZmodem) {
       return
@@ -579,7 +694,7 @@ export default class AttachAddonCustom {
     return this._writeWithBaseline(data)
   }
 
-  _writeWithBaseline = (data) => {
+  _writeWithBaseline = (data: string) => {
     // A synchronous resize can replay earlier xterm callbacks. Only the
     // newest write can confirm that the screen matches the current raw line.
     const parsed = () => {
@@ -605,7 +720,7 @@ export default class AttachAddonCustom {
     this._inFlight += data.length
     this._pendingWrite = parsed
     try {
-      return this.term.write(data, parsed)
+      return this.term!.write(data, parsed)
     } catch (error) {
       // Rejected writes never get a callback. Don't stall later output.
       if (this._pendingWrite === parsed) {
@@ -618,9 +733,9 @@ export default class AttachAddonCustom {
     }
   }
 
-  writeToTerminal = (data, interrupted = false) => {
+  writeToTerminal = (data: TerminalOutput, interrupted = false) => {
     const { term } = this
-    if (term.parent?.onZmodem) {
+    if (!term || term.parent?.onZmodem) {
       return
     }
 
@@ -638,8 +753,10 @@ export default class AttachAddonCustom {
     // in an async `onRead` callback; that async round-trip (plus a per-chunk
     // Blob allocation) showed up in the profile and fragmented main-thread work.
     // We already hold a TextDecoder, so decode inline like the suppression path.
-    let str = data
-    if (typeof data !== 'string') {
+    let str: string
+    if (typeof data === 'string') {
+      str = data
+    } else {
       try {
         str = decodeTerminalBytes(data, this, this._socket.route === 'terminals')
       } catch (e) {
@@ -755,7 +872,7 @@ export default class AttachAddonCustom {
   // Buffer decoded output and flush it on a short timer so a burst of messages
   // becomes a single (size-capped) term.write() call, keeping the main thread
   // free to handle UI events and input between flushes.
-  _enqueueWrite = (str) => {
+  _enqueueWrite = (str: string) => {
     if (!this.term || !str) {
       return
     }
@@ -778,7 +895,7 @@ export default class AttachAddonCustom {
     // timer and force the cap to drop real output. Nothing is painted
     // while hidden, so submit available work without a timer.
     if (document.hidden) {
-      clearTimeout(this._flushTimer)
+      if (this._flushTimer !== null) clearTimeout(this._flushTimer)
       this._flushWrites()
       return
     }
@@ -789,7 +906,7 @@ export default class AttachAddonCustom {
     // case coalescing exists for.
     const elapsed = Date.now() - this._lastFlushTime
     if (elapsed >= this._flushIntervalMs) {
-      clearTimeout(this._flushTimer)
+      if (this._flushTimer !== null) clearTimeout(this._flushTimer)
       this._flushWrites()
       return
     }
@@ -828,17 +945,17 @@ export default class AttachAddonCustom {
   // The worker's drain request follows its last data frame. Put the
   // acknowledgement behind both coalesced text and any pending xterm writes,
   // even if the last frame was suppressed or contained a partial character.
-  _drainOutput = (done) => {
-    clearTimeout(this._flushTimer)
+  _drainOutput = (done: () => void) => {
+    if (this._flushTimer !== null) clearTimeout(this._flushTimer)
     this._flushWrites(true)
     // xterm's synchronous resize flush stops at a falsy chunk and discards
     // the rest of the queue. An empty byte array survives that flush.
-    this.term.write(new Uint8Array(0), done)
+    this.term!.write(new Uint8Array(0), done)
   }
 
   // Consume only the prefix we can submit. Joining the entire backlog for
   // each slice would copy megabytes on every parser callback.
-  _takeWrite = (budget) => {
+  _takeWrite = (budget: number) => {
     const buf = this._writeBuffer
     if (this._bufferChars <= budget) {
       this._writeBuffer = []
@@ -848,7 +965,7 @@ export default class AttachAddonCustom {
     let size = 0
     while (size < budget) size += buf[count++].length
     const parts = buf.splice(0, count)
-    const last = parts.pop()
+    const last = parts.pop()!
     let end = last.length - (size - budget)
     const next = last.charCodeAt(end)
     if (next >= 0xdc00 && next <= 0xdfff) end--
@@ -883,7 +1000,7 @@ export default class AttachAddonCustom {
   // Best-effort bookkeeping of what sits on the current command line. Only
   // answers "could there be input we saw no printable character for?"; whether
   // a newline is safe to send is decided by _lineHasUnsubmittedInput.
-  _trackPendingInput = (data) => {
+  _trackPendingInput = (data: StartupInput) => {
     if (typeof data !== 'string') {
       // Mouse reports in the default (X10) encoding arrive through
       // terminal.onBinary as a Uint8Array. They never type a character, and
@@ -908,12 +1025,12 @@ export default class AttachAddonCustom {
     }
   }
 
-  sendToServer = (data) => {
+  sendToServer = (data: StartupInput): SendResult => {
     // A rejected Ctrl+C or Enter must not clear the guard on hidden input.
     if (this._socket.moving) {
       // xterm can still answer a terminal query while draining the last
       // write. Its response belongs to the same shell, whoever resumes it.
-      if (this._pendingWrite && isTerminalReport(data)) {
+      if (this._pendingWrite && typeof data === 'string' && isTerminalReport(data)) {
         this.moveReports ??= []
         this.moveReports.push(data)
       }
@@ -931,7 +1048,7 @@ export default class AttachAddonCustom {
     // Start echo detection when password prompt is suspected
     if (this._passwordPromptDetected && !this._pendingEchoCheck && !submitsInput(data)) {
       this._pendingEchoCheck = { char: data, time: Date.now() }
-      clearTimeout(this._echoCheckTimer)
+      if (this._echoCheckTimer !== null) clearTimeout(this._echoCheckTimer)
       this._echoCheckTimer = setTimeout(this._onEchoCheckTimeout, 200)
     }
     this._sendData(data, false, true)
@@ -952,7 +1069,7 @@ export default class AttachAddonCustom {
   // The input line as the terminal renders it: absolute buffer row plus text,
   // trailing blanks trimmed. null when there is nothing to read (no terminal,
   // or a full-screen app owns the alternate screen).
-  _readInputLine = () => {
+  _readInputLine = (): InputLine | null => {
     const buf = this.term?.buffer?.active
     if (!buf || buf.type === 'alternate' || typeof buf.getLine !== 'function') {
       return null
@@ -996,7 +1113,7 @@ export default class AttachAddonCustom {
 
   // The alternate buffer itself inhibits keepalive only until it closes.
   // Carry actual pending input through the move, including hidden typing.
-  _hasPendingLineInput = (info) => {
+  _hasPendingLineInput = (info: InputLine | null) => {
     if (this._pendingInputLength > 0) return true
     const base = this._lineBaseline
     if (!info || !base) {
@@ -1023,7 +1140,7 @@ export default class AttachAddonCustom {
 
   // A redraw at another window size invalidates the old prompt baseline.
   // Never copy hidden keystrokes or pending authentication replies.
-  getMoveInputState () {
+  getMoveInputState (): MoveInput {
     const tracker = this.term?.parent?.cmdAddon
     const input = this._readInputLine()
     const line = input?.text.trimEnd()
@@ -1034,7 +1151,7 @@ export default class AttachAddonCustom {
       pending,
       awaiting,
       received: this.hasReceivedInitialData,
-      prompt: !pending && !awaiting && !tracker?.currentCommand && tracker?.isAtTrackedPrompt(line) ? line : null,
+      prompt: !pending && !awaiting && !tracker?.currentCommand && line && tracker?.isAtTrackedPrompt(line) ? line : null,
       password: this._passwordPromptDetected,
       // A challenge can start before suspension and finish after attachment.
       outputLine: this._lastOutputLine,
@@ -1051,13 +1168,13 @@ export default class AttachAddonCustom {
   flushMoveReports (reports = this.moveReports) {
     this.moveReports = null
     // Bypass input broadcast and command history for these terminal replies.
-    if (reports) for (const data of reports) this.term.parent.sendControl(data)
+    if (reports) for (const data of reports) this.term?.parent?.sendControl(data)
   }
 
   restoreMoveInputState ({
     pending, awaiting, received, prompt, password, outputLine, truncated,
     authAbove, pendingUserInput, startupOutput, reports
-  }) {
+  }: MoveInput) {
     this._pendingInputUnknown = pending
     this._awaitingOutput = awaiting
     this.hasReceivedInitialData = received
@@ -1071,7 +1188,7 @@ export default class AttachAddonCustom {
     // The serialized screen omits OSC 633. Only recreate a marker for the
     // same idle, tracked prompt. Never infer readiness from a prompt shape.
     if (prompt && this._readInputLine()?.text.trimEnd() === prompt) {
-      this.term.parent.cmdAddon.trackPrompt(true)
+      this.term?.parent?.cmdAddon?.trackPrompt(true)
     }
     this._recordLineBaseline()
     // The destination has its own tab activity map and password picker.
@@ -1109,7 +1226,7 @@ export default class AttachAddonCustom {
     }
   }
 
-  setKeepalive = (enabled) => {
+  setKeepalive = (enabled: boolean) => {
     if (enabled) {
       this._startKeepalive()
     } else {
@@ -1117,7 +1234,9 @@ export default class AttachAddonCustom {
     }
   }
 
-  addSocketListener = (socket, type, handler) => {
+  addSocketListener = <K extends keyof globalThis.WebSocketEventMap>(
+    socket: SessionSocket, type: K, handler: (event: globalThis.WebSocketEventMap[K]) => void
+  ) => {
     socket.addEventListener(type, handler)
     return {
       dispose: () => {
@@ -1141,7 +1260,7 @@ export default class AttachAddonCustom {
     if (this._socket.canInterruptOutput === this._canInterruptOutput) this._socket.canInterruptOutput = null
     this.term?.parent?.startupQueue?.cancelExpect?.(this)
     this._stopKeepalive()
-    clearTimeout(this._echoCheckTimer)
+    if (this._echoCheckTimer !== null) clearTimeout(this._echoCheckTimer)
     this._echoCheckTimer = null
     // End any pending suppression *before* dropping `term`, so the callback
     // (and the promise the startup queue is awaiting) is released instead of

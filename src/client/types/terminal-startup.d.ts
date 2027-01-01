@@ -17,7 +17,7 @@ export interface StartupSubmissions {
 
 // Only the live attach addon's startup hooks cross the lazy xterm boundary.
 export interface StartupAddon {
-  term?: Pick<Terminal, 'registerMarker'>
+  term?: Pick<Terminal, 'registerMarker'> | null
   socket?: { readyState: number, moving?: boolean, attached?: boolean } | null
   disposed: boolean
   hasReceivedInitialData: boolean

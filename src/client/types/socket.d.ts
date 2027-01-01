@@ -30,6 +30,17 @@ export type SessionSocket = Pick<WebSocket,
   send(data: Parameters<WebSocket['send']>[0]): SendResult
 }
 
+export type TerminalSocket = SessionSocket & {
+  route?: string
+  port?: MessagePort | null
+  attached?: boolean
+  moving?: boolean
+  pendingInputBoundaries?: number
+  markInputBoundary?(): void
+  onTerminalDrain?: ((done: () => void) => void) | null
+  canInterruptOutput?: ((incoming?: string) => boolean) | null
+}
+
 export type GraphicsRoute = 'vnc' | 'rdp' | 'spice'
 export type GraphicsTarget<Route extends GraphicsRoute> = string | (Route extends 'vnc' ? SessionSocket : never)
 

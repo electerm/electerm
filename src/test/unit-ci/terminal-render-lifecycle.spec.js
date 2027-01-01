@@ -1,7 +1,7 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const load = () => import('../../client/components/terminal/terminal-render-lifecycle.mjs')
+const load = () => import('../../client/components/terminal/terminal-render-lifecycle.mts')
 
 function frameScheduler () {
   let nextId = 0

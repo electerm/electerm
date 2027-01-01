@@ -1,13 +1,57 @@
+import type { WebglAddon } from '@xterm/addon-webgl'
+import type { IDisposable, Terminal } from '@xterm/xterm'
+
+// These xterm internals may be absent before activation or after disposal.
+export interface RendererAddon extends WebglAddon {
+  _renderer?: {
+    _gl?: globalThis.WebGL2RenderingContext & { canvas: globalThis.HTMLCanvasElement }
+    _devicePixelRatio?: number
+    _charAtlas?: { pages: { version: number }[], pageLayoutVersion: number }
+    _glyphRenderer?: {
+      value?: { invalidateAtlasTextures?(): void, _atlasTextures?: { version: number }[] }
+    }
+  }
+}
+
+interface WebglActivation {
+  webglAddon: RendererAddon
+  contextLossDisposable: IDisposable | null
+}
+
+interface WebglOptions {
+  loadWebglAddon(): Promise<typeof WebglAddon>
+  term: Pick<Terminal, 'loadAddon'>
+  onContextLost?(event: Event): void
+  isCurrent(): boolean
+  onActivated?(activation: WebglActivation): void
+  onError?(error: unknown): void
+}
+
+interface WebglDisposal {
+  webglAddon?: RendererAddon | null
+  contextLossDisposable?: IDisposable | null
+  releaseContext?: boolean
+  onError?(error: unknown): void
+}
+
+type FocusSource = 'focus' | 'tab-visible'
+interface RecoverableTerminal {
+  onClose?: boolean
+  isElementVisible?(): boolean
+  onWindowFocus?(shouldFocus: boolean, source: FocusSource): void
+  term?: Pick<Terminal, 'focus'>
+}
+
 // A late connection or window refresh must not steal the search field's focus.
-export function focusTerminalUnlessSearching (term) {
+export function focusTerminalUnlessSearching (term: Pick<Terminal, 'element' | 'focus'>) {
   const active = term.element?.ownerDocument.activeElement
   if (active?.closest('.term-search-wrap')) return
   // Switching to another visible session must still focus its terminal.
-  if (active?.closest('.sftp-keyword-bar') && active.closest('.session-wrap')?.contains(term.element)) return
+  if (active?.closest('.sftp-keyword-bar') && active.closest('.session-wrap')?.contains(term.element ?? null)) return
   term.focus()
 }
 
-export function refreshTerminalAfterWindowFocus (term, shouldFocus = true) {
+export function refreshTerminalAfterWindowFocus (term: Terminal | null | undefined, shouldFocus = true) {
   if (!term) {
     return
   }
@@ -22,9 +66,9 @@ export function disposeWebglAddon ({
   contextLossDisposable,
   releaseContext = true,
   onError = () => {}
-} = {}) {
+}: WebglDisposal = {}) {
   const gl = webglAddon?._renderer?._gl
-  const safely = operation => {
+  const safely = (operation: () => void) => {
     try {
       operation()
     } catch (error) {
@@ -52,12 +96,12 @@ export function disposeWebglAddon ({
  * xterm exposes no public loss event, so this reads the same private
  * `_renderer._gl` the upstream context-release fix relies on.
  */
-export function attachContextLossListener (webglAddon, onLost) {
+export function attachContextLossListener (webglAddon: RendererAddon | undefined, onLost?: WebglOptions['onContextLost']) {
   const canvas = webglAddon?._renderer?._gl?.canvas
   if (!canvas?.addEventListener) {
     return null
   }
-  const handler = event => onLost?.(event)
+  const handler = (event: Event) => onLost?.(event)
   canvas.addEventListener('webglcontextlost', handler)
   return {
     dispose: () => canvas.removeEventListener('webglcontextlost', handler)
@@ -71,7 +115,7 @@ export async function activateWebglAddon ({
   isCurrent,
   onActivated,
   onError
-}) {
+}: WebglOptions) {
   const WebglAddon = await loadWebglAddon()
   if (!isCurrent()) {
     return null
@@ -94,19 +138,24 @@ export async function activateWebglAddon ({
   }
 }
 
-export function invalidateWebglGlyphTextures (webglAddon) {
-  const invalidate = webglAddon?._renderer?._glyphRenderer?.value
-    ?.invalidateAtlasTextures
+export function invalidateWebglGlyphTextures (webglAddon?: RendererAddon | null) {
+  const glyphRenderer = webglAddon?._renderer?._glyphRenderer?.value
+  const invalidate = glyphRenderer?.invalidateAtlasTextures
   if (typeof invalidate !== 'function') {
     return false
   }
-  invalidate.call(webglAddon._renderer._glyphRenderer.value)
+  invalidate.call(glyphRenderer)
   return true
 }
 
-export function recoverVisibleTerminals (terminalIds, getTerminal, activeTerminalId, source = 'focus') {
+export function recoverVisibleTerminals (
+  terminalIds: readonly (string | undefined)[],
+  getTerminal: (id: string) => RecoverableTerminal | undefined,
+  activeTerminalId?: string,
+  source: FocusSource = 'focus'
+) {
   let recovered = 0
-  const ids = [...new Set(terminalIds.filter(Boolean))]
+  const ids = [...new Set(terminalIds.filter((id): id is string => !!id))]
   const focusId = activeTerminalId || ids[0]
   for (const id of ids) {
     const terminal = getTerminal(id)
