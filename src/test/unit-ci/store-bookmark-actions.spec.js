@@ -23,6 +23,21 @@ test('partial backups are normalized in place without moving the default categor
   assert.deepEqual(groups.map(group => group.id), [1, 'default', '1'])
 })
 
+test('startup repair leaves the live tables alone between backup batches', async t => {
+  const store = await setup(t)
+  const prepared = store.prepareBookmarkGroups([
+    { id: 'default' },
+    { id: 'servers', bookmarkIds: ['x'] }
+  ])
+  store.bookmarks.push({ id: 'x' })
+  store.fixBookmarkGroups()
+  store.bookmarkGroups.push(...prepared)
+  assert.deepEqual(store.bookmarkGroups.map(g => [g.id, g.bookmarkIds]), [
+    ['default', []],
+    ['servers', ['x']]
+  ])
+})
+
 test('repair drops missing and self references and recovers orphans in profile order', async t => {
   const store = await setup(t)
   store.bookmarkGroups = ['pending']

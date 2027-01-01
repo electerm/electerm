@@ -134,6 +134,10 @@ export default {
       else if (group.level === 2) strayGroupIds.add(group.id)
     }
 
+    // The live default is prepared before startup. Its absence can mean a
+    // backup replacement is between batches, with the real group still to come.
+    if (!defaultGroup && !data) return
+
     // Removing assigned IDs during filtering leaves orphans in collection
     // order, without repeatedly copying all previously visited memberships.
     const strayBookmarkIds = new Set(bookmarkIds)

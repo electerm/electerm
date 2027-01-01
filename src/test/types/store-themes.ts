@@ -41,3 +41,8 @@ pre.runGlobalAsync('listItermThemes', scheme.id) satisfies Promise<ItermThemeSou
 pre.runGlobalAsync('listItermThemes', 1)
 // @ts-expect-error Legacy hosts can return raw strings.
 pre.runGlobalAsync('listItermThemes').then(list => list[0].text.trim())
+
+store.fixThemes([{ id: 'legacy' }])[0].uiThemeConfig.main?.trim()
+const [restored] = store.fixThemes([{ id: 'default', uiThemeConfig: { 'terminal-background': '#123' } }])
+// @ts-expect-error The built-in palette replaces the saved keys.
+restored.uiThemeConfig['terminal-background'].trim()

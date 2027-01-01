@@ -144,3 +144,18 @@ test('reset cancels pending edits to unchanged defaults without discarding the t
   assert.deepEqual(pending.commit(), { theme: 'iterm#3024 Day' })
   assert.equal(store._config.disableConnectionHistory, false)
 })
+
+test('theme repair replaces built-in palettes and fills only missing UI colors', async t => {
+  const store = await setup(t, assert.fail)
+  const existing = { id: 'custom', uiThemeConfig: { main: '#123' } }
+  const [builtin, custom, legacy] = store.fixThemes([
+    { id: 'default', uiThemeConfig: { 'terminal-background': '#123' } },
+    existing,
+    { id: 1 }
+  ])
+  assert.equal(builtin.uiThemeConfig['terminal-background'], undefined)
+  assert.deepEqual(custom.uiThemeConfig, { main: '#123' })
+  assert.deepEqual(legacy.uiThemeConfig, builtin.uiThemeConfig)
+  assert.notEqual(legacy.uiThemeConfig, builtin.uiThemeConfig)
+  assert.equal(legacy.themeConfig, undefined)
+})

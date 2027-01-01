@@ -11,8 +11,23 @@ import type { ItermThemeSource } from '../types/ipc'
 import { convertTheme, type ItermTheme, type StoredTheme, type TerminalTheme } from '../common/terminal-theme'
 import {
   defaultTheme,
+  defaultThemeId,
+  defaultThemeLightId,
   defaultThemeLight
 } from '../common/theme-defaults'
+
+type ThemeRow = Identified & Partial<TerminalTheme>
+type RepairedTheme = ThemeRow & Pick<TerminalTheme, 'uiThemeConfig'>
+
+function repairTheme (theme: ThemeRow): asserts theme is RepairedTheme {
+  if (theme.id === defaultThemeId) {
+    Object.assign(theme, defaultTheme())
+  } else if (theme.id === defaultThemeLightId) {
+    Object.assign(theme, defaultThemeLight())
+  } else if (!theme.uiThemeConfig) {
+    theme.uiThemeConfig = defaultTheme().uiThemeConfig
+  }
+}
 
 function itermThemeData (theme: ItermThemeSource): Exclude<ItermThemeSource, string> {
   // Older hosts can still supply the 1.x array of raw theme strings.
@@ -94,20 +109,10 @@ export default function createTerminalThemeMethods () {
       return { ...window.store.getEffectiveTheme().themeConfig }
     },
 
-    fixThemes<T extends Identified & Partial<TerminalTheme>> (themes: readonly T[]): T[] {
-      return themes.map(t => {
-        const d1 = defaultTheme()
-        const d2 = defaultThemeLight()
-        const isDefaultTheme = t.id === d1.id
-        const isDefaultThemeLight = t.id === d2.id
-        if (isDefaultTheme) {
-          Object.assign(t, d1)
-        } else if (isDefaultThemeLight) {
-          Object.assign(t, d2)
-        } else if (!t.uiThemeConfig) {
-          t.uiThemeConfig = d1.uiThemeConfig
-        }
-        return t
+    fixThemes (themes: readonly ThemeRow[]): RepairedTheme[] {
+      return themes.map(theme => {
+        repairTheme(theme)
+        return theme
       })
     },
 
