@@ -14,7 +14,7 @@
 import React from 'react'
 import { Form, Input, InputNumber, Select, Button, Space } from 'antd'
 import { formItemLayout } from '../../common/form-layout'
-import { openDialog } from '../../services/dialogs.js'
+import { openDialog } from '../../services/dialogs.ts'
 import SwitchLabel from '../common/switch'
 import { nanoid } from 'nanoid'
 

@@ -4,7 +4,7 @@
 
 import { CloseOutlined, MinusOutlined } from '@ant-design/icons'
 import { auto } from 'manate/react'
-import * as appWindow from '../../services/window.js'
+import * as appWindow from '../../services/window.ts'
 import {
   isMacJs
 } from '../../common/constants'

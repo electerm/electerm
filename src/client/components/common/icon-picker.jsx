@@ -25,7 +25,7 @@ import {
   iconFileExtensions,
   normalizeIcon
 } from '../../common/icon-value'
-import { hasOpenDialog, openDialog } from '../../services/dialogs.js'
+import { hasOpenDialog, openDialog } from '../../services/dialogs.ts'
 import './icon-picker.styl'
 
 const e = window.translate

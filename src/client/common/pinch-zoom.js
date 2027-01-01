@@ -1,4 +1,4 @@
-import * as appWindow from '../services/window.js'
+import * as appWindow from '../services/window.ts'
 
 const pinchThreshold = 8
 const wheelIdleMs = 200

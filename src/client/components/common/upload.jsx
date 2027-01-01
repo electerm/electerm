@@ -5,7 +5,7 @@
 
 import { PureComponent } from 'react'
 import { getLocalFileInfo } from '../sftp/file-read'
-import { openDialog } from '../../services/dialogs.js'
+import { openDialog } from '../../services/dialogs.ts'
 
 /**
  * Open a single file select dialog

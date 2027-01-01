@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Popconfirm, Space } from 'antd'
 import { SafetyCertificateOutlined } from '@ant-design/icons'
 import { maskIPv4 } from '../../common/is-ip.ts'
-import * as remoteDesktop from '../../services/remote-desktop.js'
+import * as remoteDesktop from '../../services/remote-desktop.ts'
 import { SettingsSection } from '../setting-panel/settings-layout'
 import message from '../common/message'
 

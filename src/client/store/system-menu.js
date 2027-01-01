@@ -11,7 +11,7 @@ import {
   minZoom
 } from '../common/constants'
 import { isAIDisabled } from '../common/ai-feature'
-import * as appWindow from '../services/window.js'
+import * as appWindow from '../services/window.ts'
 
 const e = window.translate
 

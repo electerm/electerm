@@ -37,7 +37,7 @@ import * as ls from '../common/safe-local-storage'
 import { exclude } from 'manate'
 import initSettingItem from '../common/init-setting-item'
 import { loadLayoutSplits } from './layout'
-import * as appWindow from '../services/window.js'
+import * as appWindow from '../services/window.ts'
 
 const e = window.translate
 

@@ -3,7 +3,7 @@ import { remotePeer } from './peer.js'
 import { remotePort } from './lan.js'
 import { parseRemoteServer } from '../../common/parse-quick-connect.ts'
 import { maskIPv4 } from '../../common/is-ip.ts'
-import * as remoteDesktop from '../../services/remote-desktop.js'
+import * as remoteDesktop from '../../services/remote-desktop.ts'
 import message from '../common/message'
 
 // The listener belongs to the desktop window. Navigating away from its

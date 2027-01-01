@@ -6,7 +6,7 @@
  */
 
 import { useEffect } from 'react'
-import * as appWindow from '../../services/window.js'
+import * as appWindow from '../../services/window.ts'
 
 export default function TitleBarOverlay ({ themeConfig }) {
   const { 'main-dark': color, text: symbolColor } = themeConfig

@@ -1,5 +1,5 @@
 import { isMac, isWin } from './platform.ts'
-import * as appWindow from '../services/window.js'
+import * as appWindow from '../services/window.ts'
 
 let permissionRequested = false
 

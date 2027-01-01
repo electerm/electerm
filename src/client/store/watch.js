@@ -21,7 +21,7 @@ import deepCopy from 'json-deep-copy'
 import { refsStatic } from '../components/common/ref'
 import dataCompare from '../common/data-compare'
 import { widgetThemeHost } from '../common/widget-theme.js'
-import * as appWindow from '../services/window.js'
+import * as appWindow from '../services/window.ts'
 import equal from 'fast-deep-equal'
 
 export default (store, profile) => {
