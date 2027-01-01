@@ -5,7 +5,7 @@ import { Osc52Addon } from '../osc52-addon.js'
 import { rendererTypes } from '../../../common/constants.ts'
 import { isWin } from '../../../common/platform.ts'
 import { fileUrlToPath } from '../local-path-links.js'
-import { refsStatic } from '../../common/ref.js'
+import { refsStatic } from '../../common/ref.ts'
 import keyControlPressed from '../../../common/key-control-pressed.ts'
 import { listenOscNotifications } from '../../../common/osc-notification.ts'
 

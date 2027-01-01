@@ -45,7 +45,7 @@ function installTable<K extends DbName> (store: StoreState, name: K, data: Start
   const items = name === 'bookmarks' ? rows.map(upgradeSshBookmark) : rows
   // As at startup, compare against the actual rows on disk. An inferred
   // SSH auth type is a local upgrade until the watcher saves it.
-  refsStatic.add('oldState-' + name, copy(rows))
+  refsStatic.add(`oldState-${name}`, copy(rows))
   // The host returned this collection's rows, with _id decoded to id.
   store[name] = items as StoreState[K]
 }
@@ -96,7 +96,7 @@ export function observeProfile (store: ClientStore) {
     if (name === 'config') return equal(settings, store.config)
     // Compare the same JSON representation the watcher persists. Manate
     // proxies and omitted undefined properties differ from a DB snapshot.
-    return equal(refsStatic.get('oldState-' + name), copy(store.getItems(name)))
+    return equal(refsStatic.get(`oldState-${name}`), copy(store.getItems(name)))
   }
 
   const applyConfig = action((patch: Config) => {
@@ -258,8 +258,9 @@ export function observeProfile (store: ClientStore) {
         // Their next diff should include only edits made after this snapshot.
         const tables: ProfileTables = {}
         for (const name of names) {
-          tables[name] = copy(profileRows(store, name))
-          refsStatic.add('oldState-' + name, tables[name])
+          const snapshot = copy(profileRows(store, name))
+          tables[name] = snapshot
+          refsStatic.add(`oldState-${name}`, snapshot)
         }
         store.bookmarksMap = new Map(store.bookmarks.map(d => [d.id, d]))
         applyConfig(patch)

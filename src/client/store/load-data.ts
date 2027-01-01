@@ -342,7 +342,7 @@ export default {
         // array assigned into the store, so seeding with `ext[name]` itself
         // would alias snapshot and store to one backing array; the watcher's
         // no-change early-return would then skip DB writes forever
-        refsStatic.add('oldState-' + name, deepCopy(ext[name]))
+        refsStatic.add(`oldState-${name}`, deepCopy(ext[name]))
       }
       ext.bookmarks = ext.bookmarks.map(upgradeSshBookmark)
       store.prepareBookmarkGroups(ext.bookmarkGroups)

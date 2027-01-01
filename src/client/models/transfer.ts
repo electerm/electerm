@@ -29,6 +29,9 @@ interface TransferFile {
   title?: string
 }
 
+// The conflict dialog fans out skipAll as one skip decision per row.
+export type TransferDecision = Exclude<FileAction, 'skipAll'>
+
 export interface FileTransfer extends Identified, TransferPanes {
   tabId: DataId
   host?: string
@@ -43,7 +46,7 @@ export interface FileTransfer extends Identified, TransferPanes {
   fromFile?: TransferFile
   toFile?: TransferFile
   operation?: keyof typeof fileOperationsMap | ''
-  resolvePolicy?: FileAction
+  resolvePolicy?: TransferDecision
   transferBatch?: DataId
   remote2remoteStep?: 1 | 2
   remote2remoteId?: DataId

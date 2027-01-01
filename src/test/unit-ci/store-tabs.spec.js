@@ -130,3 +130,55 @@ test('a malformed IPC jump host cannot reach the connection or history', async (
   store.ipcOpenTab({ type: 'ssh', host: 'target', connectionHoppings })
   assert.deepEqual(store.tabs[0].connectionHoppings, connectionHoppings)
 })
+
+test('tab handoff keeps the source open without a desktop socket or serializer', async t => {
+  const source = { id: 'shell', type: 'ssh' }
+  const offer = t.mock.fn(async () => false)
+  const finishMove = t.mock.fn()
+  const window = {
+    store: { tabs: [source], fileTransfers: [], onError: assert.fail, delTab: assert.fail },
+    pre: { runGlobalAsync: offer }
+  }
+  const pane = {
+    state: {},
+    startupQueue: { queue: [] },
+    isViewPaused: () => false,
+    attachAddon: { canSuspendForMove: () => true },
+    sessionEndpoint: { pid: source.id, attachToken: 'token' },
+    term: {},
+    serializeAddon: {},
+    cmdAddon: {},
+    socket: {
+      readyState: 1,
+      async suspendForMove () {
+        pane.serializeAddon = null
+        return true
+      },
+      finishMove
+    }
+  }
+  const move = await load('tab-move', window, {
+    'json-deep-copy': require('json-deep-copy'),
+    '../common/constants': { remoteDesktopTypes: new Set(), terminalFtpType: 'ftp' },
+    '../components/common/ref': {
+      pendingTabMoves: new WeakMap(),
+      getTerminalRef: () => pane,
+      getSftpRef: () => undefined,
+      getRemoteViewerRef: () => undefined
+    },
+    '../components/text-editor/open-text-editor': { hasTabEditor: () => false },
+    './tab': { canMoveDuringCommands: () => true, reopenedStatus: () => 'processing' },
+    './transfer-list': { offeredTabs: new Set() }
+  }, { WebSocket: { OPEN: 1 } })
+  const desktop = pane.socket
+  pane.socket = { readyState: 1 }
+  assert.equal(await move(source.id, 'no-port'), false)
+  assert.equal(finishMove.mock.callCount(), 0)
+  pane.socket = desktop
+  assert.equal(await move(source.id, 'ticket'), false)
+  assert.deepEqual(offer.mock.calls.map(c => [...c.arguments]), [
+    ['offerTab', 'no-port', null],
+    ['offerTab', 'ticket', null]
+  ])
+  assert.deepEqual(finishMove.mock.calls.map(c => [...c.arguments]), [[false]])
+})

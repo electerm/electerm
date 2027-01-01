@@ -14,7 +14,7 @@ import {
 import {
   AimOutlined
 } from '@ant-design/icons'
-import { refs, pendingTabMoves } from '../common/ref.js'
+import { refs, pendingTabMoves } from '../common/ref.ts'
 import message from '../common/message'
 import NormalBuffer from './normal-buffer.jsx'
 import createDefaultLogPath from '../../common/default-log-path.ts'

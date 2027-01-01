@@ -37,7 +37,7 @@ function load (code, store = {}) {
     classnames: require('classnames'),
     './tab-switcher.js': require('../../client/components/shortcuts/tab-switcher.js'),
     './startup-queue.js': { StartupQueue: class { dispose () {} } },
-    '../common/ref.js': { refs: { add: refs.set.bind(refs), remove: refs.delete.bind(refs) }, refsStatic: new Map(), pendingTabMoves: new WeakMap() },
+    '../common/ref.ts': { refs: { add: refs.set.bind(refs), remove: refs.delete.bind(refs) }, refsStatic: new Map(), pendingTabMoves: new WeakMap() },
     '../common/ref': { refsTabs: { add () {} } },
     '../../common/constants.ts': { paneMap: { terminal: 'terminal' }, connectionMap: { serial: 'serial' } },
     '../../common/ai-feature.ts': { isAIDisabled: () => true }

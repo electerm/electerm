@@ -33,9 +33,10 @@ interface TransferClient {
 }
 
 // Only the fields used for handoff cross the JavaScript component boundary.
-interface TerminalPane {
-  term: Terminal
-  serializeAddon: SerializeAddon
+export interface TerminalPane {
+  // Registration precedes the lazy xterm import.
+  term?: Terminal
+  serializeAddon?: SerializeAddon
   props: { tab: StoreTab, getMovePreferences(): TerminalSnapshot['preferences'] }
   state: TerminalSnapshot['logging'] & {
     loading: boolean
@@ -47,31 +48,31 @@ interface TerminalPane {
   localShell?: string
   encode?: string
   nextFeedAt?: number
-  userTypeExitAt: number
+  userTypeExitAt?: number
   isUserTypeExit(): boolean
   isViewPaused(): boolean
   invalidateImagePaste?: (() => void) | null
   attachAddon?: { getMoveInputState(): MoveInput, canSuspendForMove(): boolean } | null
-  triggerManager?: { engine: { getMoveState(): TerminalSnapshot['triggers'] } }
+  triggerManager?: { engine: { getMoveState(): TerminalSnapshot['triggers'] } } | null
   keywordAddon?: { getMoveState(): TerminalSnapshot['highlights'] }
-  cmdAddon: TerminalSnapshot['tracker']
+  cmdAddon?: TerminalSnapshot['tracker']
   startupQueue: TerminalSnapshot['startup'] & { running: boolean, queue: readonly unknown[] }
   zmodemClient?: TransferClient
   trzszClient?: TransferClient
   xmodemClient?: TransferClient
   sessionEndpoint?: FileSession
-  socket?: MoveSocket | null
+  socket?: MoveSocket | WebSocket | null
   fileSessionLifetime?: AbortController | null
 }
 
 type FtpClient = Awaited<ReturnType<typeof createSftp>>
-interface FilePane {
+export interface FilePane {
   state: FtpSnapshot['files'] & { remote: FtpSnapshot['remoteFiles'] }
   editingFile: boolean
   pendingFileActions: number
-  remoteEditors?: { hasEdits(): boolean, setMoving(moving: boolean): void }
+  remoteEditors?: { hasEdits(): boolean, setMoving(moving: boolean): void } | null
   sessionEndpoint?: FileSession
-  sftp?: FtpClient
+  sftp?: FtpClient | null
   ftpBusy?: boolean | number | Promise<unknown>
   ftpLifetime?: AbortController | null
 }
@@ -106,7 +107,8 @@ function confirmTabMove (tab: StoreTab, reconnect: boolean) {
   })
 }
 
-function getMoveSnapshot (pane: TerminalPane, tabId: string): TerminalSnapshot {
+function getMoveSnapshot (pane: TerminalPane, tabId: string): TerminalSnapshot | undefined {
+  if (!pane.term || !pane.serializeAddon || !pane.cmdAddon) return
   // The same shell (including a full-screen application) will continue
   // writing, so preserve both buffers and modes, irrespective of reload prefs.
   return {
@@ -121,7 +123,7 @@ function getMoveSnapshot (pane: TerminalPane, tabId: string): TerminalSnapshot {
       ...pane.attachAddon.getMoveInputState(),
       feedAt: window.store.tabActivity.get(pane.props.tab.id)?.at,
       nextFeedAt: pane.nextFeedAt,
-      exitAt: pane.isUserTypeExit() ? pane.userTypeExitAt : 0
+      exitAt: pane.isUserTypeExit() ? pane.userTypeExitAt ?? 0 : 0
     },
     triggers: pane.triggerManager?.engine.getMoveState(),
     highlights: pane.keywordAddon?.getMoveState(),
@@ -235,7 +237,7 @@ export default async function moveTabToWindow (tabId: string, ticket: string | n
         message.warning('The terminal is still processing input or output. Try moving the tab again.')
         return false
       }
-      if (!ready() || !term.socket) return cancel()
+      if (!ready() || !term.socket || !('suspendForMove' in term.socket)) return cancel()
       socket = term.socket
       if (!await socket.suspendForMove() || !ready()) return cancel()
     }
@@ -263,7 +265,9 @@ export default async function moveTabToWindow (tabId: string, ticket: string | n
       ftpClient = ftp.sftp
       ftpClient.moving = true
     } else if (live) {
-      offer = { tab, endpoint, snapshot: getMoveSnapshot(term, tabId) }
+      const snapshot = getMoveSnapshot(term, tabId)
+      if (!snapshot) return cancel()
+      offer = { tab, endpoint, snapshot }
     } else {
       // A stopped terminal or a renderer-owned viewer has no live port.
       tab.id = generate()

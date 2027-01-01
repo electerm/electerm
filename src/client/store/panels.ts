@@ -14,7 +14,7 @@ import { refsStatic, getTerminalRef } from '../components/common/ref'
 // Manate's bound export loses the generic signature of the emitter method.
 const action: typeof writeEmitter.action = manateAction
 
-interface InfoTerminal {
+export interface InfoTerminal {
   isActiveTerminal(): boolean
   handleShowInfo(): void
 }

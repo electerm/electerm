@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Input, InputNumber, Space, Modal } from 'antd'
-import { ColorPicker } from '../bookmark-form/common/color-picker.jsx'
+import { ColorPicker } from '../bookmark-form/common/color-picker.tsx'
 import FontSelect from '../common/font-select'
 
 const e = window.translate

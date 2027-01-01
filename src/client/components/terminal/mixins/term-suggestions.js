@@ -1,5 +1,5 @@
 import { debounce } from 'lodash-es'
-import { refsStatic } from '../../common/ref.js'
+import { refsStatic } from '../../common/ref.ts'
 import {
   emptyTypedLine,
   echoedLength,

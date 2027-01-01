@@ -1,4 +1,4 @@
-import { refsStatic } from '../../common/ref.js'
+import { refsStatic } from '../../common/ref.ts'
 import { rendererTypes } from '../../../common/constants.ts'
 import { getKeyCombo, matchesShortcut } from '../../shortcuts/terminal-key-combo.js'
 

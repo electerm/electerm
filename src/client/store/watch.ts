@@ -76,7 +76,7 @@ export default (store: ClientStore, profile?: ReturnType<typeof observeProfile>)
       if (window.migrating) {
         return
       }
-      const old: readonly Identified[] | undefined = refsStatic.get('oldState-' + name)
+      const old: readonly Identified[] | undefined = refsStatic.get(`oldState-${name}`)
       const baseline = name === 'aiChatHistory' ? chatHistoryBaseline(old) : old
       // Explicit replacements are complete rows, even for an identical
       // local copy. Keep diffing unlisted bookmarks normally.
@@ -100,7 +100,7 @@ export default (store: ClientStore, profile?: ReturnType<typeof observeProfile>)
       // completes would see stale oldState and re-insert the same items,
       // causing NeDB unique constraint errors.
       const rows = deepCopy(n) || []
-      refsStatic.add('oldState-' + name, rows)
+      refsStatic.add(`oldState-${name}`, rows)
       if (bookmarks) {
         store.bookmarksMap = new Map(bookmarks.map(d => [d.id, d]))
       }
@@ -139,7 +139,7 @@ export default (store: ClientStore, profile?: ReturnType<typeof observeProfile>)
     // restored to its pre-import state, and diffing that against the snapshot
     // taken before the import would be read as "every record was removed".
     watcher.reseed = () => {
-      refsStatic.add('oldState-' + name, deepCopy(profileRows(store, name)) || [])
+      refsStatic.add(`oldState-${name}`, deepCopy(profileRows(store, name)) || [])
     }
     window[`watch${name}`] = watcher
     profile?.track(name, watcher)

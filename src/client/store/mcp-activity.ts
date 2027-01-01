@@ -1,4 +1,4 @@
-import { getTerminalRef } from '../components/common/ref.js'
+import { getTerminalRef } from '../components/common/ref.ts'
 import { isTerminalMoving } from './quick-command.ts'
 import type { Terminal } from '@xterm/xterm'
 import type { StoreTab } from './init-state'

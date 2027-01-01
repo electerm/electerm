@@ -8,7 +8,7 @@ import {
 import { terminalSessionOptions } from '../../../models/session.ts'
 import { credentialsFromProvider, connectedToProvider } from '../../../common/credential-provider.tsx'
 import { credentialOptions } from '../../../common/credential-provider-utils.ts'
-import { refs, sharedSshRequests, pendingTabMoves, getSftpRef } from '../../common/ref.js'
+import { refs, sharedSshRequests, pendingTabMoves, getSftpRef } from '../../common/ref.ts'
 import { createTerm, resizeTerm } from '../terminal-apis.js'
 import { ZmodemClient } from '../zmodem-client.js'
 import { TrzszClient } from '../trzsz-client.js'

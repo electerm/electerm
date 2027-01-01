@@ -12,7 +12,7 @@ interface TransferOptions {
   exporting?: boolean
 }
 
-type ConfirmTransfer = (options: ModalFuncProps) => Promise<boolean | undefined>
+export type ConfirmTransfer = (options: ModalFuncProps) => Promise<boolean | undefined>
 
 function destinationName (type: SyncType) {
   const names = {

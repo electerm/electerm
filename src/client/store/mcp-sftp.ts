@@ -1,6 +1,6 @@
 import deepCopy from 'json-deep-copy'
 import uid from '../common/uid.ts'
-import { getSftpRef } from '../components/common/ref.js'
+import { getSftpRef } from '../components/common/ref.ts'
 import {
   getLocalFileInfo,
   getRemoteFileInfo
@@ -14,10 +14,10 @@ import type { McpSftpPathArgs, McpSftpTransferArgs, McpTransferPolicy, McpTransf
 import type { SftpOperations } from '../types/sftp'
 import type { FileSession } from '../types/socket'
 
-interface SftpPane {
+export interface SftpPane {
   sessionEndpoint?: FileSession
-  sftp?: SftpOperations
-  connectRemote(): Promise<SftpOperations | undefined>
+  sftp?: SftpOperations | null
+  connectRemote(): Promise<SftpOperations | null | undefined>
 }
 
 type SourceFile = NonNullable<FileTransfer['fromFile']>

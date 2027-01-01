@@ -1,5 +1,5 @@
-import { containRect, eventToRemotePos } from '../common/remote-pointer.js'
-import { swapCtrlCmdCode } from '../common/swap-ctrl-cmd.js'
+import { containRect, eventToRemotePos } from '../common/remote-pointer.ts'
+import { swapCtrlCmdCode } from '../common/swap-ctrl-cmd.ts'
 import { isMac } from '../../common/platform.ts'
 
 const modifiers = [

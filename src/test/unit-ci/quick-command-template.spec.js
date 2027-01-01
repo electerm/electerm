@@ -29,7 +29,7 @@ async function loadQuickCommandStore () {
   })
   try {
     const { default: quickCommand } = await import('../../client/store/quick-command.ts')
-    const { pendingTabMoves } = await import('../../client/components/common/ref.js')
+    const { pendingTabMoves } = await import('../../client/components/common/ref.ts')
     const refs = window.refs = new Map()
     const { offeredTabs } = await import('data:text/javascript,' + stubs.get('./transfer-list'))
     return { store: { ...quickCommand }, refs, pendingTabMoves, offeredTabs }
