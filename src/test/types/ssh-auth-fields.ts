@@ -7,7 +7,14 @@ import {
 } from '../../client/common/ssh-auth-fields.ts'
 
 declare const input: unknown
-const [unverified] = fixBookmarks(parseBookmarkImport(input).bookmarks)
+const raw = parseBookmarkImport(input).bookmarks
+// @ts-expect-error A parsed ID does not verify the imported host.
+savedSshAuthFields({}, raw[0])
+// @ts-expect-error Profile resolution expects a checked endpoint.
+resolveSshAuth(raw[0], [])
+// @ts-expect-error Launch options require a checked endpoint.
+cliSshAuthFields(raw[0])
+const [unverified] = fixBookmarks(raw)
 unverified.id satisfies string | number
 unverified.proxy.toUpperCase()
 // @ts-expect-error An imported RDP bookmark can still have a non-string mode.

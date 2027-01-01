@@ -16,7 +16,7 @@ import type { BookmarkGroup, DataId, Identified } from './bookmark-types'
 interface ExportBookmark {
   id?: DataId | null
   type?: string | null
-  host?: string | null
+  host?: unknown
   path?: string | null
   url?: string | null
   title?: string | null

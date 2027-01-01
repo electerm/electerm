@@ -1,3 +1,4 @@
+import type { BookmarkSessionActions } from '../common/bookmark-password'
 import type { CommonSocket, FileSession, FileSocket, SocketConfig } from './socket'
 import type { IpcBridge, PackageInfo, PlatformConstants, StartupTheme, SyncHelpers } from './ipc'
 import type { StoreTab, BookmarkGroup, BookmarkId, StoreRecord } from '../store/init-state.js'
@@ -111,7 +112,7 @@ export interface ClientEnvironment extends IconPaths {
 
 // Reuse the store's record types. Loading the whole method registry
 // would make inference depend on window.store itself.
-export interface ClientStore {
+export interface ClientStore extends BookmarkSessionActions {
   tabs: StoreTab[]
   activeTabId: string
   bookmarks: (StoreRecord & { id: BookmarkId })[]
@@ -128,6 +129,8 @@ export interface ClientStore {
   installSrc: string
   getProxySetting(): string
   readonly config: SocketConfig & {
+    enableGlobalProxy?: boolean
+    proxy?: unknown
     language?: string
     agentCompletionNotification?: boolean
     syncSetting?: { githubGistId?: string, giteeGistId?: string }

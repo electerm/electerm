@@ -10,7 +10,7 @@ if (request) {
   if (request.kind === 'bookmark') request.template.host.trim()
 }
 
-declare const store: Parameters<typeof openBookmarkSession>[1]
+const store = window.store
 const options = { tabId: 'tab', from: 'bookmarks', srcId: 13 }
 const result = await openBookmarkSession(options, store, async () => ({ pid: 'terminal', port: 22 }))
 result.port.toFixed()

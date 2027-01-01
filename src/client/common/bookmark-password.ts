@@ -19,15 +19,20 @@ interface Login {
   discoverSshKeysWithPassword?: boolean
 }
 
-interface BookmarkStore {
-  config: { proxy?: unknown, enableGlobalProxy?: boolean }
-  bookmarks: readonly Bookmark[]
-  tabs: readonly Bookmark[]
-  bookmarkGroups: { id: DataId, bookmarkIds?: DataId[] }[]
+export interface BookmarkSessionActions {
   applyProfile(hop: Endpoint): Endpoint
   addItem(bookmark: Bookmark, collection: 'bookmarks'): void
   editItem(id: DataId, answer: Login, collection: 'bookmarks'): void
   updateTab(id: DataId, patch: Login & { from?: 'bookmarks', srcId?: string }): void
+}
+
+interface Group { id: DataId, bookmarkIds?: DataId[] }
+
+interface BookmarkStore extends BookmarkSessionActions {
+  config: { proxy?: unknown, enableGlobalProxy?: boolean }
+  bookmarks: readonly Bookmark[]
+  tabs: readonly Bookmark[]
+  bookmarkGroups: readonly (string | Group)[]
 }
 
 type Target = { title?: string, username?: string } & (
@@ -137,7 +142,8 @@ function saveNewBookmark (store: BookmarkStore, template: Connection, answer: Lo
   const bookmark = newBookmark(template, answer)
   store.addItem(bookmark, 'bookmarks')
   const groups = store.bookmarkGroups || []
-  const group = groups.find(g => g.id === defaultBookmarkGroupId) || groups[0]
+  const group = groups.find((g): g is Group => typeof g !== 'string' && g.id === defaultBookmarkGroupId) ||
+    groups.find(g => typeof g !== 'string')
   if (group) {
     group.bookmarkIds = [...new Set([bookmark.id, ...(group.bookmarkIds || [])])]
   }

@@ -12,7 +12,12 @@
  * unrecognized object now raises instead of silently importing nothing.
  */
 
+import type { Identified } from './bookmark-types'
 import { normalizeImportIds } from './validate-import-ids.ts'
+
+// Normalizing IDs cannot make the record a usable connection. Keep the host
+// explicitly unknown so raw JSON cannot satisfy the all-optional Endpoint.
+type ImportedBookmark = Identified & Record<string, unknown> & { host?: unknown }
 
 function isPlainObject (value: unknown): value is Record<string, unknown> {
   return Object.prototype.toString.call(value) === '[object Object]'
@@ -51,7 +56,7 @@ export default function parseBookmarkImport (content: unknown) {
     throw unsupported()
   }
   return {
-    bookmarks: normalizeImportIds(bookmarks, 'bookmarks', { mergeDuplicates: true }),
+    bookmarks: normalizeImportIds(bookmarks, 'bookmarks', { mergeDuplicates: true }) as ImportedBookmark[],
     bookmarkGroups: normalizeImportIds(bookmarkGroups, 'bookmarkGroups', { mergeDuplicates: true })
   }
 }

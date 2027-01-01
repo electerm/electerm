@@ -284,6 +284,25 @@ test('saving a prompted password rechecks the bookmark route after login', async
   }
 })
 
+test('a quick connect bookmark skips groups that are still serialized', async () => {
+  const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.ts')
+  const opts = { host: 'quick.example', tabId: 'tab', username: 'ops' }
+  const group = { id: 'other', bookmarkIds: [] }
+  const store = {
+    config: {},
+    bookmarks: [],
+    bookmarkGroups: ['pending', group],
+    tabs: [{ ...opts, id: opts.tabId }],
+    addItem (item) { this.bookmarks.push(item) }
+  }
+  await openBookmarkSession(opts, store, () => {
+    const request = getBookmarkPasswordRequest(opts.bookmarkPasswordRequest)
+    request.answers.set('typed', { username: 'ops', password: 'fixture' })
+    return { acceptedPasswordPrompt: 'typed' }
+  })
+  assert.deepEqual(group.bookmarkIds, [store.bookmarks[0].id])
+})
+
 test('a quick connect password can be saved as a new bookmark after login', async () => {
   const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.ts')
   const tab = {
