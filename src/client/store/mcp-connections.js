@@ -6,8 +6,9 @@ import { settingMap } from '../common/constants/settings.js'
 import {
   fixBookmarkData,
   validateBookmarkData
-} from '../components/bookmark-form/fix-bookmark-default.js'
-import newTerm from '../common/new-terminal.js'
+} from '../models/bookmark.js'
+import generateTabId from '../common/id-with-stamp.js'
+import { tabFromConnection } from '../models/tab.js'
 import dangerousSessionFields from '../common/dangerous-session-fields.js'
 import {
   describeBookmarkExportFilter,
@@ -363,12 +364,8 @@ export default {
       throw new Error(errors.join(', '))
     }
 
-    const tab = {
-      ...data,
-      from: 'mcp',
-      ...newTerm(true, true)
-    }
-    delete tab.batch
+    const tab = tabFromConnection(data, generateTabId())
+    tab.from = 'mcp'
 
     store.addTab(tab)
     const newTabId = store.activeTabId

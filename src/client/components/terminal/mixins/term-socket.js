@@ -1,15 +1,11 @@
-import { pick } from 'lodash-es'
-import clone from '../../../common/to-simple-obj.js'
-import deepCopy from 'json-deep-copy'
 import {
   statusMap,
-  typeMap,
   isWin,
   isMac,
   terminalSerialType,
   paneMap
 } from '../../../common/constants.js'
-import getProxy from '../../../common/get-proxy.js'
+import { terminalSessionOptions } from '../../../models/session.js'
 import { credentialsFromProvider, connectedToProvider } from '../../../common/credential-provider.jsx'
 import { credentialOptions } from '../../../common/credential-provider-utils.js'
 import { refs, sharedSshRequests, pendingTabMoves } from '../../common/ref.js'
@@ -37,6 +33,8 @@ import { decideSessionEnd } from '../session-end.js'
 import { openBookmarkSession } from '../../../common/bookmark-password.js'
 import getSourceBookmark from '../../../common/get-source-bookmark.js'
 import { serialEncoding } from '../../bookmark-form/common/encodes.js'
+
+const execKey = isWin ? 'execWindows' : isMac ? 'execMac' : 'execLinux'
 
 function isPassiveMouseMotion (data) {
   // Motion without buttons is 35 plus Shift, Alt or Ctrl. The default
@@ -157,85 +155,25 @@ export const socketMixin = {
     const move = pendingTabMoves.get(this.props.tab)
     if (move) return this.resumeTabMove(term, move)
     const { cols, rows } = term
-    const { config } = this.props
-    const { logName } = this.props
-    const tab = window.store.applyProfileToTabs(deepCopy(this.props.tab || {}))
-    const {
-      srcId, from = 'bookmarks',
-      type,
-      term: terminalType,
-      id
-    } = tab
-    const termType = type
-    const extra = this.props.sessionOptions
+    const { config, logName, sessionOptions } = this.props
+    const tab = window.store.applyProfileToTabs(this.props.tab || {})
+    const { srcId, from = 'bookmarks', id } = tab
     // A fresh attempt: any "needs input" mark belongs to the previous one.
     clearNeedsInteractiveInput(id)
-    // Determine if this is a local terminal (no host)
-    const isLocalType = !tab.host
-    // Build exec settings: only for local type, prefer tab settings over config
-    let execOpts = {}
-    let execPropName = 'execLinux'
-    if (isWin) {
-      execPropName = 'execWindows'
-    } else if (isMac) {
-      execPropName = 'execMac'
-    }
-    if (isLocalType) {
-      // Check flat properties on tab first (bookmark data), then fall back to config
-      if (tab[execPropName]) {
-        // Use bookmark's exec setting directly
-        execOpts = {
-          [execPropName]: tab[execPropName],
-          [`${execPropName}Args`]: tab[`${execPropName}Args`] || []
-        }
-      } else if (config[execPropName]) {
-        // Use global config exec settings
-        execOpts = {
-          [execPropName]: config[execPropName],
-          [`${execPropName}Args`]: config[`${execPropName}Args`] || []
-        }
-      }
-    }
-    const keepaliveInterval = tab.keepaliveInterval || config.keepaliveInterval
-    // Remember which executable this session actually spawned (profile- and
-    // bookmark-applied). `cd()` in term-attach needs the same answer to pick
-    // CMD vs PowerShell syntax; the global setting alone is not enough.
-    this.localShell = execOpts[execPropName] || ''
-    const opts = clone({
+    const { options: opts, localShell } = terminalSessionOptions(tab, config, {
       cols,
       rows,
-      term: terminalType || config.terminalType,
-      saveTerminalLogToFile: config.saveTerminalLogToFile,
-      ...tab,
-      ...extra,
-      ...execOpts,
       logName,
       sessionLogPath: this.state.logPath,
-      ...pick(config, [
-        'addTimeStampToTermLog',
-        'keepaliveCountMax',
-        'keyword2FA',
-        'debug'
-      ]),
-      keepaliveInterval,
-      tabId: id,
-      uid: id,
-      srcTabId: tab.id,
-      termType,
-      readyTimeout: config.sshReadyTimeout,
-      proxy: getProxy(tab, config),
-      type: tab.host
-        ? typeMap.remote
-        : typeMap.local
+      extra: sessionOptions,
+      execKey
     })
-    // Renderer-only state can contain a large serialized screen and must not
-    // cross the process boundary as part of the SSH connection options.
-    delete opts._reloadState
-    delete opts.runScripts
-    if (termType === terminalSerialType) {
+    // cd() uses the spawned executable to pick CMD or PowerShell syntax.
+    this.localShell = localShell
+    if (tab.type === terminalSerialType) {
       opts.encode = serialEncoding(this.props.tab.encode)
     }
-    if (isLocalType) {
+    if (!tab.host) {
       // The local pty is spawned in this directory (server/session-local.js).
       // A restored session resumes its saved cwd here instead of starting in
       // the bookmark directory and waiting for the startup queue to type a
@@ -254,8 +192,6 @@ export const socketMixin = {
     const source = sharedSshRequests.get(liveTab)
     sharedSshRequests.delete(liveTab)
     this.sshShareToken = null
-    // Only the explicit tab menu action can request a shared connection.
-    delete opts.shareFrom
     if (source) {
       opts.shareFrom = source
     } else {
@@ -307,7 +243,7 @@ export const socketMixin = {
       return
     }
     if (!source) connectedToProvider(tab, this.credentials)
-    return this.attachSession(term, r, tab, { executable: opts[execPropName] })
+    return this.attachSession(term, r, tab, { executable: opts[execKey] })
   },
 
   async attachSession (term, r, tab, { moved, input, triggers, highlights, executable }) {

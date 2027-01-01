@@ -6,8 +6,8 @@ const { build } = require('rolldown')
 let code
 before(async () => {
   const input = require.resolve('../../client/components/file-transfer/transfer.jsx')
-  // keep the real path helpers that build the name of the copy
-  const real = /file-read|resolve|uid|sanitize-filename/
+  // Keep the transfer identity and the path helpers that name the copy.
+  const real = /file-read|resolve|uid|sanitize-filename|models\/transfer\.js/
   const { output } = await build({ input, external: id => id !== input && !real.test(id), write: false, output: { format: 'cjs' } })
   code = output[0].code
 })

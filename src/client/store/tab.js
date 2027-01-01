@@ -16,6 +16,7 @@ import { notifyNodePtyUnavailable } from '../common/node-pty-notification'
 import deepCopy from 'json-deep-copy'
 import generate from '../common/id-with-stamp'
 import uid from '../common/uid'
+import { reopenTab } from '../models/tab.js'
 import newTerm, { updateCount } from '../common/new-terminal.js'
 import { action } from 'manate'
 import { shouldCaptureTerminalReloadState } from '../components/terminal/ssh-reload-state.js'
@@ -162,25 +163,11 @@ export default {
     // and never reaches this code path.
     const reloadState = captureSshSessionState(oldTab, store.config)
 
-    // Create copy of old tab with new ID
-    const newTab = {
-      ...oldTab,
+    const newTab = reopenTab(oldTab, {
       tabCount: store.nextTabCount(),
-      id: generate(), // Need to create new ID
+      id: generate(),
       status: reopenedStatus(oldTab)
-    }
-    delete newTab._reloadState
-    // Keepalive is per-session runtime state (the toolbar heartbeat icon /
-    // MCP set_electerm_terminal_keepalive), not a connection property: a
-    // reloaded session starts with a fresh terminal that is not sending
-    // keepalives, so the flag must not be carried over.
-    delete newTab.keepaliveEnabled
-    delete newTab.sshTunnelResults
-    // the reloaded shell has not emitted an OSC title yet; don't show the old one
-    delete newTab.oscTitle
-    if (reloadState) {
-      newTab._reloadState = reloadState
-    }
+    }, reloadState)
 
     // Add new tab at next index
     tabs.splice(index + 1, 0, newTab)
@@ -235,21 +222,12 @@ export default {
     const source = reuseConnection && refs.get(`term-${tabId}`)?.sshShareToken
     if (reuseConnection && !source) return
     const sessionState = !reuseConnection && captureSshSessionState(sourceTab, store.config)
-    const duplicatedTab = {
-      ...deepCopy(sourceTab),
+    const duplicatedTab = reopenTab(deepCopy(sourceTab), {
       id: generate(),
       tabCount: store.nextTabCount(),
       status: reopenedStatus(sourceTab),
       isTransporting: undefined
-    }
-    delete duplicatedTab._reloadState
-    // see reloadTab: keepalive is per-session runtime state, never inherited
-    delete duplicatedTab.keepaliveEnabled
-    delete duplicatedTab.sshTunnelResults
-    delete duplicatedTab.oscTitle
-    if (sessionState) {
-      duplicatedTab._reloadState = sessionState
-    }
+    }, sessionState)
 
     // Insert the duplicated tab after the source tab
     tabs.splice(targetIndex + 1, 0, duplicatedTab)

@@ -13,7 +13,8 @@ import {
   modals
 } from '../common/constants'
 import getInitItem from '../common/init-setting-item'
-import newTerm from '../common/new-terminal'
+import generate from '../common/id-with-stamp.js'
+import { tabFromBookmark, tabFromConnection } from '../models/tab.js'
 import settingList from '../common/setting-list'
 import { requireTermOfUse } from '../common/term-of-use'
 
@@ -91,31 +92,22 @@ export default function createSettingMethods () {
 
     onSelectHistory (tab) {
       const { store } = window
-      store.addTab({
-        ...upgradeSshBookmark(copy(tab)),
-        ...newTerm(true, true),
-        batch: window.openTabBatch ?? store.currentLayoutBatch
-      })
+      const next = tabFromConnection(upgradeSshBookmark(copy(tab)), generate())
+      next.batch = window.openTabBatch ?? store.currentLayoutBatch
+      store.addTab(next)
       delete window.openTabBatch
     },
 
     onSelectBookmark (id, batch, sshSftpSplitView) {
       const { store } = window
-      const bookmarks = store.bookmarks
-      const item = copy(
-        bookmarks.find(it => it.id === id)
-      )
+      const item = store.bookmarks.find(it => it.id === id)
       if (!item) {
         return
       }
-      const tabId = store.addTab({
-        ...item,
-        from: 'bookmarks',
-        srcId: item.id,
-        ...newTerm(true, true),
-        ...(sshSftpSplitView !== undefined && { sshSftpSplitView }),
+      const tabId = store.addTab(tabFromBookmark(item, generate(), {
+        sshSftpSplitView,
         batch: batch ?? window.openTabBatch ?? store.currentLayoutBatch
-      })
+      }))
 
       delete window.openTabBatch
       return tabId

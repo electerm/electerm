@@ -5,6 +5,7 @@ import { statusMap } from '../common/constants/connection.js'
 import * as ls from '../common/safe-local-storage'
 import { distributeTabsEvenly } from '../common/distribute-tabs'
 import generate from '../common/id-with-stamp'
+import { reopenTab } from '../models/tab.js'
 import { captureSshSessionState } from './tab.js'
 
 export default {
@@ -15,18 +16,13 @@ export default {
     const { store } = window
     const defaultStatus = statusMap.processing
     const { layout, currentLayoutBatch } = store
-    const ntb = deepCopy(tab)
     const sessionState = captureSshSessionState(tab, store.config)
-    Object.assign(ntb, {
+    const ntb = reopenTab(deepCopy(tab), {
       id: generate(),
       status: defaultStatus,
       isTransporting: undefined,
       pane: paneMap.terminal
-    })
-    delete ntb._reloadState
-    if (sessionState) {
-      ntb._reloadState = sessionState
-    }
+    }, sessionState)
     let maxBatch = splitConfig[layout].children
     if (maxBatch < 2) {
       maxBatch = 2

@@ -12,6 +12,7 @@ import { FolderOutlined, FileOutlined } from '@ant-design/icons'
 import {
   fileActions
 } from '../../common/constants'
+import { transferBatchPrefix, transferRefId } from '../../models/transfer.js'
 import { refsStatic, refsTransfers } from '../common/ref'
 
 const e = window.translate
@@ -62,13 +63,13 @@ export default class ConfirmModalStore extends Component {
     const { id, transferBatch } = this.state.transferToConfirm
     const toAll = action.includes('All')
     const policy = toAll ? action.replace('All', '') : action
-    const trid = `tr-${transferBatch}-${id}`
+    const trid = transferRefId(this.state.transferToConfirm)
     const doFilter = toAll && transferBatch
 
     // For "All" actions, update all existing transfers in the same batch
     if (doFilter) {
       // Update all existing transfers with same batch ID in DOM
-      const prefix = `tr-${transferBatch}-`
+      const prefix = transferBatchPrefix(transferBatch)
       const pendingConflictIds = new Set([
         id,
         ...this.queue
