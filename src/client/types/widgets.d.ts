@@ -9,19 +9,28 @@ export type WidgetConfig = WidgetValues
 type Manifest = Parameters<typeof localizeWidgetInfo>[0]
 type ConfigField = NonNullable<Manifest['configs']>[number] & { default?: unknown }
 
+// Built-ins can supply bare strings. The host normalizes user manifests
+// to labeled objects before the renderer localizes them.
+type BuiltinField = Omit<ConfigField, 'choices'> & {
+  choices?: readonly (string | NonNullable<ConfigField['choices']>[number])[]
+}
+
+type WidgetInfo<Field> = Omit<Manifest, 'configs'> & {
+  name: string
+  type: 'once' | 'instance' | 'frontend'
+  configs: Field[]
+  hasClientAssets?: boolean
+  autoRun?: boolean
+}
+
 export type InstalledWidget = ProviderWidget & {
-  builtin: boolean
   state: 'ok' | 'error'
   error?: string
   warning?: string
-  info: Omit<Manifest, 'configs'> & {
-    name: string
-    type: 'once' | 'instance' | 'frontend'
-    configs: ConfigField[]
-    hasClientAssets?: boolean
-    autoRun?: boolean
-  }
-}
+} & (
+  | { builtin: true, info: WidgetInfo<BuiltinField> }
+  | { builtin: false, info: WidgetInfo<ConfigField> }
+)
 
 export interface HostWidgetInstance {
   instanceId: string

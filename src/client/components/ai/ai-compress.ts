@@ -42,7 +42,9 @@ export async function summarizeMessages (messages: readonly AIMessage[], config:
       config.authHeaderNameAI,
       [...messages, { role: 'user', content: COMPRESS_SUMMARY_PROMPT }]
     )
-    if (!result || result.error || !result.response) {
+    // A provider may send structured content. Only replace the original
+    // context with an actual text summary.
+    if (!result || result.error || typeof result.response !== 'string' || !result.response.trim()) {
       return ''
     }
     return result.response

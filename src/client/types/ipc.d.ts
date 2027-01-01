@@ -116,7 +116,7 @@ export interface SerialPortInfo {
 type AIReply =
   | { error: string, stack?: string, isStream?: never, response?: never }
   | { error?: never, isStream: true, response?: never, sessionId: string, hasMore: boolean, content: string }
-  | { error?: never, isStream: false, response: string, usage?: unknown }
+  | { error?: never, isStream: false, response: unknown, usage?: unknown }
 
 interface AsyncCommands {
   autoSyncDue(interval: number): boolean

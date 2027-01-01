@@ -5,6 +5,17 @@ const [widget] = await store.listWidgets() satisfies InstalledWidget[]
 widget.info.name.trim()
 widget.info.credentialProvider?.get.trim()
 widget.info.configs[0].name.trim()
+if (widget.builtin) {
+  const choices: typeof widget.info.configs[number]['choices'] = ['deny', { value: 'allow', label: 'Allow' }]
+  for (const choice of choices) {
+    // @ts-expect-error Built-in widgets can also supply bare strings.
+    choice.value.trim()
+    if (typeof choice === 'string') choice.trim()
+    else choice.value.trim()
+  }
+} else {
+  widget.info.configs[0].choices?.[0].label.trim()
+}
 await store.startInstalledAssetWidget(widget)
 await store.startAutoRunWidgets(true)
 

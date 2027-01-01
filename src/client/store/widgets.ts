@@ -56,12 +56,13 @@ export default {
     // electerm.i18n. The language lives here, in the renderer, so apply it
     // before any panel or list sees the info object.
     const lang = currentLang()
-    const localized = widgets.map(widget => ({
-      ...widget,
-      info: widget.builtin
-        ? { ...widget.info, name: builtinName(widget.id, widget.info.name) }
-        : localizeWidgetInfo(widget.info, lang)
-    }))
+    const localized = widgets.map(widget => {
+      if (widget.builtin) {
+        const name = builtinName(widget.id, widget.info.name)
+        return { ...widget, info: { ...widget.info, name } }
+      }
+      return { ...widget, info: localizeWidgetInfo(widget.info, lang) }
+    })
     // a password manager widget among them (bookmark form, connect)
     noteWidgets(localized)
     return localized

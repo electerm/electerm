@@ -109,7 +109,13 @@ test('automatic compression uses the captured provider and keeps chat history in
   const messages = request.mock.calls[0].arguments.at(-1)
   assert.match(messages[0].content, /fixture policy/)
   const after = store.aiChatHistory
-  request.mock.mockImplementationOnce(async () => ({ error: 'unavailable' }))
-  assert.equal(await summarizeMessages(messages, config), '')
+  for (const reply of [
+    { error: 'unavailable' },
+    { response: [{ type: 'text', text: 'summary' }] },
+    { response: '   ' }
+  ]) {
+    request.mock.mockImplementationOnce(async () => reply)
+    assert.equal(await summarizeMessages(messages, config), '')
+  }
   assert.equal(store.aiChatHistory, after)
 })
