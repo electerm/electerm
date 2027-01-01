@@ -1,4 +1,4 @@
-import { action, autoRun } from 'manate'
+import { action as manateAction, autoRun, type writeEmitter } from 'manate'
 import { modals, settingMap, settingPasswordsId } from '../common/constants'
 import { dbNamesForSync } from '../common/db'
 import copy from 'json-deep-copy'
@@ -7,18 +7,65 @@ import { buildInitData } from '../common/init-data'
 import { upgradeSshBookmark } from '../common/ssh-auth-fields.ts'
 import { refsStatic } from '../components/common/ref'
 import { shortcutChecks } from '../components/shortcuts/shortcut-utils.js'
+import type { Identified } from '../common/bookmark-types'
+import type { DbName, SettingName } from '../common/db-names'
+import type { SyncType } from '../common/constants/sync'
+import type { StartupTables } from '../types/database'
+import type { ClientStore, StoreConfig } from '../types/platform'
+import type { ProfileCommit, ProfileConfigChange, ProfileName, ProfileRead, ProfileResult, ProfileTables } from '../types/profile-sync'
+import type { StoreState } from './init-state'
+
+const action: typeof writeEmitter.action = manateAction
+
+interface RefreshState {
+  pending: number
+  version: number
+  editors: number
+  restoreVersion?: number
+  dirty?: boolean
+  paused?: boolean
+  reading?: boolean
+}
+
+type Config = Partial<StoreConfig>
+type Restore = [name: 'config', change: { replace: Config }, tables: ProfileTables]
+
+// The serialized bookmarkGroups placeholder is gone by the time the
+// watchers start. Keep the live arrays so Manate can track edits in place.
+export function profileRows<K extends DbName> (store: ClientStore, name: K) {
+  return store.getItems(name) as Extract<StoreState[K][number], Identified>[]
+}
+
+function configPatch<T extends Config> (before: T, after: T) {
+  const patch: Partial<T> = {}
+  for (const key in after) {
+    if (Object.hasOwn(after, key) && !equal(before[key], after[key])) patch[key] = after[key]
+  }
+  return patch
+}
+
+function installTable<K extends DbName> (store: StoreState, name: K, data: StartupTables) {
+  const rows = buildInitData(data, [name])?.[name]
+  if (!rows) throw new Error('Missing profile data for ' + name)
+  const items = name === 'bookmarks' ? rows.map(upgradeSshBookmark) : rows
+  // As at startup, compare against the actual rows on disk. An inferred
+  // SSH auth type is a local upgrade until the watcher saves it.
+  refsStatic.add('oldState-' + name, copy(rows))
+  // The host returned this collection's rows, with _id decoded to id.
+  store[name] = items as StoreState[K]
+}
 
 // A refresh may race a local edit, a save already on the wire or a paused
 // import. Never install that snapshot over the editor's pending changes.
-export function observeProfile (store) {
+export function observeProfile (store: ClientStore) {
   if (window.et.isWebApp) return
-  const states = new Map()
-  const shared = new Set([...dbNamesForSync, 'config'])
-  const writes = new Set()
+  const states = new Map<ProfileName, RefreshState>()
+  const shared = new Set<ProfileName>([...dbNamesForSync, 'config'])
+  const writes = new Set<Promise<ProfileResult>>()
   let syncPending = false
   let syncing = false
   function syncWhenReady () {
-    if (!syncPending || syncing || window.et.profileBusy()) return
+    if (!syncPending || syncing || window.et.profileBusy?.()) return
     syncing = true
     syncPending = false
     store.runAutoSync(0).then(started => {
@@ -31,15 +78,23 @@ export function observeProfile (store) {
     })
   }
 
-  let editing
-  let settings
-  let saving
-  function state (name) {
-    if (!states.has(name)) states.set(name, { pending: 0, version: 0 })
-    return states.get(name)
+  let editing: SettingName | 'config' | null
+  let settings: Config | undefined
+  let saving: Promise<boolean> | undefined
+  function state (name: ProfileName) {
+    let s = states.get(name)
+    if (!s) {
+      s = { pending: 0, version: 0, editors: 0 }
+      states.set(name, s)
+    }
+    return s
   }
 
-  function ready (name, s) {
+  function revise (name: ProfileName) {
+    if (shared.has(name)) window.et.profileRevision = (window.et.profileRevision ?? 0) + 1
+  }
+
+  function ready (name: ProfileName, s: RefreshState) {
     // Keep drafts intact until the editor closes.
     if (editing === name || (editing === 'bookmarks' && name === 'bookmarkGroups')) return false
     if (!settings || s.pending || s.paused || s.editors || window.migrating) return false
@@ -49,33 +104,24 @@ export function observeProfile (store) {
     return equal(refsStatic.get('oldState-' + name), copy(store.getItems(name)))
   }
 
-  const applyConfig = action(patch => {
+  const applyConfig = action((patch: Config) => {
     settings = { ...settings, ...copy(patch) }
     store.setConfig(patch)
   })
 
-  const apply = action((name, data) => {
+  const apply = action(([name, data]: ProfileRead) => {
     if (name === 'config') {
-      const patch = {}
-      for (const [key, value] of Object.entries(data)) {
-        if (!equal(settings[key], value)) patch[key] = value
-      }
-      applyConfig(patch)
+      applyConfig(configPatch(settings || {}, data))
       store.restoreSessionOverride = undefined
       return
     }
-    const rows = buildInitData(data, [name])[name]
-    const items = name === 'bookmarks' ? rows.map(upgradeSshBookmark) : rows
-    // As at startup, compare against the actual rows on disk. An inferred
-    // SSH auth type is a local upgrade until the watcher saves it.
-    refsStatic.add('oldState-' + name, copy(rows))
-    store[name] = items
+    installTable(store, name, data)
     if (name === 'bookmarks') store.bookmarksMap = new Map(store.bookmarks.map(d => [d.id, d]))
     if (name === 'autoRunWidgets') store.refreshWidgetInstances()
     store.lastDataUpdateTime = data.lastDataUpdateTime || store.lastDataUpdateTime
   })
 
-  async function refresh (name) {
+  async function refresh (name: ProfileName) {
     const s = state(name)
     if (!s.dirty || s.reading) return
     // The workspace must follow the committed restore preference even if
@@ -88,14 +134,16 @@ export function observeProfile (store) {
     s.reading = true
     s.dirty = false
     try {
-      const data = await window.pre.runGlobalAsync('readProfile', name)
+      // readProfile returns shared settings for config and a startup
+      // payload for every collection. Keep the request and reply paired.
+      const snapshot = [name, await window.pre.runGlobalAsync('readProfile', name)] as ProfileRead
       if (version === s.version && ready(name, s)) {
-        apply(name, data)
+        apply(snapshot)
       } else {
         s.dirty = true
-        if (version === s.version && name === 'config') {
+        if (version === s.version && snapshot[0] === 'config') {
           s.restoreVersion = version
-          store.restoreSessionOverride = data.restoreSessionOnStart
+          store.restoreSessionOverride = snapshot[1].restoreSessionOnStart
         }
       }
     } catch (err) {
@@ -115,25 +163,26 @@ export function observeProfile (store) {
   // the app is loading are collected until the watchers have their baselines.
   window.et.profileRevision = 0
   window.pre.ipcOnEvent('profile-change', (event, name) => {
-    if (shared.has(name)) window.et.profileRevision++
+    revise(name)
     const s = state(name)
     s.version++
     s.dirty = true
     refresh(name)
   })
 
-  async function commit (name, change, tables) {
-    if (shared.has(name)) window.et.profileRevision++
+  async function commit (...args: ProfileCommit | Restore) {
+    const [name, change, tables] = args
+    revise(name)
     const submittedShortcuts = settings?.shortcuts
-    const localChange = (tables || dbNamesForSync.includes(name)) && !store.isSyncDownload
+    const localChange = (tables || (name !== 'config' && shared.has(name))) && !store.isSyncDownload
     const s = state(name)
     s.version++
     s.pending++
-    let write
+    let write: Promise<ProfileResult> | undefined
     try {
-      write = tables
-        ? window.pre.runGlobalAsync('restoreProfile', tables, change.replace)
-        : window.pre.runGlobalAsync('commitProfileChange', name, change)
+      write = args.length === 3
+        ? window.pre.runGlobalAsync('restoreProfile', args[2], args[1].replace)
+        : window.pre.runGlobalAsync('commitProfileChange', ...args)
       if (shared.has(name)) writes.add(write)
       const { changed, refresh: needsRefresh, shortcutConflict } = await write
       if (needsRefresh) s.dirty = true
@@ -147,12 +196,12 @@ export function observeProfile (store) {
         const sync = store.config.syncSetting
         if (sync?.autoSync && sync.autoSyncInterval === 0) syncPending = true
       }
-      return change.migrate || changed
+      return ('migrate' in change && change.migrate) || changed
     } catch (err) {
       s.dirty = true
       throw err
     } finally {
-      writes.delete(write)
+      if (write) writes.delete(write)
       s.pending--
       refresh(name)
       syncWhenReady()
@@ -160,16 +209,15 @@ export function observeProfile (store) {
   }
 
   function saveConfig () {
+    if (!settings) return
     const config = store.config
-    const patch = {}
-    const change = { patch }
-    for (const key of Object.keys(config)) {
-      if (!equal(config[key], settings[key])) patch[key] = config[key]
-    }
+    const patch = configPatch(settings, config)
+    const change: ProfileConfigChange = { patch }
     // Shortcut edits affect one binding. An empty map is Reset All.
     if (patch.shortcuts) {
+      const previous = settings.shortcuts
       patch.shortcuts = Object.fromEntries(Object.entries(patch.shortcuts)
-        .filter(([name, value]) => value !== settings.shortcuts?.[name]))
+        .filter(([name, value]) => value !== previous?.[name]))
       const checks = shortcutChecks(patch.shortcuts)
       if (checks.length) change.shortcutChecks = checks
     }
@@ -178,15 +226,20 @@ export function observeProfile (store) {
     if (patch.syncSetting) {
       const before = settings.syncSetting || {}
       const after = patch.syncSetting
-      const keys = Object.keys({ ...before, ...after })
+      const keys = Object.keys({ ...before, ...after }) as (keyof typeof after)[]
       const changes = keys.filter(key => !equal(before[key], after[key]))
-      const provider = key => !key.endsWith('LastSyncTime') && key.match(/^(github|gitee|custom|cloud|webdav)[A-Z]/)?.[1]
-      const providers = new Set(changes.map(provider).filter(Boolean))
+      const provider = (key: string) => {
+        if (!key.endsWith('LastSyncTime')) return key.match(/^(github|gitee|custom|cloud|webdav)[A-Z]/)?.[1] as SyncType | undefined
+      }
+      const providers = new Set(changes.map(provider).filter(type => type !== undefined))
       // A blank optional field may never have existed in this window.
       // Replace that provider's complete account, including absent fields.
       if (providers.size) change.syncProviders = [...providers]
       patch.syncSetting = Object.fromEntries(keys
-        .filter(key => changes.includes(key) || providers.has(provider(key)))
+        .filter(key => {
+          const type = provider(key)
+          return changes.includes(key) || (type && providers.has(type))
+        })
         .map(key => [key, after[key]]))
     }
     settings = config
@@ -208,9 +261,9 @@ export function observeProfile (store) {
       window.et.restoreProfile = (names, patch) => {
         // Commit the complete backup before restarting the paused watchers.
         // Their next diff should include only edits made after this snapshot.
-        const tables = {}
+        const tables: ProfileTables = {}
         for (const name of names) {
-          tables[name] = copy(store.getItems(name))
+          tables[name] = copy(profileRows(store, name))
           refsStatic.add('oldState-' + name, tables[name])
         }
         store.bookmarksMap = new Map(store.bookmarks.map(d => [d.id, d]))
@@ -226,7 +279,7 @@ export function observeProfile (store) {
       // Embedded editors can open on top of an unrelated settings page.
       window.et.deferProfileRefresh = name => {
         const s = state(name)
-        s.editors = (s.editors || 0) + 1
+        s.editors++
         return () => {
           s.editors--
           refresh(name)
@@ -256,20 +309,20 @@ export function observeProfile (store) {
         for (const name of states.keys()) refresh(name)
       }).start()
     },
-    track (name, watcher) {
+    track (name: DbName, watcher: { start(): void, stop(): void }) {
       const s = state(name)
       const { stop, start } = watcher
       watcher.stop = () => {
         // An in-flight sync may already be reading the collections that
         // the import will clear and refill before restarting the watcher.
-        if (shared.has(name)) window.et.profileRevision++
+        revise(name)
         s.paused = true
         stop()
       }
       watcher.start = () => {
         // A manual transfer may have started while the data was partial.
         // Invalidate it even if the import was rolled back without a save.
-        if (s.paused && shared.has(name)) window.et.profileRevision++
+        if (s.paused) revise(name)
         s.paused = false
         start()
         refresh(name)

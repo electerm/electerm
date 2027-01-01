@@ -21,12 +21,15 @@ import { reopenTab } from '../models/tab.ts'
 import newTerm, { updateCount } from '../common/new-terminal.ts'
 import { action } from 'manate'
 import { shouldCaptureTerminalReloadState } from '../components/terminal/ssh-reload-state.js'
+import { checkLaunchIdentity } from '../common/ssh-auth-fields.ts'
 import dangerousSessionFields from '../common/dangerous-session-fields'
 import { isNativeRdpTab } from '../components/rdp/native-rdp.js'
 import { publishTabEvent } from '../common/widget-tab-events'
 import { isTabInUse } from '../common/tab-in-use'
 import { tabsInDisplayOrder } from '../common/tab-order'
 import confirmCloseTabs from '../components/tabs/confirm-close-tabs'
+import type { ParsedQuickConnect } from '../common/parse-quick-connect'
+import type { Endpoint } from '../models/profile'
 import type { StoreTab } from './init-state'
 import type { StoreConfig } from '../types/platform'
 import type { DataId } from '../common/bookmark-types'
@@ -504,10 +507,19 @@ export default {
     return tab.id
   },
 
-  ipcOpenTab (parsed: TabInput): string | undefined {
+  ipcOpenTab (parsed: TabInput | ParsedQuickConnect | Endpoint): string | undefined {
+    try {
+      if (parsed.type === 'ssh' || parsed.connectionHoppings !== undefined) checkLaunchIdentity(parsed)
+    } catch (error) {
+      window.store.onError(error)
+      return
+    }
     const safeTab = Object.fromEntries(
       Object.entries(parsed).filter(([key]) => !dangerousSessionFields.includes(key))
     )
+    // IDs from a URL or command line may be numeric database keys.
+    // Let addTab issue a session ID for anything but a string.
+    if (typeof safeTab.id !== 'string') delete safeTab.id
     return window.store.addTab(safeTab)
   },
 

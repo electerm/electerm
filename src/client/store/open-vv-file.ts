@@ -1,3 +1,4 @@
+import type { ClientStore } from './store'
 import message from '../components/common/message'
 import fs from '../common/fs'
 import { parseVv, describeVv } from '../common/parse-vv'
@@ -17,18 +18,17 @@ import { vvToTab } from '../common/vv-to-tab'
  * The parse itself is shared with the bookmark form's "Load .vv file" button --
  * src/client/common/parse-vv.ts is the single implementation.
  *
- * @param {Object} store
- * @param {string} filePath - absolute path, resolved in the main process
- * @returns {Promise<Object|null>} the parse result, or null on failure
+ * The main process resolves the absolute file path.
  */
-export async function openVvFile (store, filePath) {
+export async function openVvFile (store: Pick<ClientStore, 'ipcOpenTab'>, filePath: string) {
   console.debug('opening .vv file', filePath)
   let text
   try {
     // fs.readFile resolves the file as a utf8 string (src/app/lib/fs.js)
+    if (!fs.readFile) throw new Error('File access unavailable')
     text = await fs.readFile(filePath)
   } catch (err) {
-    message.error('cannot read ' + filePath + ': ' + err.message)
+    message.error('cannot read ' + filePath + ': ' + (err instanceof Error ? err.message : String(err)))
     return null
   }
   const parsed = parseVv(text)
@@ -37,7 +37,6 @@ export async function openVvFile (store, filePath) {
     return null
   }
   const tab = vvToTab(parsed, { filePath })
-  console.debug('.vv file -> tab', tab)
   // A file that did not come from a person clicking through a form gets no
   // chance to read a hint, so anything dropped from it has to be said out loud.
   if (parsed.warnings.length) {

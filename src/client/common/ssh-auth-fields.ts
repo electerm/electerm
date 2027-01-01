@@ -6,13 +6,26 @@ import type { Endpoint, Profile, UncheckedEndpoint } from '../models/profile'
 import type { Without } from '../models/overlay'
 
 const keyInputs = ['privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath'] as const
-const credentialInputs = ['password', ...keyInputs, 'agentIdentity']
+const credentialInputs = ['password', ...keyInputs, 'agentIdentity'] as const
 const credentials = [...credentialInputs, 'identityFiles', 'identitiesOnly', 'discoverSshKeysWithPassword']
 
 type Previous = Endpoint | null | undefined
 type KeyFields = Pick<Endpoint, typeof keyInputs[number]>
 type ImportedFields = Record<string, unknown>
-type UpgradedHops<T> = T extends readonly unknown[] ? readonly UncheckedEndpoint[] : T
+
+// A dictionary can match Endpoint's optional properties without checking
+// any of them. Project every known field before preserving a typed hop.
+type HopFields<T> = T extends readonly (infer Hop)[] ? readonly HopFields<Hop>[]
+  : T extends undefined ? undefined
+    : T extends Endpoint ? {
+        [K in keyof Endpoint as string extends K ? never : K]: K extends keyof T
+          ? K extends 'connectionHoppings' ? HopFields<T[K]> : T[K]
+          : never
+      } : UncheckedEndpoint
+
+type UpgradedHops<T> = T extends readonly unknown[]
+  ? HopFields<T> extends readonly Endpoint[] ? readonly Endpoint[] : readonly UncheckedEndpoint[]
+  : T
 
 interface IdentityOptions {
   editIdentityFiles?: boolean
@@ -157,6 +170,30 @@ export function upgradeSshBookmark<T extends ImportedFields> (bookmark: T) {
 }
 
 export { inferSshAuthType }
+
+// CLI JSON and deep links may carry their own SSH login and jump hosts.
+// Check each hop before merging identities or handing it to a terminal.
+const launchTextFields = ['host', 'username', 'user', 'authType', ...credentialInputs] as const
+type LaunchIdentity = Pick<Endpoint, typeof launchTextFields[number] | 'port' | 'profile' | 'identityFiles'>
+
+export function checkLaunchIdentity (input: unknown): asserts input is LaunchIdentity {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid SSH connection')
+  const tab = input as Record<string, unknown>
+  for (const field of launchTextFields) {
+    if (tab[field] !== undefined && typeof tab[field] !== 'string') throw new Error('Invalid SSH option: ' + field)
+  }
+  for (const value of [tab.port, tab.profile]) {
+    if (value !== undefined && typeof value !== 'string' && typeof value !== 'number') throw new Error('Invalid SSH port or profile')
+  }
+  const files = tab.identityFiles
+  if (files !== undefined && (!Array.isArray(files) || files.some(file => typeof file !== 'string'))) {
+    throw new Error('Invalid SSH identity files')
+  }
+  const hops = tab.connectionHoppings
+  if (hops === undefined) return
+  if (!Array.isArray(hops)) throw new Error('Invalid SSH jump hosts')
+  for (const hop of hops) checkLaunchIdentity(hop)
+}
 
 function launchSshFile (file: string, cwd: string, literal = false) {
   if (typeof file !== 'string') return file

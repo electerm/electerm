@@ -1,3 +1,7 @@
+import type { DesktopStartup, StartupGlobals } from './startup'
+import type { StoreState } from '../store/init-state'
+import type { DbName } from '../common/db-names'
+import type { ProfileConfigChange, ProfileName } from './profile-sync'
 import type { McpBackgroundTask } from './tab-move'
 import type { SyncType } from '../common/constants/sync'
 import type { WebdavSettings } from '../common/webdav-origin'
@@ -108,7 +112,15 @@ export interface ClientEnvironment extends IconPaths {
   langs?: { id: string, name: string }[]
   fonts?: string[]
   profileRevision?: number
+  flushConfig?(): Promise<boolean> | undefined
+  restoreProfile?(names: readonly DbName[], patch: ProfileConfigChange['patch']): Promise<boolean>
+  deferProfileRefresh?(name: ProfileName): () => void
+  profileBusy?(): boolean
+  waitForProfileSaves?(): Promise<void>
   restoreWindow?: boolean
+  globs?: StartupGlobals
+  desktopStartup?: DesktopStartup
+  menuAccelerators?: string[]
   versionFile?: string
   widgetRegistryUrl?: string
   openBookmarkWithAIMode?: boolean
@@ -159,14 +171,17 @@ export interface StoreConfig extends SocketConfig, Partial<Defaults>, Partial<Re
 // Keep the contracts used by typed callers while the corresponding method
 // groups are still implemented in JavaScript.
 export interface PendingStoreMethods {
-  onSelectBookmark(id: DataId, batch?: number, sshSftpSplitView?: boolean): string | undefined
   getMcpBackgroundTasks(tabId: string): McpBackgroundTask[]
   releaseMcpBackgroundTasks(tabId: string): void
   hasMcpTerminalActivity(tabId: string): boolean
   listWidgets(): Promise<import('../common/credential-provider-utils').ProviderWidget[]>
   newAIConfig(): NewAIConfig
-  openSettingModal(): void
-  setConfig(updates: Partial<StoreConfig>, version?: number): void
+  migrateAIConfigs(data: Pick<StoreState, 'aiConfigs' | 'aiChatHistory'>): Promise<void>
+  startAutoRunWidgets(mcpLaunch?: boolean): Promise<void>
+  toggleAIConfig(openEditor?: boolean): void
+  runAutoSync(interval: number): Promise<boolean | undefined>
+  updateLastDataUpdateTime(): void
+  refreshWidgetInstances(): Promise<void>
 }
 
 export type ClientStore = import('../store/store').ClientStore

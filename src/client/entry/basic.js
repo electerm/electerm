@@ -5,7 +5,7 @@ import '../css/basic.styl'
 import '../css/mobile.styl'
 import '../common/pre'
 import { installDesktopCommon } from './desktop-common.js'
-import { preloadDesktopProfile } from './desktop-startup.js'
+import { preloadDesktopProfile } from './desktop-startup.ts'
 import { installSessionPort } from './session-port.js'
 
 installSessionPort(window)

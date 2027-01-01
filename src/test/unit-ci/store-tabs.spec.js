@@ -31,6 +31,7 @@ async function setup () {
     '../common/id-with-stamp': () => 'tab-' + count,
     '../common/uid': () => 'history-' + count,
     '../common/widget-tab-events': { publishTabEvent: (name, tab) => events.push([name, tab.id]) },
+    '../common/ssh-auth-fields.ts': require('../../client/common/ssh-auth-fields.ts'),
     '../common/dangerous-session-fields': require('../../client/common/dangerous-session-fields.ts').default,
     '../components/common/ref': { pendingTabMoves: pending },
     '../common/tab-order': require('../../client/common/tab-order.ts')
@@ -104,4 +105,28 @@ test('history matches the original row index and excludes one-use session data',
   store.ipcOpenTab({ type: 'local', title: 'safe', runScripts: ['ignored'] })
   assert.equal(store.tabs.at(-1).title, 'safe')
   assert.equal(Object.hasOwn(store.tabs.at(-1), 'runScripts'), false)
+})
+
+test('an IPC launch uses a string session ID even when options carry a numeric record ID', async () => {
+  const { store } = await setup()
+  const id = store.ipcOpenTab({ type: 'ssh', host: 'example.test', id: 42 })
+  assert.equal(typeof id, 'string')
+  assert.equal(store.tabs.at(-1).id, id)
+  assert.equal(store.ipcOpenTab({ id: 'session', type: 'ssh', host: 'example.test' }), 'session')
+})
+
+test('a malformed IPC jump host cannot reach the connection or history', async () => {
+  const { store } = await setup()
+  const errors = []
+  store.onError = err => errors.push(err.message)
+  const invalid = ['jump', [null], [['jump']], [{ host: 1 }], [{ connectionHoppings: [{ password: 42 }] }]]
+  for (const connectionHoppings of invalid) {
+    assert.equal(store.ipcOpenTab({ type: 'ssh', host: 'target', connectionHoppings }), undefined)
+  }
+  assert.equal(store.tabs.length, 0)
+  assert.equal(store.history.length, 0)
+  assert.equal(errors.length, invalid.length)
+  const connectionHoppings = [{ host: 'jump-one' }, { host: 'jump-two', port: '22' }]
+  store.ipcOpenTab({ type: 'ssh', host: 'target', connectionHoppings })
+  assert.deepEqual(store.tabs[0].connectionHoppings, connectionHoppings)
 })

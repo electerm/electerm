@@ -32,6 +32,8 @@ import * as appWindow from '../services/window.ts'
 // Object.assign installs the state at construction, without class field writes.
 class Store {
   [key: `activeTabId${number}`]: string | undefined
+  declare isSecondInstance?: boolean
+  declare restoreSessionOverride?: boolean
   declare activeTabId: StoreState['activeTabId']
   declare showModal: StoreState['showModal']
   declare splitPaneFocus: StoreState['splitPaneFocus']

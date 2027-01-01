@@ -20,13 +20,32 @@ import { initWsCommon } from '../common/fetch-from-server'
 import safeParse from '../common/parse-json-safe'
 import initWatch from './watch'
 import { observeProfile } from './profile-sync'
-import { scheduleStartupTasks } from './startup-tasks.js'
+import { scheduleStartupTasks } from './startup-tasks.ts'
 import { initWidgetAssets } from '../common/widget-assets.ts'
 import { parseQuickConnect } from '../common/parse-quick-connect'
 import { notifyNodePtyUnavailable } from '../common/node-pty-notification'
-import { cliSshAuthFields, mergeSshIdentity, upgradeSshBookmark } from '../common/ssh-auth-fields.ts'
+import { checkLaunchIdentity, cliSshAuthFields, mergeSshIdentity, upgradeSshBookmark } from '../common/ssh-auth-fields.ts'
 
-function getHost (argv, opts) {
+import type { ClientStore } from './store'
+import type { StoreState, StoredBookmarkGroup } from './init-state'
+import type { TabInput } from './tab'
+import type { CommandLine, StartupData } from '../types/startup'
+import type { Endpoint } from '../models/profile'
+import type { ParsedQuickConnect } from '../common/parse-quick-connect'
+
+type LaunchStore = Pick<ClientStore, 'ipcOpenTab' | 'config' | 'openAbout' | 'commandLineHelp'>
+type ProfileData = Pick<StoreState, Exclude<typeof dbNames[number], 'bookmarkGroups'> | 'lastDataUpdateTime'> & {
+  bookmarkGroups: StoredBookmarkGroup[]
+  addressBookmarksLocal?: StoreState['addressBookmarksLocal']
+  bookmarksMap?: StoreState['bookmarksMap']
+  initLoadingData?: boolean
+}
+
+function hasOptions (input: unknown): input is Record<string, unknown> {
+  return !!input && typeof input === 'object'
+}
+
+function getHost (argv: string[] = []): TabInput {
   const arr = argv
   let i = arr.length - 1
   const reg = /^(?:([\w\d-_]+)@)?([\w\d-_]+\.[\w\d-_.]+)(?::([\d]+))?$/
@@ -46,13 +65,12 @@ function getHost (argv, opts) {
   return {}
 }
 
-export async function openVvFile (store, filePath) {
-  const vv = await import('./open-vv-file.js')
+export async function openVvFile (store: Pick<ClientStore, 'ipcOpenTab'>, filePath: string) {
+  const vv = await import('./open-vv-file')
   return vv.openVvFile(store, filePath)
 }
 
-export async function addTabFromCommandLine (store, opts) {
-  console.debug('command line params', opts)
+export async function addTabFromCommandLine (store: LaunchStore, opts?: CommandLine | false) {
   if (!opts) {
     return false
   }
@@ -60,7 +78,8 @@ export async function addTabFromCommandLine (store, opts) {
     isHelp,
     helpInfo,
     options = {},
-    argv
+    argv,
+    cwd
   } = opts
   if (helpInfo) {
     store.commandLineHelp = helpInfo
@@ -74,14 +93,20 @@ export async function addTabFromCommandLine (store, opts) {
   if (opts.vvFile) {
     return openVvFile(store, opts.vvFile)
   }
+  // Commander returns true when --title has no value.
+  const title = typeof options.title === 'string' ? options.title : undefined
   const parsedOpts = options.opts && safeParse(options.opts)
-  const overrides = parsedOpts && typeof parsedOpts === 'object' ? parsedOpts : {}
-  function mergeCliOptions (base) {
-    return base.type === 'ssh' ? mergeSshIdentity(base, overrides, { editIdentityFiles: true }) : { ...base, ...overrides }
+  const overrides = hasOptions(parsedOpts) ? parsedOpts : {}
+  function mergeCliOptions (base: ParsedQuickConnect): Endpoint | ParsedQuickConnect {
+    if (base.type !== 'ssh') return { ...base, ...overrides }
+    checkLaunchIdentity(base)
+    checkLaunchIdentity(overrides)
+    return mergeSshIdentity(base, overrides, { editIdentityFiles: true })
   }
-  function applyCliAuth (merged) {
+  function applyCliAuth (merged: Endpoint | ParsedQuickConnect) {
     if (merged.type !== 'ssh') return merged
-    return cliSshAuthFields(merged, options.privateKeyPath, opts.cwd)
+    checkLaunchIdentity(merged)
+    return cliSshAuthFields(merged, options.privateKeyPath, cwd)
   }
   // Check if argv contains a protocol URL (e.g., ssh://user@host)
   // and use parseQuickConnect for proper parsing
@@ -101,8 +126,8 @@ export async function addTabFromCommandLine (store, opts) {
     }
   }
 
-  const conf = getHost(argv, options)
-  const update = {
+  const conf = getHost(argv)
+  const update: TabInput = {
     passphrase: options.passphrase,
     password: options.password,
     // port: options.port ? parseInt(options.port, 10) : 22,
@@ -119,8 +144,8 @@ export async function addTabFromCommandLine (store, opts) {
   if (options.setEnv) {
     update.setEnv = options.setEnv
   }
-  if (options.title) {
-    update.title = options.title
+  if (title) {
+    update.title = title
   }
   if (options.user) {
     update.username = options.user
@@ -128,7 +153,7 @@ export async function addTabFromCommandLine (store, opts) {
   if (options.port && parseInt10(options.port)) {
     update.port = parseInt10(options.port)
   }
-  if (parsedOpts && typeof parsedOpts === 'object') {
+  if (hasOptions(parsedOpts)) {
     Object.assign(update, overrides)
     update.fromCmdLine = true
   }
@@ -137,7 +162,6 @@ export async function addTabFromCommandLine (store, opts) {
     update.fromCmdLine = true
   }
   Object.assign(conf, update)
-  console.debug('command line opts', conf)
   if (
     (conf.username && conf.host) ||
     (conf.fromCmdLine && (conf.host || conf.type !== 'ssh'))
@@ -146,7 +170,7 @@ export async function addTabFromCommandLine (store, opts) {
   } else {
     // getHost didn't find a match, try parseQuickConnect for shortcut formats
     // that getHost doesn't support (e.g., user:password@host)
-    let parsedFallback = null
+    let parsedFallback: ParsedQuickConnect | null = null
     if (argv && argv.length) {
       for (const arg of argv) {
         if (/^-/.test(arg)) continue
@@ -163,7 +187,7 @@ export async function addTabFromCommandLine (store, opts) {
       if (options.passphrase) parsedFallback.passphrase = options.passphrase
       if (options.user) parsedFallback.username = options.user
       if (options.port && parseInt10(options.port)) parsedFallback.port = parseInt10(options.port)
-      if (options.title) parsedFallback.title = options.title
+      if (title) parsedFallback.title = title
       if (options.setEnv) parsedFallback.setEnv = options.setEnv
       if (options.sftpOnly) parsedFallback.enableSsh = false
       if (options.initFolder) parsedFallback.startDirectoryLocal = options.initFolder
@@ -183,13 +207,13 @@ export async function addTabFromCommandLine (store, opts) {
     }
   }
   if (options.batchOp) {
-    refsStatic.get('batch-op-runner')?.runBatchOpFromFile(resolveLaunchFile(options.batchOp, opts.cwd))
+    refsStatic.get('batch-op-runner')?.runBatchOpFromFile(resolveLaunchFile(options.batchOp, cwd))
   }
 }
 
 // The import hint and preview can open together. Share only an in-flight
 // read so a later Reload always picks up changes to the file.
-let sshConfigRequest
+let sshConfigRequest: Promise<StoreState['sshConfigs']> | null = null
 
 export default {
   async openInitSessions () {
@@ -217,7 +241,7 @@ export default {
 
     if (!store.hasNodePty) notifyNodePtyUnavailable()
     const { initTime, loadTime } = window.pre.runSync('getLoadTime')
-    if (loadTime) {
+    if (loadTime !== undefined) {
       store.loadTime = loadTime
     } else {
       const finishLoadTime = Date.now()
@@ -247,14 +271,14 @@ export default {
     window.store.configLoaded = true
   },
 
-  async initApp (startup) {
+  async initApp (startup?: StartupData) {
     const { store } = window
     const globs = window.et.globs || await (startup?.init || window.pre.runGlobalAsync('init'))
     // Web hosts supply a map here. Desktop already has its startup dictionary.
     if (globs.langMap) window.langMap = globs.langMap
     store.installSrc = globs.installSrc
     store.appPath = globs.appPath
-    store.exePath = globs.exePath
+    store.exePath = globs.exePath ?? ''
     store.isPortable = globs.isPortable
     store.widgetLogPath = globs.widgetLogPath || ''
     window.et.restoreWindow = globs.restoreWindow
@@ -281,11 +305,14 @@ export default {
       const names = profile ? desktopDbNames : dbNames
       // Dispatch init first to authorize this document. The DB read still
       // overlaps the common websocket handshake inside initApp.
-      const [, ext, snapshot] = await Promise.all([
+      const [, loaded, snapshot] = await Promise.all([
         store.initApp(startup),
         fetchInitDataAll(names, startup?.tables),
         profile && (startup?.storage || window.pre.runGlobalAsync('windowStorage'))
       ])
+      // Both the batched read and the per-table fallback fill every
+      // requested table. Only desktop profiles request local favorites.
+      const ext = loaded as ProfileData
       if (profile) {
         // A fresh window can reuse a closed window's slot. Reset both the
         // origin's local keys and the saved mirror before the first tab
@@ -296,14 +323,14 @@ export default {
           : snapshot
         restoreWindowStorage(windowStorageKeys, state)
         if (state) Object.assign(store, initWindowState())
-        if (fresh) await window.pre.runGlobalAsync('windowStorage', state)
+        if (fresh && state) await window.pre.runGlobalAsync('windowStorage', state)
       }
       await store.migrateAIConfigs(ext).catch(store.onError)
       // Local SFTP favorites belong to this profile, never to cloud sync.
       // Read after login. Another window may have migrated the old list
       // and deleted a favorite while this window was locked.
       const added = profile && getItemJSON(localAddrBookmarkLsKey, [])
-      if (Array.isArray(added) && added.length) {
+      if (profile && Array.isArray(added) && added.length) {
         const migrated = await profile.commit('addressBookmarksLocal', {
           migrate: true, added, removed: [], updates: [], order: { before: [], after: added.map(d => d.id) }
         }).catch(store.onError)
@@ -351,7 +378,7 @@ export default {
         },
         2000
       )
-      store.startAutoRunWidgets(mcp)
+      store.startAutoRunWidgets(mcp || undefined)
         .catch(err => {
           console.error('Failed to start autorun widgets:', err)
         })
@@ -367,10 +394,10 @@ export default {
   async initCommandLine () {
     const opts = await window.pre.runGlobalAsync('initCommandLine')
     addTabFromCommandLine(window.store, opts).catch(window.store.onError)
-    return opts?.options?.mcp
+    return opts && opts.options?.mcp
   },
 
-  addTabFromCommandLine (event, opts) {
+  addTabFromCommandLine (event: unknown, opts: CommandLine) {
     addTabFromCommandLine(window.store, opts).catch(window.store.onError)
   },
 
@@ -388,7 +415,7 @@ export default {
     }
   },
 
-  parseQuickConnect (url) {
+  parseQuickConnect (url: string) {
     return parseQuickConnect(url)
   }
 }
