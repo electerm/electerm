@@ -1,4 +1,6 @@
 import type { ThemeStore } from '../common/online-themes'
+import type { SyncType } from '../common/constants/sync'
+import type { WebdavSettings } from '../common/webdav-origin'
 import type { DataId } from '../common/bookmark-types'
 import type { Endpoint } from '../models/profile'
 import type { CommonSocket, FileSession, FileSocket, SocketConfig } from './socket'
@@ -124,6 +126,17 @@ export type NewAIConfig = Omit<typeof import('../components/ai/ai-config-props.j
 
 type Defaults = typeof import('../common/default-setting').default
 
+type SyncField = 'AccessToken' | 'ApiUrl' | 'GistId' | 'Proxy' | 'SyncPassword' | 'Url'
+export interface SyncSettings extends WebdavSettings,
+  Partial<Record<`${SyncType}${SyncField}`, string>>,
+  Partial<Record<`${SyncType}LastSyncTime`, number>> {
+  autoSync?: boolean
+  autoSyncInterval?: number
+  autoSyncDirection?: 'upload' | 'download'
+  syncEncrypt?: boolean
+  webdavSkipVerify?: boolean
+}
+
 export interface StoreConfig extends SocketConfig, Partial<Defaults> {
   zoom?: number
   theme?: DataId
@@ -134,7 +147,7 @@ export interface StoreConfig extends SocketConfig, Partial<Defaults> {
   activeAIConfigId?: string | number
   proxy?: unknown
   language?: string
-  syncSetting?: { githubGistId?: string, giteeGistId?: string }
+  syncSetting?: SyncSettings
 }
 
 type ItemCollection = DbName | Exclude<SettingName, 'setting'>

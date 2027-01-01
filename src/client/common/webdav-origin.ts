@@ -1,4 +1,4 @@
-interface WebdavSettings {
+export interface WebdavSettings {
   webdavServerUrl?: string
   webdavUsername?: string
   webdavPassword?: string

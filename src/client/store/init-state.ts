@@ -135,6 +135,9 @@ interface Trigger extends Identified {
   cooldownMs: number
 }
 
+// Interfaces such as TerminalTheme do not have an arbitrary string index.
+type SettingItem = (StoreRecord | TerminalTheme | BookmarkGroup | Trigger) & Partial<Identified>
+
 function getDefaultBookmarkGroups (bookmarks: readonly Identified[]): (string | BookmarkGroup)[] {
   return [
     JSON.stringify({
@@ -263,7 +266,7 @@ export default function initState () {
     rightPanelTab: 'info',
 
     // for settings related
-    settingItem: initSettingItem([], settingMap.bookmarks) as StoreRecord & Partial<Identified>,
+    settingItem: initSettingItem([], settingMap.bookmarks) as SettingItem,
     settingTab: settingMap.bookmarks as SettingName,
     bookmarkId: undefined as BookmarkId | undefined,
     showModal: 0,
