@@ -13,7 +13,15 @@ import FileIcon from './file-icon'
 import { formatFileSize } from './file-size'
 import { refsStatic } from '../common/ref'
 import LazyBoundary, { PanelSuspense } from '../common/lazy-boundary'
+import type { DirectoryFile } from '../../types/sftp-view'
+import type { FileContext } from './file-info-modal'
+import type { CompareFiles } from './code-compare'
 import './file-compare-modal.styl'
+
+interface State extends Partial<FileContext & CompareFiles> {
+  visible: boolean
+  activeTab: string
+}
 
 const e = window.translate
 
@@ -26,12 +34,11 @@ const Loading = () => (
   </div>
 )
 
-export default class FileCompareModal extends React.PureComponent {
-  state = {
+export default class FileCompareModal extends React.PureComponent<{}, State> {
+  state: State = {
     visible: false,
-    file1: {},
-    file2: {},
-    tab: null,
+    file1: undefined,
+    file2: undefined,
     uidTree: {},
     gidTree: {},
     activeTab: 'info'
@@ -41,7 +48,7 @@ export default class FileCompareModal extends React.PureComponent {
     refsStatic.add('file-compare-modal', this)
   }
 
-  showFileCompareModal (data) {
+  showFileCompareModal (data: FileContext & CompareFiles) {
     this.setState({
       ...data,
       visible: true,
@@ -51,14 +58,14 @@ export default class FileCompareModal extends React.PureComponent {
 
   onClose = () => {
     this.setState({
-      file1: {},
-      file2: {},
+      file1: undefined,
+      file2: undefined,
       visible: false,
       activeTab: 'info'
     })
   }
 
-  renderInfo (file1, file2, tab, uidTree, gidTree) {
+  renderInfo (file1: DirectoryFile, file2: DirectoryFile, tab: FileContext['tab'], uidTree: FileContext['uidTree'], gidTree: FileContext['gidTree']) {
     const {
       host,
       port,
@@ -73,10 +80,8 @@ export default class FileCompareModal extends React.PureComponent {
       ? fp2
       : `${username}@${host}:${port}:${fp2}`
 
-    const perms1 = mode2permission(file1.mode)
-    const perms2 = mode2permission(file2.mode)
-    const permission1 = permission2mode(perms1)
-    const permission2 = permission2mode(perms2)
+    const permission1 = file1.mode == null ? '—' : permission2mode(mode2permission(file1.mode))
+    const permission2 = file2.mode == null ? '—' : permission2mode(mode2permission(file2.mode))
 
     const rows = [
       [
@@ -140,12 +145,12 @@ export default class FileCompareModal extends React.PureComponent {
       visible,
       file1,
       file2,
-      tab = {},
+      tab,
       uidTree = {},
       gidTree = {},
       activeTab
     } = this.state
-    if (!visible) {
+    if (!visible || !file1 || !file2 || !tab) {
       return null
     }
     const title = e('compare')

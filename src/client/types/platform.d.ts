@@ -81,6 +81,8 @@ export interface Preload extends IpcBridge, PlatformConstants, SyncHelpers, Icon
 }
 
 export interface ClientEnvironment extends IconPaths {
+  downloadFromBrowser?(path: string): void | Promise<void>
+  handleUploadFromBrowser?(path: string, refresh: () => void): unknown
   version: string
   siteName: string
   isDev: boolean

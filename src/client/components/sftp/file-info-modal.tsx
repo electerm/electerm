@@ -9,7 +9,7 @@ import { fileEntryPath } from '../../common/resolve'
 import { formatFileTime } from '../../common/time'
 import { update } from 'lodash-es'
 import { mode2permission, permission2mode } from '../../common/mode2permission'
-import renderPermission from './permission-render'
+import renderPermission, { type TogglePermission } from './permission-render'
 import FileIcon from './file-icon'
 import { formatFileSize } from './file-size'
 import { runCmd } from '../terminal/terminal-apis'
@@ -18,28 +18,50 @@ import {
   typeMap
 } from '../../common/constants'
 import { filesRef } from '../common/ref'
+import type { SftpOperations } from '../../types/sftp'
+import type { DirectoryFile } from '../../types/sftp-view'
+import type { StoreTab } from '../../store/init-state'
+
+export interface FileContext {
+  tab: StoreTab
+  uidTree: Record<string, string>
+  gidTree: Record<string, string>
+}
+
+type Request = FileContext & { visible: boolean, pid?: string }
+interface State extends Partial<Request> {
+  fileId: string
+  file: (DirectoryFile & { permission?: string }) | null
+  loading: boolean
+  size: number
+  editPermission: boolean
+}
 
 const e = window.translate
 
-export default class FileMode extends React.PureComponent {
-  state = {
+export default class FileMode extends React.PureComponent<{}, State> {
+  declare remoteExecPid?: string
+  declare remoteExecPlatform?: string | null
+  declare remoteExecPlatformPromise?: Promise<string> | null
+
+  state: State = {
     fileId: '',
     loading: false,
-    tab: null,
+    visible: false,
     pid: '',
     size: 0,
-    file: {},
+    file: null,
     editPermission: false
   }
 
-  setStateProxy = (state, cb) => {
+  setStateProxy = <K extends keyof State> (state: Pick<State, K> & Partial<State>, cb?: () => void) => {
     if (state && typeof state.file !== 'undefined') {
-      window.store.showFileModal = !!state.file.id
+      window.store.showFileModal = !!state.file?.id
     }
-    return this.setState(state, cb)
+    return this.setState<K>(state, cb)
   }
 
-  showFileInfoModal (data, sftp) {
+  showFileInfoModal (data: Request & { file: DirectoryFile }, sftp?: Pick<SftpOperations, 'stat'> | null) {
     if (data.pid !== this.remoteExecPid) {
       this.remoteExecPid = data.pid
       this.remoteExecPlatform = null
@@ -61,7 +83,8 @@ export default class FileMode extends React.PureComponent {
     })
   }
 
-  showFileModeModal = (data, file, fileId) => {
+  showFileModeModal = (data: Request, file: DirectoryFile, fileId: string) => {
+    if (file.mode == null) return
     this.setStateProxy({
       ...data,
       file: this.addPermission(file),
@@ -70,8 +93,8 @@ export default class FileMode extends React.PureComponent {
     })
   }
 
-  addPermission = file => {
-    const perms = mode2permission(file.mode)
+  addPermission = (file: DirectoryFile) => {
+    const perms = mode2permission(file.mode ?? 0)
     const permission = permission2mode(perms)
     const mode = Number('0o' + '10' + permission)
     return {
@@ -81,12 +104,12 @@ export default class FileMode extends React.PureComponent {
     }
   }
 
-  onChangePermission = (name, permName) => {
-    if (!this.state.editPermission) {
+  onChangePermission: TogglePermission = (name, permName) => {
+    if (!this.state.editPermission || !this.state.file) {
       return
     }
     const { file } = this.state
-    const perms = mode2permission(file.mode)
+    const perms = mode2permission(file.mode ?? 0)
     const i = perms.findIndex(p => p.name === name)
     update(
       perms,
@@ -106,13 +129,14 @@ export default class FileMode extends React.PureComponent {
 
   onClose = () => {
     this.setStateProxy({
-      file: {},
+      file: null,
       visible: false
     })
   }
 
-  getSize = (str = '') => {
-    if (isWin) {
+  getSize = (str: string | { stdout: string } | void = '') => {
+    if (!str) return 0
+    if (typeof str !== 'string') {
       const s = (str.stdout || '').split('\n').find(s => s.trim().startsWith('Sum'))
       return s ? parseInt(s.split(':')[1], 10) : 0
     } else {
@@ -125,7 +149,7 @@ export default class FileMode extends React.PureComponent {
   // apostrophe is not enough: PowerShell also accepts the typographic quotes
   // U+2018/U+2019/U+201A/U+201B as string delimiters, so a folder name holding
   // one of them closes the literal and runs as code. See GHSA-h4v2-5hq4-wc2g.
-  b64Folder = (value) => {
+  b64Folder = (value: string) => {
     const bytes = new TextEncoder().encode(String(value))
     let bin = ''
     for (const b of bytes) {
@@ -134,14 +158,14 @@ export default class FileMode extends React.PureComponent {
     return btoa(bin)
   }
 
-  escapePosixShellArg = (value) => {
+  escapePosixShellArg = (value: string) => {
     // Within single quotes, the only special character is the single quote itself.
     // Escape it by closing the quote, inserting an escaped quote, and reopening:
     //   '  ->  '\''
     return String(value).replace(/'/g, "'\\''")
   }
 
-  normalizeRemoteWindowsPath = (value) => {
+  normalizeRemoteWindowsPath = (value: string) => {
     return String(value).replace(/^\/([a-zA-Z]:)/, '$1')
   }
 
@@ -170,27 +194,27 @@ export default class FileMode extends React.PureComponent {
     return this.remoteExecPlatformPromise
   }
 
-  calcRemoteWin = async (folder) => {
+  calcRemoteWin = async (folder: string) => {
     const winFolder = this.normalizeRemoteWindowsPath(folder)
     const folderB64 = this.b64Folder(winFolder)
     const cmd = `powershell.exe -NoLogo -NonInteractive -NoProfile -Command "$result = Get-ChildItem -LiteralPath ([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${folderB64}'))) -Recurse -File | Measure-Object -Property Length -Sum; if ($null -eq $result.Sum) { 0 } else { [int64]$result.Sum }"`
     const result = await runCmd(this.state.pid, cmd).catch(window.store.onError)
-    return parseInt(result, 10) || 0
+    return parseInt(String(result), 10) || 0
   }
 
-  calcLocal = async (folder) => {
+  calcLocal = async (folder: string) => {
     if (isWin) {
       const folderB64 = this.b64Folder(folder)
       const cmd = `$p=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('${folderB64}'));Get-ChildItem -LiteralPath $p -Recurse | Measure-Object -Property Length -Sum`
-      const res = await window.fs.runWinCmd(cmd).catch(window.store.onError)
+      const res = await window.fs.runWinCmd?.(cmd).catch(window.store.onError)
       return this.getSize(res)
     }
     const safeFolder = this.escapePosixShellArg(folder)
-    const res = await window.fs.run(`du -sk '${safeFolder}'`).catch(window.store.onError)
+    const res = await window.fs.run?.(`du -sk '${safeFolder}'`).catch(window.store.onError)
     return this.getSize(res)
   }
 
-  calcRemote = async (folder) => {
+  calcRemote = async (folder: string) => {
     const platform = await this.getRemoteExecPlatform()
     if (platform === 'windows') {
       return this.calcRemoteWin(folder)
@@ -201,11 +225,12 @@ export default class FileMode extends React.PureComponent {
       this.state.pid,
       cmd
     ).catch(window.store.onError)
-    return parseInt(r, 10) * 1024 || 0
+    return parseInt(String(r), 10) * 1024 || 0
   }
 
   handleCalc = async () => {
     const { file } = this.state
+    if (!file) return
     const { type } = file
     this.setStateProxy({
       loading: true
@@ -221,7 +246,8 @@ export default class FileMode extends React.PureComponent {
   }
 
   handleSubmit = () => {
-    filesRef.get(this.state.fileId)?.changeFileMode(this.state.file)
+    const { fileId, file } = this.state
+    if (file?.permission) filesRef.get(fileId)?.changeFileMode({ ...file, permission: file.permission })
     this.onClose()
   }
 
@@ -240,6 +266,7 @@ export default class FileMode extends React.PureComponent {
   }
 
   getFileSize = () => {
+    if (!this.state.file) return
     const { isDirectory, size } = this.state.file
     if (isDirectory) {
       return formatFileSize(this.state.size, window.store.config.sftpFileSizeUnit)
@@ -266,8 +293,7 @@ export default class FileMode extends React.PureComponent {
   }
 
   renderCalc () {
-    const { isDirectory } = this.state.file
-    if (isDirectory) {
+    if (this.state.file?.isDirectory) {
       const { loading } = this.state
       return (
         <Button
@@ -286,12 +312,12 @@ export default class FileMode extends React.PureComponent {
     const {
       visible,
       tab,
-      uidTree,
-      gidTree,
+      uidTree = {},
+      gidTree = {},
       file,
       editPermission
     } = this.state
-    if (!visible) {
+    if (!visible || !file || !tab) {
       return null
     }
     const {
@@ -326,8 +352,8 @@ export default class FileMode extends React.PureComponent {
       ? fp
       : `${username}@${host}:${port}:${fp}`
 
-    const perms = mode2permission(mode)
-    const permission = permission2mode(perms)
+    const perms = mode == null ? [] : mode2permission(mode)
+    const permission = perms.length ? permission2mode(perms) : '—'
 
     return (
       <Modal

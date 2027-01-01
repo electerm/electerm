@@ -3,24 +3,25 @@
  */
 
 import { Button, Space } from 'antd'
-import { isFunction, noop } from 'lodash-es'
+import type { mode2permission } from '../../common/mode2permission'
+
+type Permission = ReturnType<typeof mode2permission>[number]
+type Bit = keyof Permission['permission']
+export type TogglePermission = (name: Permission['name'], bit: Bit) => void
 
 const e = window.translate
 
-export default (perm, _onClick) => {
+export default (perm: Permission, onClick: TogglePermission) => {
   const {
     name,
     permission
   } = perm
-  const onClick = isFunction(_onClick)
-    ? _onClick
-    : noop
   return (
     <div key={name + 'pr'} className='pd1b'>
       <span className='iblock mg1r'>{e(name)}</span>
       <Space.Compact className='iblock'>
         {
-          Object.keys(permission).map(n => {
+          (Object.keys(permission) as Bit[]).map(n => {
             const type = permission[n]
               ? 'primary'
               : 'dashed'

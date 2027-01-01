@@ -21,6 +21,15 @@ test('only a confirmed remote rename forgets the old name before refreshing', as
   assert.deepEqual(calls, ['rename failed', 'refresh'])
 })
 
+test('local custom editors work without an active remote connection', async t => {
+  const { openCustomEditor } = await editor
+  global.window = { pre: { resolve: posix.resolve, runGlobalAsync: async (...args) => args } }
+  t.after(() => { delete global.window })
+  const file = { type: 'local', path: '/srv', name: 'file' }
+  assert.deepEqual(await openCustomEditor(file, 'edit', null), ['openFileWithEditor', '/srv/file', 'edit'])
+  assert.throws(() => openCustomEditor({ ...file, type: 'remote' }, 'edit', null), /Remote editor unavailable/)
+})
+
 test('manual editors open originals directly and wait for validated remote copies', async t => {
   const { openEditorFile } = await editor
   const calls = []

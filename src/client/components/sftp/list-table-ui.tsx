@@ -2,11 +2,15 @@
  * file list table
  */
 
-import { Component, createRef } from 'react'
-import { Dropdown } from 'antd'
+import { Component, createRef, type DragEvent, type MouseEvent, type UIEvent } from 'react'
+import { Dropdown, type DropdownProps } from 'antd'
 import FileSection from './file-item'
 import PagedList, { rowHeight } from './paged-list'
-import FileListTableHeader from './file-table-header'
+import FileListTableHeader, { columnNames, isColumnName, type FileColumn } from './file-table-header'
+import type { PaneProps } from '../../types/sftp-pane'
+import type { DirectoryFile } from '../../types/sftp-view'
+import type { Side } from '../../models/transfer'
+import type Sftp from './sftp-entry'
 import {
   CheckOutlined
 } from '@ant-design/icons'
@@ -25,8 +29,40 @@ const onMultiDragCls = 'sftp-dragover-multi'
 const sftpControlsHeight = 42 + 30 + 32 + 22
 export const minSftpHeight = sftpControlsHeight + 3 * rowHeight
 
-export default class FileListTable extends Component {
-  constructor (props) {
+interface Props extends Pick<Sftp, 'getFileProps' | 'modifier' | 'renderEmptyFile'> {
+  type: Side
+  height: number
+  config: PaneProps['config']
+  fileList: DirectoryFile[]
+  parentItem: DirectoryFile | null
+  reveal?: DirectoryFile
+  keyword: string
+  path: string
+  showFilter: boolean
+  showHidden: boolean
+  scrollSection: boolean
+  sortProp: string
+  sortDirection: string
+  serverOrder?: boolean
+  loadMore?: () => void
+}
+
+interface State {
+  properties: FileColumn[]
+  scrollTop: number
+}
+
+function fileAt (target: EventTarget) {
+  if (!(target instanceof globalThis.Element)) return
+  const id = target.closest('[data-id]')?.getAttribute('data-id')
+  return id ? getFileRef(id) : undefined
+}
+
+export default class FileListTable extends Component<Props, State> {
+  declare dropTarget?: globalThis.Element
+  declare currentFileId?: string
+
+  constructor (props: Props) {
     super(props)
     this.state = {
       ...this.initFromProps(),
@@ -34,15 +70,14 @@ export default class FileListTable extends Component {
     }
   }
 
-  containerRef = createRef()
+  containerRef = createRef<globalThis.HTMLDivElement>()
 
-  onDragOver = e => {
+  onDragOver = (e: DragEvent) => {
     e.preventDefault()
   }
 
-  onDragEnter = e => {
-    let { target } = e
-    target = findParent(target, '.' + fileItemCls)
+  onDragEnter = (e: DragEvent) => {
+    const target = findParent(e.target, '.' + fileItemCls)
     if (!target) {
       return e.preventDefault()
     }
@@ -53,38 +88,27 @@ export default class FileListTable extends Component {
     target.classList.add(onDragOverCls)
   }
 
-  onDragLeave = e => {
-    let { target } = e
-    target = findParent(target, '.' + fileItemCls)
+  onDragLeave = (e: DragEvent) => {
+    const target = findParent(e.target, '.' + fileItemCls)
     if (!target) {
       return e.preventDefault()
     }
     if (
       this.containerRef.current &&
-      !this.containerRef.current.contains(e.relatedTarget)
+      (!(e.relatedTarget instanceof globalThis.Node) || !this.containerRef.current.contains(e.relatedTarget))
     ) {
       target.classList.remove(onDragOverCls)
     }
   }
 
-  onDrop = e => {
+  onDrop = (e: DragEvent) => {
     e.preventDefault()
-    let { target } = e
-    if (!target) {
-      return
-    }
-    target = findParent(target, '.' + fileItemCls)
-    if (!target) {
-      return
-    }
-    const id = target.getAttribute('data-id')
-    const ref = getFileRef(id)
-    if (ref) {
-      ref.onDrop(e)
-    }
+    const target = findParent(e.target, '.' + fileItemCls)
+    const id = target && target.getAttribute('data-id')
+    if (id) getFileRef(id)?.onDrop(e)
   }
 
-  onDragEnd = e => {
+  onDragEnd = (e: DragEvent) => {
     this.props.modifier({
       onDrag: false
     })
@@ -102,7 +126,7 @@ export default class FileListTable extends Component {
     this.checkForMore()
   }
 
-  componentDidUpdate (prevProps) {
+  componentDidUpdate (prevProps: Props) {
     const { reveal, fileList, path } = this.props
     const filterChanged = prevProps.keyword !== this.props.keyword
     const reposition = filterChanged || prevProps.height !== this.props.height ||
@@ -112,7 +136,7 @@ export default class FileListTable extends Component {
     } else if (prevProps.sortProp !== this.props.sortProp || prevProps.sortDirection !== this.props.sortDirection ||
       filterChanged || prevProps.showHidden !== this.props.showHidden ||
       (prevProps.fileList !== this.props.fileList && this.props.fileList[0]?.isEditing)) {
-      this.containerRef.current.scrollTop = 0
+      if (this.containerRef.current) this.containerRef.current.scrollTop = 0
     } else if (reveal && prevProps.fileList !== fileList) {
       // Appending a page leaves the target in place. Resolving symlinks
       // can move it or remove rows above it, even in server order.
@@ -123,13 +147,15 @@ export default class FileListTable extends Component {
   }
 
   visibleEnd () {
-    const { scrollTop, clientHeight } = this.containerRef.current
+    const content = this.containerRef.current
+    if (!content) return 0
+    const { scrollTop, clientHeight } = content
     return scrollTop ? Math.ceil((scrollTop + clientHeight) / rowHeight) : 0
   }
 
   checkForMore = () => {
     const content = this.containerRef.current
-    if (this.props.loadMore && content.clientHeight &&
+    if (this.props.loadMore && content?.clientHeight &&
       content.scrollHeight - content.scrollTop - content.clientHeight < 10 * rowHeight) {
       this.props.loadMore()
     }
@@ -138,6 +164,7 @@ export default class FileListTable extends Component {
   revealItem = () => {
     const { reveal, fileList, parentItem } = this.props
     const content = this.containerRef.current
+    if (!content) return
     const index = reveal ? fileList.findIndex(file => file.id === reveal.id) : -1
     if (index < 0) {
       content.scrollTop = 0
@@ -150,6 +177,7 @@ export default class FileListTable extends Component {
         // Virtualized rows may not be mounted yet. Use the row offset after
         // scrolling the list to also reveal it within the outer section.
         const section = content.closest('.sftp-section')
+        if (!section) return
         // In very short cells the caret and the selected row may not fit
         // together. Plain type-to-filter keeps the row in view instead.
         const filter = section.querySelector('.sftp-keyword-bar input:focus')
@@ -165,8 +193,8 @@ export default class FileListTable extends Component {
     }
   }
 
-  onScroll = (e) => {
-    this.setState({ scrollTop: e.target.scrollTop })
+  onScroll = (e: UIEvent<globalThis.HTMLDivElement>) => {
+    this.setState({ scrollTop: e.currentTarget.scrollTop })
   }
 
   initFromProps = (pps = this.getPropsDefault()) => {
@@ -174,7 +202,7 @@ export default class FileListTable extends Component {
     const size = (100 / length)
     const max = (100 - length * 2)
     const min = 2
-    const properties = pps.map((name, i) => {
+    const properties = pps.map(name => {
       return {
         id: name,
         max,
@@ -187,12 +215,9 @@ export default class FileListTable extends Component {
     }
   }
 
-  getPropsDefault = () => {
-    return this.props.config.filePropsEnabled || [
-      'name',
-      'size',
-      'modifyTime'
-    ]
+  getPropsDefault = (): FileColumn['id'][] => {
+    const enabled = this.props.config.filePropsEnabled
+    return enabled?.filter(isColumnName) || ['name', 'size', 'modifyTime']
   }
 
   /**
@@ -200,7 +225,7 @@ export default class FileListTable extends Component {
    * Returns the effective properties used for rendering both the
    * table header and individual file items.
    */
-  getRenderProperties = () => {
+  getRenderProperties = (): FileColumn[] => {
     if (window.store.isMobile) {
       return [{
         id: 'name',
@@ -212,23 +237,9 @@ export default class FileListTable extends Component {
     return this.state.properties
   }
 
-  getPropsAll = () => {
-    return [
-      'name',
-      'size',
-      'modifyTime',
-      'accessTime',
-      'owner',
-      'group',
-      'mode',
-      'path',
-      'ext'
-    ]
-  }
-
   // Only the columns touching the handle exchange space. Both the header
   // and the file rows use the same percentages.
-  onResize = (index, size) => {
+  onResize = (index: number, size: number) => {
     this.setState(old => {
       const properties = old.properties.slice()
       const left = properties[index]
@@ -254,14 +265,13 @@ export default class FileListTable extends Component {
     )
   }
 
-  onToggleProp = name => {
+  onToggleProp = (name: FileColumn['id']) => {
     const { properties } = this.state
     const names = properties.map(d => d.id)
-    const all = this.getPropsAll()
     const newProps = names.includes(name)
       ? names.filter(d => d !== name)
       : [...names, name]
-    const props = all.filter(g => newProps.includes(g))
+    const props = columnNames.filter(g => newProps.includes(g))
     const update = this.initFromProps(props)
     window.store.setConfig({
       filePropsEnabled: props
@@ -269,7 +279,7 @@ export default class FileListTable extends Component {
     this.setState(update)
   }
 
-  onClickName = (e) => {
+  onClickName = (e: MouseEvent<globalThis.HTMLDivElement>) => {
     const id = e.currentTarget.getAttribute('data-id')
     const { properties } = this.state
     const propObj = properties.find(
@@ -297,9 +307,8 @@ export default class FileListTable extends Component {
 
   renderContextMenu = () => {
     const { properties } = this.state
-    const all = this.getPropsAll()
     const selectedNames = properties.map(d => d.id)
-    return all.map((p, i) => {
+    return columnNames.map((p, i) => {
       const selected = selectedNames.includes(p)
       const disabled = !i
       const icon = disabled || selected ? <CheckOutlined /> : <IconHolder />
@@ -312,14 +321,14 @@ export default class FileListTable extends Component {
     })
   }
 
-  setClickFileId = (id) => {
+  setClickFileId = (id: string) => {
     this.currentFileId = id
   }
 
-  renderItem = (item, index) => {
+  renderItem = (item: DirectoryFile, index?: number) => {
     const { type } = this.props
     const cls = item.isParent ? 'parent-file-item' : 'real-file-item'
-    const key = item.id ?? index + 'file-item'
+    const key = item.id || index + 'file-item'
     const fileProps = {
       ...this.props.getFileProps(item, type),
       virtualIndex: index,
@@ -335,50 +344,30 @@ export default class FileListTable extends Component {
     )
   }
 
-  onContextMenu = ({ key }) => {
-    this.onToggleProp(key)
+  onContextMenu = ({ key }: { key: string }) => {
+    if (isColumnName(key)) this.onToggleProp(key)
   }
 
-  handleClick = (e) => {
-    const target = e.target.closest('[data-id]')
-    if (target) {
-      const id = target.getAttribute('data-id')
-      const ref = getFileRef(id)
-      if (ref) {
-        ref.onClick(e)
-      }
-    }
+  handleClick = (e: MouseEvent) => {
+    fileAt(e.target)?.onClick(e)
   }
 
-  handleDoubleClick = (e) => {
-    const target = e.target.closest('[data-id]')
-    if (target) {
-      const id = target.getAttribute('data-id')
-      const ref = getFileRef(id)
-      if (ref) {
-        ref.transferOrEnterDirectory(e)
-      }
-    }
+  handleDoubleClick = (e: MouseEvent) => {
+    fileAt(e.target)?.transferOrEnterDirectory(e)
   }
 
   getClickedFile = () => {
-    const refKey = this.currentFileId
-    return filesRef.get(refKey)
+    return this.currentFileId ? filesRef.get(this.currentFileId) : undefined
   }
 
-  handleDropdownOpenChange = (open) => {
+  handleDropdownOpenChange = (open: boolean) => {
     if (open) {
       this.forceUpdate()
     }
   }
 
-  onContextMenuFile = ({ key }) => {
-    if (key !== 'more-submenu') {
-      const inst = this.getClickedFile()
-      if (inst) {
-        inst[key]()
-      }
-    }
+  onContextMenuFile = ({ key }: { key: string }) => {
+    this.getClickedFile()?.onContextMenu({ key })
   }
 
   renderContextMenuFile = () => {
@@ -386,7 +375,7 @@ export default class FileListTable extends Component {
     return fileInst ? fileInst.renderContextMenu() : []
   }
 
-  renderParent = (type) => {
+  renderParent = () => {
     const { parentItem } = this.props
     return parentItem
       ? this.renderItem(parentItem)
@@ -413,7 +402,7 @@ export default class FileListTable extends Component {
       onDrop: this.onDrop,
       onDragEnd: this.onDragEnd
     }
-    const ddProps = {
+    const ddProps: DropdownProps = {
       menu: {
         items: this.renderContextMenuFile(),
         onClick: this.onContextMenuFile
@@ -436,7 +425,7 @@ export default class FileListTable extends Component {
                   }
                 )
             }
-            {this.renderParent(type)}
+            {this.renderParent()}
             <PagedList
               list={fileList}
               renderItem={this.renderItem}

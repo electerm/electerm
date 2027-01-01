@@ -1,6 +1,6 @@
 import type { TriggerSnapshot } from '../components/terminal/automation/trigger-engine'
 import type { StoreTab } from '../store/init-state'
-import type { SftpCommands } from './sftp'
+import type { DirectoryFile } from './sftp-view'
 import type { FileSession } from './socket'
 
 export interface MovePosition {
@@ -38,14 +38,7 @@ export interface FtpSnapshot {
   files: FilePaths &
     Record<`${Side}Keyword` | `sortProp.${Side}` | `sortDirection.${Side}`, string> &
     Record<`${Side}ShowHiddenFile`, boolean> & { searchType: Side | null }
-  remoteFiles: (Omit<ReturnType<SftpCommands['list']>[number], 'rights' | 'type'> & {
-    id: string
-    path: string
-    type: 'remote'
-    isDirectory: boolean
-    isSymbol: boolean
-    modifyTimeSortKey?: number
-  })[]
+  remoteFiles: DirectoryFile[]
 }
 
 export interface MoveInput {

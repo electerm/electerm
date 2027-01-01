@@ -154,6 +154,7 @@ interface AsyncCommands {
   remoteEditorSaved(path: string, version: string): void
   watchFile(path: string): unknown
   unwatchFile(path: string): unknown
+  trashItem(path: string): void
   openFileWithEditor(path: string, command: string): unknown
   checkProtocolRegistration(): Record<string, boolean>
   registerDeepLink(force?: boolean): { registered: false, reason: string } | { registered: true, protocols: Record<string, { success: boolean }> }

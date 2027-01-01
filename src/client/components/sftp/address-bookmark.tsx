@@ -1,3 +1,6 @@
+import type { Side } from '../../models/transfer'
+import type { AddressBookmark } from '../../store/init-state'
+import type { ClientStore } from '../../types/platform'
 import { useState } from 'react'
 import { auto } from 'manate/react'
 import {
@@ -13,10 +16,19 @@ import { typeMap } from '../../common/constants'
 import uid from '../../common/uid'
 import './address-bookmark.styl'
 
-export default auto(function AddrBookmark (props) {
+interface Props {
+  type: Side
+  realPath: string
+  host?: string
+  className: string
+  store: ClientStore
+  navigate(type: Side, path: string): void
+}
+
+export default auto(function AddrBookmark (props: Props) {
   const [open, setOpen] = useState(false)
 
-  function onDel (item) {
+  function onDel (item: AddressBookmark) {
     window.store.delAddressBookmark(item)
   }
 
@@ -27,7 +39,7 @@ export default auto(function AddrBookmark (props) {
     window.store.addAddressBookmark(
       {
         addr: realPath,
-        host: type === typeMap.local ? '' : host,
+        host: type === typeMap.local ? '' : host ?? '',
         isGlobal,
         id: uid()
       }
@@ -42,7 +54,7 @@ export default auto(function AddrBookmark (props) {
     handleAddAddrAct(true)
   }
 
-  function handleClick (type, addr) {
+  function handleClick (type: Side, addr: string) {
     setOpen(false)
     navigate(type, addr)
   }

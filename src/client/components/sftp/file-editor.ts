@@ -25,10 +25,11 @@ export async function openEditorFile<T> (
   return open(path, file.type === typeMap.remote ? text : undefined)
 }
 
-export function openCustomEditor (file: EditorFile, command: string, remoteEditors: Pick<RemoteEditors, 'open'>) {
+export function openCustomEditor (file: EditorFile, command: string, remoteEditors?: Pick<RemoteEditors, 'open'> | null) {
   if (file.type === typeMap.local) {
     const path = window.pre.resolve(file.path, file.name)
     return window.pre.runGlobalAsync('openFileWithEditor', path, command)
   }
+  if (!remoteEditors) throw new Error('Remote editor unavailable')
   return remoteEditors.open(file, command)
 }
