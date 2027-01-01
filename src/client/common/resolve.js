@@ -1,4 +1,4 @@
-import normalizeRemotePath from './normalize-remote-path.js'
+import normalizeRemotePath from './normalize-remote-path.ts'
 import { isWin } from './platform.js'
 
 /**

@@ -1,6 +1,6 @@
 import { typeMap } from '../../common/constants/transfer.js'
 import { fileEntryPath, parentDirectory } from '../../common/resolve.js'
-import normalizeRemotePath from '../../common/normalize-remote-path.js'
+import normalizeRemotePath from '../../common/normalize-remote-path.ts'
 import { synchronizedPaths } from './synchronized-browsing.js'
 
 export function browseTarget (state, type, name, paired) {

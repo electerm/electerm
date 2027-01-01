@@ -7,7 +7,7 @@ import {
   terminalRemoteLabel,
   terminalRemoteType
 } from './constants'
-import { maskIPv4 } from './is-ip.js'
+import { maskIPv4 } from './is-ip.ts'
 import ItemIcon from '../components/common/item-icon.jsx'
 
 const e = window.translate

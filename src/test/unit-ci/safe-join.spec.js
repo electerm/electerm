@@ -74,7 +74,7 @@ const SEPARATORS = /[/\\]/
 let safeJoin
 
 before(async () => {
-  const mod = await import('../../../src/client/common/safe-join.js')
+  const mod = await import('../../../src/client/common/safe-join.ts')
   safeJoin = mod.default
 })
 

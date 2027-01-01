@@ -1,5 +1,5 @@
 import { get, pick } from 'lodash-es'
-import { webdavOrigin } from '../common/webdav-origin.js'
+import { webdavOrigin } from '../common/webdav-origin.ts'
 import { syncTypes, syncDataMaps } from '../common/constants'
 
 export default {

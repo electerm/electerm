@@ -17,12 +17,14 @@
  */
 
 import resolve from './resolve.js'
-import sanitizeFilename from './sanitize-filename.js'
+import sanitizeFilename from './sanitize-filename.ts'
 
 // A single path component: no separator, and not `.` or `..`.
 const SINGLE_COMPONENT = /^(?!\.\.?$)[^/\\]+$/
 
-export default function safeJoin (base, name, join = resolve) {
+type JoinPath = (base: string, name: string) => string
+
+export default function safeJoin (base: string, name: unknown, join: JoinPath = resolve) {
   const safeName = sanitizeFilename(name)
   // sanitizeFilename already satisfies this, so the fallback is unreachable in
   // practice: it is here so that a future change to its character list degrades

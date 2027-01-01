@@ -1,4 +1,12 @@
-export function webdavOrigin (address) {
+interface WebdavSettings {
+  webdavServerUrl?: string
+  webdavUsername?: string
+  webdavPassword?: string
+  webdavAuthOrigin?: string
+}
+
+export function webdavOrigin (address?: string) {
+  if (!address) return ''
   try {
     const url = new URL(address)
     if (url.protocol === 'http:' || url.protocol === 'https:') return url.origin
@@ -8,7 +16,7 @@ export function webdavOrigin (address) {
 
 // Older configurations kept the URL and credentials in the same record.
 // Bind those credentials to that record's current origin when its address or login is next saved.
-export function bindWebdavCredentials (current, next, enteredOrigin) {
+export function bindWebdavCredentials (current: WebdavSettings, next: WebdavSettings, enteredOrigin?: string) {
   const origin = webdavOrigin(next.webdavServerUrl)
   const previous = current.webdavAuthOrigin ?? webdavOrigin(current.webdavServerUrl)
   const hasPreviousAccount = !!(current.webdavUsername || current.webdavPassword)

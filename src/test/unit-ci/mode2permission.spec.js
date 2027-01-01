@@ -6,7 +6,7 @@ let permission2mode
 
 describe('mode2permission', () => {
   before(async () => {
-    const mod = await import('../../client/common/mode2permission.js')
+    const mod = await import('../../client/common/mode2permission.ts')
     mode2permission = mod.mode2permission
     permission2mode = mod.permission2mode
   })

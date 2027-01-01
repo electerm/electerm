@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 test('WebDAV credentials follow same-origin paths and require fresh authentication for a different origin', async () => {
-  const { bindWebdavCredentials } = await import('../../client/common/webdav-origin.js')
+  const { bindWebdavCredentials } = await import('../../client/common/webdav-origin.ts')
   const legacy = { webdavServerUrl: 'https://one.example/dav', webdavUsername: 'alice', webdavPassword: 'old' }
   const same = { ...legacy, webdavServerUrl: 'https://ONE.example:443/other' }
   bindWebdavCredentials(legacy, same)

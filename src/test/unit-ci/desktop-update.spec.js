@@ -12,7 +12,7 @@ const { archiveRoot } = require('@electerm/updater')
 const normalizeServerTag = require('../../app/common/normalize-release-tag')
 
 test('normalizes plain-text update feeds to an exact desktop release tag', async () => {
-  const { default: normalizeClientTag } = await import('../../client/common/normalize-release-tag.js')
+  const { default: normalizeClientTag } = await import('../../client/common/normalize-release-tag.ts')
   for (const raw of ['v5.15.0', 'v5.15.0\n', '\uFEFF5.15.0\r\n']) {
     assert.equal(normalizeClientTag(raw), 'v5.15.0')
     assert.equal(normalizeServerTag(raw), 'v5.15.0')

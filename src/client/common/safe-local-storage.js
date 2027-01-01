@@ -1,4 +1,4 @@
-import parseJsonSafe from './parse-json-safe.js'
+import parseJsonSafe from './parse-json-safe.ts'
 
 export const termLSPrefix = 'term:sess:'
 

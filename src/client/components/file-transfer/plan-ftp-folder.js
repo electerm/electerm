@@ -1,6 +1,6 @@
 import resolve, { joinPosixEntry } from '../../common/resolve.js'
-import safeJoin from '../../common/safe-join.js'
-import sanitizeFilename from '../../common/sanitize-filename.js'
+import safeJoin from '../../common/safe-join.ts'
+import sanitizeFilename from '../../common/sanitize-filename.ts'
 
 // Windows may create an 8.3 alias as a sibling is written, even if the
 // directory was empty during planning. Escape the numeric tilde suffix
