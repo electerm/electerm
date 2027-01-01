@@ -5,13 +5,13 @@ import { startTabDrag, endTabDrag, dropTab, isTabDrag } from './on-tab-drop.ts'
 import { isDropAfterHalf, setDropIndicator, clearDropIndicator } from '../../common/drop-position'
 import createTitle from '../../common/create-title'
 import type { StoreTab } from '../../store/init-state'
-import type { StoreConfig } from '../../types/platform'
+import type { ClientStore } from '../../types/platform'
 
 const e = window.translate
 
 interface Props {
   tabs: readonly StoreTab[]
-  config?: Pick<StoreConfig, 'disableTabIndex'>
+  config: ClientStore['config']
   batch: number
   isMobile: boolean
 }
@@ -31,9 +31,9 @@ export default function SessionList ({ tabs, config, batch, isMobile }: Props) {
     changeOpen(false)
   }
 
-  const rows = tabs.map(tab => {
-    const title = createTitle(tab)
-    const label = config?.disableTabIndex ? title : `${tab.tabCount}. ${title}`
+  function renderRow (tab: StoreTab) {
+    const title = createTitle(tab, true, config)
+    const label = config.disableTabIndex ? title : `${tab.tabCount}. ${title}`
     if (!label.toLowerCase().includes(search)) return null
     const { color } = tab
     return (
@@ -65,7 +65,9 @@ export default function SessionList ({ tabs, config, batch, isMobile }: Props) {
         </button>
       </div>
     )
-  }).filter(Boolean)
+  }
+
+  const rows = open ? tabs.map(renderRow).filter(Boolean) : []
 
   return (
     <Popover
