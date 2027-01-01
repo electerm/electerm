@@ -224,3 +224,28 @@ test('recording keeps keystrokes private until save and publishes only count cha
   assert.equal(store.qmRecording, null)
   assert.deepEqual(store.qmRecordedSteps.map(step => [step.command, step.enter]), [['pwd', true]])
 })
+
+test('numeric and string command IDs select and count distinct imported rows', async t => {
+  global.window = { translate: s => s }
+  t.after(() => { delete global.window })
+  const { normalizeImportIds } = await import('../../client/common/validate-import-ids.ts')
+  const { store, refs } = await loadQuickCommandStore()
+  const sent = []
+  const counted = []
+  refs.set('term-tab1', { attachAddon: { _sendData: data => sent.push(data) } })
+  window.store = Object.assign(store, {
+    activeTabId: 'tab1',
+    editQuickCommand: id => counted.push(id),
+    filterBatchInputSelectedTabIds () {},
+    currentQuickCommands: normalizeImportIds([
+      { id: 42, commands: [{ command: 'first', delay: 0 }] },
+      { id: '42', commands: [{ command: 'second', delay: 0 }] }
+    ], 'quickCommands')
+  })
+  for (const id of ['42', 42]) {
+    store.openQmRunInTabs(id)
+    await store.runQuickCommandItem(store.qmRunInTabsId)
+  }
+  assert.deepEqual(sent, ['second\r', 'first\r'])
+  assert.deepEqual(counted, ['42', 42])
+})

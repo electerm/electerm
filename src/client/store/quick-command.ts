@@ -24,6 +24,7 @@ import { pendingTabMoves, getTerminalRef } from '../components/common/ref'
 import { offeredTabs } from './transfer-list'
 import templates from '../components/quick-commands/templates'
 import { readClipboardAsync } from '../common/clipboard'
+import type { DataId } from '../common/bookmark-types'
 import type { Terminal } from '@xterm/xterm'
 import type { CommandPrompt, QuickCommand, RunningCommand, StoreState, StoreTab } from './init-state'
 
@@ -267,7 +268,7 @@ export default {
     window.store.addItem(qm, settingMap.quickCommands)
   },
 
-  editQuickCommand (id: string, update: Partial<QuickCommand>) {
+  editQuickCommand (id: DataId, update: Partial<QuickCommand>) {
     window.store.editItem(id, update, settingMap.quickCommands)
   },
 
@@ -288,7 +289,7 @@ export default {
 
   // runs the quick command in the given tabs, the active tab by default. An
   // empty list runs nothing: the terminal picker can come back with no tab.
-  runQuickCommandItem (id: string, tabIds?: readonly string[]) {
+  runQuickCommandItem (id: DataId, tabIds?: readonly string[]) {
     const {
       store
     } = window
@@ -323,20 +324,20 @@ export default {
   },
 
   // open the terminal picker for a quick command
-  openQmRunInTabs (id: string) {
+  openQmRunInTabs (id: DataId) {
     const { store } = window
     store.filterBatchInputSelectedTabIds()
     store.qmRunInTabsId = id
   },
 
-  editQuickCommandItem (id: string) {
+  editQuickCommandItem (id: DataId) {
     const { store } = window
     store.storeAssign({
       settingTab: settingMap.quickCommands
     })
     // the settings list holds copies; selecting the live store object
     // instead freezes the page
-    const qm = store.settingSidebarList.find((item): item is { id: string } =>
+    const qm = store.settingSidebarList.find((item): item is { id: DataId } =>
       typeof item === 'object' && 'id' in item && item.id === id
     )
     if (!qm) {

@@ -81,7 +81,7 @@ type SavedCommand = Parameters<typeof bookmarkCommandLabel>[0]
 export type CommandStep = Parameters<typeof stepDelay>[0]
 
 // The store edits concrete steps. The runner also accepts sparse, readonly input.
-export interface QuickCommand extends SavedCommand, StoreRecord {
+export interface QuickCommand extends SavedCommand {
   commands?: CommandStep[]
   labels?: string[]
   clickCount?: number
@@ -167,7 +167,7 @@ export interface Trigger extends Identified {
 }
 
 // Interfaces such as StoredTheme do not have an arbitrary string index.
-type SettingItem = (StoreRecord | StoredTheme | StoredBookmarkGroup | Trigger) & Partial<Identified>
+type SettingItem = (StoreRecord | StoredTheme | StoredBookmarkGroup | Trigger | QuickCommand) & Partial<Identified>
 
 function getDefaultBookmarkGroups (bookmarks: readonly Identified[]): (string | StoredBookmarkGroup)[] {
   return [
@@ -328,18 +328,18 @@ export default function initState () {
     },
 
     // quick commands
-    quickCommands: [] as (QuickCommand & { id: string })[],
+    quickCommands: [] as (QuickCommand & Identified)[],
     // quick commands running longer than a moment, by tab id:
     runningQuickCommands: {} as Partial<Record<string, RunningCommand>>,
     // id of the quick command waiting in the "run in terminals" picker
-    qmRunInTabsId: '',
+    qmRunInTabsId: '' as DataId,
     // the tab being recorded into a quick command: { tabId, count }
     qmRecording: null as { tabId: string, count: number } | null,
     // recorded steps waiting in the save form
     qmRecordedSteps: null as CommandStep[] | null,
     // prompt steps waiting for an answer
     qmPrompts: [] as CommandPrompt[],
-    quickCommandId: '',
+    quickCommandId: '' as DataId,
     openQuickCommandBar: false,
     qmSortByFrequency: ls.getItem(qmSortByFrequencyKey) === 'yes',
     // label headings are opt-in: they make the panel taller, so off by default

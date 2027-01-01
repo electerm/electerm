@@ -1,4 +1,5 @@
 import { getBatchTerminals, isTerminalMoving } from '../../client/store/quick-command.ts'
+import { normalizeImportIds } from '../../client/common/validate-import-ids'
 import type { StepResult } from '../../client/components/terminal/automation/step-runner'
 
 const { store } = window
@@ -51,3 +52,13 @@ store.recordQuickCommandInput(store.activeTabId, 123)
 store.answerQmPrompt(prompt.id, false)
 // @ts-expect-error Only the store can resolve a prompt.
 prompt.resolve('input')
+
+const [imported] = normalizeImportIds([{ id: 42, command: 'ls' }], 'quickCommands')
+store.addQuickCommand(imported)
+store.editQuickCommand(42, { name: 'Files' })
+store.editQuickCommandItem(42)
+store.openQmRunInTabs(42)
+store.runQuickCommandItem(store.qmRunInTabsId)
+store.delQuickCommand(imported)
+// @ts-expect-error Persisted command IDs can also be numeric.
+store.quickCommands[0].id.trim()
