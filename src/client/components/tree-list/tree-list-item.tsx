@@ -2,15 +2,47 @@
  * tree list for bookmarks
  */
 
-import { memo } from 'react'
+import { memo, type DragEvent } from 'react'
 import { createTitleTag } from '../../common/create-title'
 import classnames from 'classnames'
 import highlight from '../common/highlight'
 import ItemIcon from '../common/item-icon'
 import uid from '../../common/uid'
 import { parseSearchKeywords } from '../../common/search-keywords.ts'
+import type { BookmarkId } from '../../store/init-state'
+import type { TreeDragItem } from './tree-list-drop'
+import type { TreeRowItem } from './tree-list-rows'
 
-function areEqual (prevProps, nextProps) {
+type ItemDrag = DragEvent<globalThis.HTMLDivElement>
+type DragHandler = (event: ItemDrag, item: TreeDragItem) => void
+
+export interface TreeItemHandlers {
+  onSelect: (id: BookmarkId, isGroup: boolean) => void
+  handleDoubleClick: (id: BookmarkId) => void
+  onDragStart: DragHandler
+  onDragEnter: DragHandler
+  onDragOver: DragHandler
+  onDragLeave: (event: ItemDrag) => void
+  onDrop: DragHandler
+}
+
+type Props = TreeRowItem & TreeItemHandlers & {
+  parentId: string
+  ownerId?: BookmarkId
+  staticList?: boolean
+  selectedItemId?: BookmarkId
+  rowSelected: boolean
+  keyword: string
+  indentCapped: boolean
+  itemLevel?: unknown
+  itemColor?: unknown
+  itemIcon?: unknown
+  itemDescription?: unknown
+  itemLabel: string
+  itemPath: string
+}
+
+function areEqual (prevProps: Props, nextProps: Props) {
   const prevSelected = prevProps.selectedItemId === prevProps.item.id
   const nextSelected = nextProps.selectedItemId === nextProps.item.id
   const prevRowSelected = Boolean(prevProps.rowSelected)
@@ -33,28 +65,28 @@ function areEqual (prevProps, nextProps) {
     prevProps.itemPath === nextProps.itemPath
 }
 
-function TreeListItem (props) {
+function TreeListItem (props: Props) {
   // Keep imported IDs typed and intact. The DOM path is only a display
   // attribute and can contain '#' within an ID.
   const dragItem = { id: props.item.id, ownerId: props.ownerId, isGroup: props.isGroup }
 
-  const onDragOver = e => {
+  const onDragOver = (e: ItemDrag) => {
     props.onDragOver(e, dragItem)
   }
 
-  const onDragStart = e => {
+  const onDragStart = (e: ItemDrag) => {
     props.onDragStart(e, dragItem)
   }
 
-  const onDragEnter = e => {
+  const onDragEnter = (e: ItemDrag) => {
     props.onDragEnter(e, dragItem)
   }
 
-  const onDragLeave = e => {
+  const onDragLeave = (e: ItemDrag) => {
     props.onDragLeave(e)
   }
 
-  const onDrop = e => {
+  const onDrop = (e: ItemDrag) => {
     props.onDrop(e, dragItem)
   }
 
@@ -75,7 +107,12 @@ function TreeListItem (props) {
       level2: item.level === 2
     }
   )
-  const tag = isGroup ? '' : createTitleTag(item)
+  const tag = !isGroup && (item.color || item.icon)
+    ? createTitleTag({
+      color: typeof item.color === 'string' ? item.color : undefined,
+      icon: typeof item.icon === 'string' ? item.icon : undefined
+    })
+    : null
   const colorTag = isGroup && item.color
     ? (
       <span
@@ -91,7 +128,7 @@ function TreeListItem (props) {
   const groupTag = isGroup && (item.icon || item.color)
     ? (
       <ItemIcon
-        icon={item.icon}
+        icon={typeof item.icon === 'string' ? item.icon : undefined}
         color={item.color}
         size={12}
         fallback={colorTag}

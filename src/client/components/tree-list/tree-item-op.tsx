@@ -12,7 +12,9 @@ import {
   Dropdown,
   Popconfirm
 } from 'antd'
-import { useState } from 'react'
+import { useState, type MouseEvent } from 'react'
+import type { Bookmark, StoredBookmarkGroup } from '../../store/init-state'
+import type { TreeRowItem } from './tree-list-rows'
 import CopyBookmark from '../bookmark-form/copy-bookmark'
 import {
   defaultBookmarkGroupId
@@ -20,8 +22,22 @@ import {
 
 const e = window.translate
 
-export default function TreeItemOp (props) {
-  const [pendingDeleteItem, setPendingDeleteItem] = useState(null)
+type ItemClick = MouseEvent<globalThis.HTMLElement>
+type Item = Bookmark | StoredBookmarkGroup
+
+export interface TreeItemActions {
+  del: (item: Item, event?: ItemClick) => void
+  openAll: (item: StoredBookmarkGroup) => void
+  openMoveModal: (event: ItemClick, item: Item, isGroup: boolean) => void
+  editItem: (event: ItemClick, ...args: [item: StoredBookmarkGroup, isGroup: true] | [item: Bookmark, isGroup: false]) => void
+  addSubCat: (event: ItemClick, item: StoredBookmarkGroup) => void
+  duplicateItem: (event: ItemClick, item: Bookmark) => void
+}
+
+type Props = TreeItemActions & TreeRowItem & { staticList?: boolean }
+
+export default function TreeItemOp (props: Props) {
+  const [pendingDeleteItem, setPendingDeleteItem] = useState<Item | null>(null)
   const {
     item,
     isGroup,
@@ -41,33 +57,22 @@ export default function TreeItemOp (props) {
   const isDefaultGroup = item.id === defaultBookmarkGroupId
   const canShowSharedOps = !staticList && !isDefaultGroup
 
-  const handleDel = (event) => {
+  const handleDel = (event?: ItemClick) => {
     del(pendingDeleteItem || item, event)
     setPendingDeleteItem(null)
   }
 
-  const handleDeleteOpenChange = (open) => {
+  const handleDeleteOpenChange = (open: boolean) => {
     setPendingDeleteItem(open ? item : null)
   }
 
-  const handleOpenMoveModal = (event) => {
+  const handleOpenMoveModal = (event: ItemClick) => {
     openMoveModal(event, item, isGroup)
   }
 
-  const handleEditItem = (event) => {
-    editItem(event, item, isGroup)
-  }
-
-  const handleAddSubCat = (event) => {
-    addSubCat(event, item)
-  }
-
-  const handleDuplicateItem = (event) => {
-    duplicateItem(event, item)
-  }
-
-  const handleOpenAll = () => {
-    openAll(item)
+  const handleEditItem = (event: ItemClick) => {
+    if (isGroup) editItem(event, item, true)
+    else editItem(event, item, false)
   }
 
   const buttons = []
@@ -83,7 +88,7 @@ export default function TreeItemOp (props) {
       <FolderAddOutlined
         key='new-tree'
         title={`${e('new')} ${e('bookmarkCategory')}`}
-        onClick={handleAddSubCat}
+        onClick={event => addSubCat(event, item)}
       />
     )
   }
@@ -99,7 +104,7 @@ export default function TreeItemOp (props) {
             key: 'open-all-tree',
             icon: <FolderOpenOutlined />,
             label: e('openAll'),
-            onClick: handleOpenAll
+            onClick: () => openAll(item)
           }]
         }}
       >
@@ -118,7 +123,7 @@ export default function TreeItemOp (props) {
       <CopyOutlined
         key='duplicate-tree'
         title={e('duplicate')}
-        onClick={handleDuplicateItem}
+        onClick={event => duplicateItem(event, item)}
       />
     )
   }

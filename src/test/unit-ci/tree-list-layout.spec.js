@@ -9,7 +9,7 @@ let treeGroupPaddingPx
 let isTreeIndentCapped
 
 before(async () => {
-  const mod = await import('../../client/components/tree-list/tree-list-layout.js')
+  const mod = await import('../../client/components/tree-list/tree-list-layout.ts')
   treeLevelIndent = mod.treeLevelIndent
   maxTreeIndentSteps = mod.maxTreeIndentSteps
   treeIndentSteps = mod.treeIndentSteps

@@ -10,6 +10,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Checkbox, Empty, Flex, Tag } from 'antd'
 import { ExportOutlined } from '@ant-design/icons'
+import type { Bookmark, BookmarkId, StoreState } from '../../store/init-state'
+import { loadedBookmarkGroups } from '../bookmark-form/common/bookmark-group-tree-format'
 import Modal from '../common/modal'
 import download from '../../common/download'
 import time from '../../common/time'
@@ -23,13 +25,17 @@ import './export-bookmarks.styl'
 
 const e = window.translate
 
-function bookmarkMeta (bookmark) {
+interface Props {
+  request: NonNullable<StoreState['bookmarkExport']>
+}
+
+function bookmarkMeta (bookmark: Bookmark) {
   const type = getBookmarkType(bookmark)
   if (type === 'serial') {
-    return bookmark.path || ''
+    return typeof bookmark.path === 'string' ? bookmark.path : ''
   }
   if (type === 'web') {
-    return bookmark.url || ''
+    return typeof bookmark.url === 'string' ? bookmark.url : ''
   }
   if (type === 'local') {
     return bookmark.startDirectoryLocal || ''
@@ -39,7 +45,7 @@ function bookmarkMeta (bookmark) {
   return port ? `${address}:${port}` : address
 }
 
-export default function ExportBookmarksModal ({ request }) {
+export default function ExportBookmarksModal ({ request }: Props) {
   const { store } = window
   const [selected, setSelected] = useState(() => new Set(request.ids))
 
@@ -51,7 +57,7 @@ export default function ExportBookmarksModal ({ request }) {
   const bookmarks = store.bookmarks || []
   const rows = useMemo(() => {
     const byId = new Map(bookmarks.map(b => [b.id, b]))
-    return request.ids.map(id => byId.get(id)).filter(Boolean)
+    return request.ids.map(id => byId.get(id)).filter(bookmark => bookmark !== undefined)
   }, [bookmarks, request])
 
   const allChecked = rows.length > 0 && rows.every(b => selected.has(b.id))
@@ -60,7 +66,7 @@ export default function ExportBookmarksModal ({ request }) {
     store.bookmarkExport = null
   }
 
-  function toggle (id) {
+  function toggle (id: BookmarkId) {
     setSelected(prev => {
       const next = new Set(prev)
       if (next.has(id)) {
@@ -83,7 +89,7 @@ export default function ExportBookmarksModal ({ request }) {
     }
     const payload = buildBookmarkExportPayload(
       store.bookmarks,
-      store.bookmarkGroups,
+      loadedBookmarkGroups(store.bookmarkGroups),
       ids
     )
     const stamp = time(undefined, 'YYYY-MM-DD-HH-mm-ss')
@@ -140,7 +146,7 @@ export default function ExportBookmarksModal ({ request }) {
             {rows.map(bookmark => {
               const type = getBookmarkType(bookmark)
               const meta = bookmarkMeta(bookmark)
-              const label = bookmark.title || bookmark.host || bookmark.url || bookmark.id
+              const label = bookmark.title || bookmark.host || (typeof bookmark.url === 'string' && bookmark.url) || bookmark.id
               return (
                 // the row toggles, the checkbox stops the click from bubbling
                 // so it does not toggle twice
@@ -148,7 +154,7 @@ export default function ExportBookmarksModal ({ request }) {
                   align='center'
                   gap={8}
                   className='export-bookmarks-item pointer'
-                  key={bookmark.id}
+                  key={`${typeof bookmark.id}:${bookmark.id}`}
                   onClick={() => toggle(bookmark.id)}
                 >
                   <Checkbox

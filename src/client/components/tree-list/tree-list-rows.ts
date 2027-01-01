@@ -4,15 +4,65 @@ import {
   hasSearchKeywords,
   matchesSearchKeywords
 } from '../../common/search-keywords.ts'
+import type { Bookmark, BookmarkId, StoredBookmarkGroup } from '../../store/init-state'
+
+interface RowBase {
+  key: string
+  parentId: string
+  depth: number
+  path: readonly string[]
+}
+
+export interface TreeGroupRow extends RowBase {
+  isGroup: true
+  item: StoredBookmarkGroup & { description?: unknown }
+  ownerId?: BookmarkId
+  hasChildren: boolean
+  descendantCount?: number
+}
+
+export interface TreeBookmarkRow extends RowBase {
+  isGroup: false
+  item: Bookmark
+  ownerId: BookmarkId
+}
+
+export type TreeRow = TreeGroupRow | TreeBookmarkRow
+
+export type TreeRowItem = Pick<TreeGroupRow, 'isGroup' | 'item'> | Pick<TreeBookmarkRow, 'isGroup' | 'item'>
+
+interface GroupNode {
+  group: StoredBookmarkGroup
+  children: GroupNode[]
+}
+
+type SortDirection = 'asc' | 'desc' | null
+
+interface TreeOptions {
+  bookmarkGroups?: readonly (StoredBookmarkGroup | string)[] | null
+  defaultBookmarkGroupId?: BookmarkId
+  getBookmarkTitle: (item: Bookmark) => string
+  bookmarksMap: ReadonlyMap<BookmarkId, Bookmark>
+  expandedKeys?: readonly BookmarkId[]
+  keyword?: string
+  sortTitle?: SortDirection
+  sortHost?: SortDirection
+}
 
 // Prefix the row kind so numeric IDs cannot collide with arbitrary text IDs
 // in keyboard navigation, click selection or React's virtual list keys.
-export function getRowKey (id, isGroup) {
+export function getRowKey (id: BookmarkId | undefined, isGroup: boolean) {
   const kind = isGroup ? 'group' : 'bookmark'
   return typeof id === 'number' ? `numeric-${kind}:${id}` : `${kind}:${id}`
 }
 
-function bookmarkCompare (a, b, bookmarksMap, sortTitle, sortHost) {
+function bookmarkCompare (
+  a: BookmarkId,
+  b: BookmarkId,
+  bookmarksMap: TreeOptions['bookmarksMap'],
+  sortTitle?: SortDirection,
+  sortHost?: SortDirection
+) {
   const itemA = bookmarksMap.get(a)
   const itemB = bookmarksMap.get(b)
   if (!itemA || !itemB) {
@@ -37,7 +87,7 @@ function bookmarkCompare (a, b, bookmarksMap, sortTitle, sortHost) {
 }
 
 export function buildVisibleTreeRows ({
-  bookmarkGroups,
+  bookmarkGroups: table,
   defaultBookmarkGroupId,
   getBookmarkTitle,
   bookmarksMap,
@@ -45,19 +95,18 @@ export function buildVisibleTreeRows ({
   keyword,
   sortTitle,
   sortHost
-}) {
-  const rows = []
-  const matchedRowKeys = []
-  const visitedBookmarkIds = new Set()
+}: TreeOptions) {
+  const rows: TreeRow[] = []
+  const matchedRowKeys: string[] = []
+  const visitedBookmarkIds = new Set<BookmarkId>()
   const expandedKeySet = new Set(expandedKeys || [])
   const parsedKeyword = parseSearchKeywords(keyword)
   const hasFilter = hasSearchKeywords(parsedKeyword)
-  const bookmarkMatchCache = new Map()
+  const bookmarkMatchCache = new Map<BookmarkId, boolean>()
 
-  const bookmarkMatches = (bookmarkId) => {
-    if (bookmarkMatchCache.has(bookmarkId)) {
-      return bookmarkMatchCache.get(bookmarkId)
-    }
+  const bookmarkMatches = (bookmarkId: BookmarkId) => {
+    const cached = bookmarkMatchCache.get(bookmarkId)
+    if (cached !== undefined) return cached
     const item = bookmarksMap.get(bookmarkId)
     const matched = Boolean(
       item &&
@@ -73,8 +122,12 @@ export function buildVisibleTreeRows ({
 
   // Place shared groups before applying expansion or search, so collapsing
   // one branch cannot move a group into another branch's Open all selection.
-  const rootGroups = mapBookmarkGroupTree(bookmarkGroups || [], {
-    alwaysRootIds: [defaultBookmarkGroupId],
+  const bookmarkGroups = table ?? []
+  const groups = bookmarkGroups.every(group => typeof group !== 'string')
+    ? bookmarkGroups
+    : bookmarkGroups.filter(group => typeof group !== 'string')
+  const rootGroups = mapBookmarkGroupTree<StoredBookmarkGroup, GroupNode>(groups, {
+    alwaysRootIds: defaultBookmarkGroupId === undefined ? [] : [defaultBookmarkGroupId],
     mapGroup (group, children) {
       if (hasFilter && !children.length && !(group.bookmarkIds || []).some(bookmarkMatches)) {
         return null
@@ -87,12 +140,12 @@ export function buildVisibleTreeRows ({
   // tooltip shows it, which is what keeps a capped indent readable — a row at
   // the indent ceiling looks like a sibling of the level above it, the tooltip
   // still says where it actually lives.
-  const visitGroup = ({ group, children }, parent, path = []) => {
+  const visitGroup = ({ group, children }: GroupNode, parent?: TreeGroupRow, path: readonly string[] = []) => {
     const groupPath = group.title ? [...path, group.title] : path
 
     const index = rows.length
     const depth = (parent?.depth || 0) + 1
-    const row = {
+    const row: TreeGroupRow = {
       key: getRowKey(group.id, true),
       item: group,
       isGroup: true,

@@ -14,7 +14,7 @@ before(async () => {
   mapBookmarkGroupTree = mod.mapBookmarkGroupTree
   findBookmarkGroupParent = mod.findBookmarkGroupParent
   getGroupBookmarkIds = mod.getGroupBookmarkIds
-  const rows = await import('../../client/components/tree-list/tree-list-rows.js')
+  const rows = await import('../../client/components/tree-list/tree-list-rows.ts')
   buildVisibleTreeRows = rows.buildVisibleTreeRows
   getRowKey = rows.getRowKey
 })
@@ -262,6 +262,18 @@ describe('getGroupBookmarkIds', () => {
 })
 
 describe('sidebar group placement and Open all', () => {
+  test('a missing group table has no rows, including during search', () => {
+    for (const bookmarkGroups of [null, undefined]) {
+      const result = buildVisibleTreeRows({
+        bookmarkGroups,
+        bookmarksMap: new Map(),
+        getBookmarkTitle: item => item.title,
+        keyword: 'server'
+      })
+      assert.deepEqual(result, { rows: [], matchedRowKeys: [] })
+    }
+  })
+
   // Two entrances into the same cycle. Collapsing A must not make Y the
   // parent of X and turn Z into a sibling of X.
   const groups = [

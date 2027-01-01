@@ -1,3 +1,4 @@
+import type { UncheckedEndpoint } from '../models/profile'
 import type { CommandLine, PendingLaunch, StartupGlobals, WindowStorage } from './startup'
 import type { StoreConfig } from './platform'
 import type { ProfileName, ProfileTables, ProfileCommit, ProfileResult, ProfileSnapshot } from './profile-sync'
@@ -150,7 +151,7 @@ interface AsyncCommands {
   migrate(): unknown
   doUpgrade(): unknown
   initCommandLine(): CommandLine | false | undefined
-  loadSshConfig(): Record<string, unknown>[]
+  loadSshConfig(): UncheckedEndpoint[]
   lookup(host: string): string[]
   checkHost(host: string, port: string | number): { ok: boolean, ping: boolean, port: boolean, error?: string }
   listAgentIdentities(socket?: string): SshAgentListing | undefined

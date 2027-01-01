@@ -8,7 +8,7 @@ let getRootBookmarkGroups
 let toItems
 
 before(async () => {
-  const drop = await import('../../client/components/tree-list/tree-list-drop.js')
+  const drop = await import('../../client/components/tree-list/tree-list-drop.ts')
   groupDropRules = drop.groupDropRules
   resolveTreeDrop = drop.resolveTreeDrop
   applyTreeDrop = drop.applyTreeDrop

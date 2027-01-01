@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { editedSshAuthFields } from '../../common/ssh-auth-fields.ts'
+import type { UncheckedEndpoint } from '../../models/profile'
+import type { StoreState } from '../../store/init-state'
 import {
   Input
 } from 'antd'
@@ -12,7 +14,14 @@ import {
 
 const { TextArea } = Input
 
-export default function LoadSshConfigsItem (props) {
+interface Props {
+  item: StoreState['sshConfigs'][number]
+  index: number
+  onDelete: (index: number) => void
+  onUpdate: (index: number, item: UncheckedEndpoint) => void
+}
+
+export default function LoadSshConfigsItem (props: Props) {
   const { item, index, onDelete, onUpdate } = props
   const [isEditing, setIsEditing] = useState(false)
   const [editValue, setEditValue] = useState(JSON.stringify(item, null, 2))
@@ -20,7 +29,7 @@ export default function LoadSshConfigsItem (props) {
   const handleToggleEdit = function () {
     if (isEditing) {
       try {
-        const parsed = JSON.parse(editValue)
+        const parsed: unknown = JSON.parse(editValue)
         onUpdate(index, editedSshAuthFields(item, parsed))
       } catch (err) {
         console.error('Invalid JSON:', err)

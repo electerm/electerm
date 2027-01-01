@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react'
+import { useEffect } from 'react'
 import { Button } from 'antd'
+import type { StoreState } from '../../store/init-state'
 import { notification } from '../common/notification'
 import * as ls from '../../common/safe-local-storage'
 import {
@@ -23,7 +24,6 @@ function showNotification () {
   notification.info({
     message: e('loadSshConfigs'),
     duration: 0,
-    placement: 'bottom',
     key: 'sshConfigNotify',
     description: (
       <>
@@ -39,7 +39,9 @@ function showNotification () {
   })
 }
 
-export default function SshConfigLoadNotify (props) {
+type Props = Pick<StoreState, 'settingTab' | 'showModal' | 'sshConfigs'>
+
+export default function SshConfigLoadNotify (props: Props) {
   const { settingTab, showModal, sshConfigs } = props
 
   useEffect(() => {

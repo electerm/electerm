@@ -3,9 +3,13 @@
  */
 
 import React from 'react'
+import type { DataId, Identified } from '../../common/bookmark-types'
+import type { Bookmark, StoredBookmarkGroup } from '../../store/init-state'
+import type { BookmarkPanel } from '../../store/bookmark'
+import type { ClientStore } from '../../types/platform'
+import { normalizeIcon } from '../../common/icon-value.ts'
 import { Component } from 'manate/react/class-components'
 import { LoadingOutlined } from '@ant-design/icons'
-import { uniq, filter, pick } from 'lodash-es'
 import {
   maxBookmarkGroupTitleLength,
   defaultBookmarkGroupId,
@@ -14,19 +18,19 @@ import {
 } from '../../common/constants'
 import { getItemJSON, setItemJSON } from '../../common/safe-local-storage'
 import createName from '../../common/create-title'
-import { groupDropRules, resolveTreeDrop, applyTreeDrop } from './tree-list-drop.js'
+import { groupDropRules, resolveTreeDrop, applyTreeDrop, type TreeDragItem, type TreeDropRules } from './tree-list-drop.ts'
 import copy from 'json-deep-copy'
 import NewButtonsGroup from './bookmark-toolbar'
-import findBookmarkGroupId from '../../common/find-bookmark-group-id'
+import findBookmarkGroupId, { assignBookmarkGroup } from '../../common/find-bookmark-group-id.ts'
 import getInitItem from '../../common/init-setting-item'
 import uid from '../../common/uid'
-import { action } from 'manate'
+import { action as manateAction, type writeEmitter } from 'manate'
 import './tree-list.styl'
 import TreeListRow from './tree-list-row'
-import TreeListEditorOverlay from './tree-list-editor-overlay.jsx'
-import TreeSearch from './tree-search'
+import TreeListEditorOverlay, { type TreeEditor } from './tree-list-editor-overlay.tsx'
+import TreeSearch, { readTreeSort, type TreeSort } from './tree-search'
 import VirtualTreeList from './virtual-tree-list'
-import { buildVisibleTreeRows, getRowKey } from './tree-list-rows'
+import { buildVisibleTreeRows, getRowKey, type TreeRow } from './tree-list-rows'
 import { getRandomDefaultColor } from '../../common/rand-hex-color.ts'
 import {
   treeEditorRowHeight,
@@ -37,8 +41,50 @@ import {
 
 const treeDragType = 'application/x-electerm-tree-item'
 
-export default class ItemListTree extends Component {
-  constructor (props) {
+const action: typeof writeEmitter.action = manateAction
+type Click = React.MouseEvent<globalThis.HTMLElement>
+type Drag = React.DragEvent<globalThis.HTMLDivElement>
+type TitleInput = React.ChangeEvent<globalThis.HTMLInputElement>
+type TreeItem = Bookmark | StoredBookmarkGroup
+
+interface TreeProps extends Pick<ClientStore,
+  'bookmarkGroups' | 'bookmarks' | 'bookmarksMap' | 'expandedKeys' | 'leftSidePanelWidth' | 'initLoadingData'
+> {
+  type: 'bookmarks'
+  staticList?: boolean
+  activeItemId?: DataId
+  panel?: BookmarkPanel
+  autoFocus?: boolean
+  listStyle?: React.CSSProperties
+  onClickItem(item: Bookmark): void
+  onDoubleClickItem?(item: Bookmark): void
+}
+
+interface State {
+  ready: boolean
+  keyword: string
+  parentId: DataId
+  showNewBookmarkGroupForm: boolean
+  bookmarkGroupTitle: string
+  bookmarkGroupColor: string
+  bookmarkGroupIcon: string
+  categoryTitle: string
+  categoryColor: string
+  categoryIcon: string
+  categoryId: DataId
+  selectedRowKey: string
+  sort: TreeSort | null
+}
+
+export default class ItemListTree extends Component<TreeProps, State> {
+  declare listRef: React.RefObject<globalThis.HTMLDivElement | null>
+  declare timer?: ReturnType<typeof setTimeout>
+  declare parentId?: DataId
+  declare dragItem?: TreeDragItem | null
+  dropRules: TreeDropRules | null = null
+  declare dropTarget?: globalThis.HTMLElement | null
+
+  constructor (props: TreeProps) {
     super(props)
     this.state = {
       ready: false,
@@ -53,14 +99,12 @@ export default class ItemListTree extends Component {
       categoryIcon: '',
       categoryId: '',
       selectedRowKey: '',
-      sort: getItemJSON(treeSortLsKey, null)
+      sort: readTreeSort(getItemJSON(treeSortLsKey, null))
     }
     this.listRef = React.createRef()
   }
 
   onSubmit = false
-
-  onSubmitEdit = false
 
   componentDidMount () {
     this.timer = setTimeout(() => {
@@ -81,15 +125,7 @@ export default class ItemListTree extends Component {
     }
   }
 
-  onCancelMoveItem = () => {
-    this.setState({
-      openMoveModal: false,
-      moveItem: null,
-      moveItemIsGroup: false
-    })
-  }
-
-  onExpandKey = group => {
+  onExpandKey = (group: Identified) => {
     const {
       expandedKeys
     } = window.store
@@ -97,7 +133,7 @@ export default class ItemListTree extends Component {
     this.onExpand()
   }
 
-  onUnExpandKey = group => {
+  onUnExpandKey = (group: Identified) => {
     const {
       expandedKeys
     } = window.store
@@ -108,24 +144,24 @@ export default class ItemListTree extends Component {
       return
     }
     expandedKeys.splice(index, 1)
-    this.onExpand(expandedKeys)
+    this.onExpand()
   }
 
-  handleChange = keyword => {
+  handleChange = (keyword: string) => {
     this.setState({
       keyword: keyword.trim(),
       selectedRowKey: ''
     })
   }
 
-  handleSortChange = sort => {
+  handleSortChange = (sort: TreeSort | null) => {
     setItemJSON(treeSortLsKey, sort)
     this.setState({ sort })
   }
 
   // arrow keys / enter while the search box has focus: only the matching rows
   // are in play
-  handleKeyDown = (e) => {
+  handleKeyDown = (e: React.KeyboardEvent<globalThis.HTMLInputElement>) => {
     const { keyword } = this.state
     if (!keyword) return
     this.handleRowKeyDown(e, true)
@@ -133,9 +169,10 @@ export default class ItemListTree extends Component {
 
   // the same keys once the list itself has focus (a click anywhere in it gives
   // it focus), now over every visible row, categories included
-  handleListKeyDown = (e) => {
+  handleListKeyDown = (e: React.KeyboardEvent<globalThis.HTMLDivElement>) => {
     // the inline category/group editor is rendered inside the list, typing in it
     // must never be read as navigation
+    if (!(e.target instanceof globalThis.HTMLElement)) return
     const { tagName, isContentEditable } = e.target
     if (
       tagName === 'INPUT' ||
@@ -149,7 +186,7 @@ export default class ItemListTree extends Component {
     this.handleRowKeyDown(e, false)
   }
 
-  handleRowKeyDown = (e, matchesOnly) => {
+  handleRowKeyDown = (e: React.KeyboardEvent, matchesOnly: boolean) => {
     // Typing will filter the tree on change. Don't scan the previous query too.
     if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return
     const { rows, matchedRowKeys } = this.getVisibleTreeData()
@@ -193,7 +230,7 @@ export default class ItemListTree extends Component {
 
   // enter on a category toggles it, exactly like a click on the row does; enter
   // on a bookmark opens it
-  activateRow = row => {
+  activateRow = (row?: TreeRow) => {
     if (!row) {
       return
     }
@@ -213,7 +250,7 @@ export default class ItemListTree extends Component {
     }
   }
 
-  scrollRowIntoView = (rows, rowKey) => {
+  scrollRowIntoView = (rows: readonly TreeRow[], rowKey: string) => {
     const listWrap = this.listRef.current
     if (!listWrap) {
       return
@@ -237,7 +274,7 @@ export default class ItemListTree extends Component {
   getVisibleTreeData = () => {
     const sort = this.state.sort
     // store.config returns a deep copy. Share one snapshot for this search.
-    let titleConfig
+    let titleConfig: ClientStore['config'] | undefined
     return buildVisibleTreeRows({
       bookmarkGroups: this.props.bookmarkGroups,
       defaultBookmarkGroupId,
@@ -262,12 +299,6 @@ export default class ItemListTree extends Component {
     })
   }
 
-  handleCancelNewSub = () => {
-    this.setState({
-      bookmarkGroupSubParentId: ''
-    })
-  }
-
   handleCancelEdit = () => {
     this.setState({
       categoryId: '',
@@ -277,7 +308,7 @@ export default class ItemListTree extends Component {
     })
   }
 
-  handleChangeEdit = e => {
+  handleChangeEdit = (e: TitleInput) => {
     let { value } = e.target
     if (value.length > maxBookmarkGroupTitleLength) {
       value = value.slice(0, maxBookmarkGroupTitleLength)
@@ -299,7 +330,7 @@ export default class ItemListTree extends Component {
     }
     const { bookmarkGroups } = window.store
     const obj = bookmarkGroups.find(
-      bg => bg.id === categoryId
+      (bg): bg is StoredBookmarkGroup => typeof bg !== 'string' && bg.id === categoryId
     )
     if (!obj) {
       return this.handleCancelEdit()
@@ -320,11 +351,7 @@ export default class ItemListTree extends Component {
     })
   }
 
-  onClick = () => {
-
-  }
-
-  openMoveModal = (e, item, isGroup) => {
+  openMoveModal = (e: Click, item: TreeItem, isGroup: boolean) => {
     e.stopPropagation()
     window.store.storeAssign({
       openMoveModal: true,
@@ -333,7 +360,7 @@ export default class ItemListTree extends Component {
     })
   }
 
-  handleChangeBookmarkGroupTitle = e => {
+  handleChangeBookmarkGroupTitle = (e: TitleInput) => {
     let { value } = e.target
     if (value.length > maxBookmarkGroupTitleLength) {
       value = value.slice(0, maxBookmarkGroupTitleLength)
@@ -343,25 +370,25 @@ export default class ItemListTree extends Component {
     })
   }
 
-  handleChangeBookmarkGroupColor = color => {
+  handleChangeBookmarkGroupColor = (color: string) => {
     this.setState({
       bookmarkGroupColor: color
     })
   }
 
-  handleChangeBookmarkGroupIcon = icon => {
+  handleChangeBookmarkGroupIcon = (icon: string) => {
     this.setState({
       bookmarkGroupIcon: icon
     })
   }
 
-  handleChangeCategoryColor = color => {
+  handleChangeCategoryColor = (color: string) => {
     this.setState({
       categoryColor: color
     })
   }
 
-  handleChangeCategoryIcon = icon => {
+  handleChangeCategoryIcon = (icon: string) => {
     this.setState({
       categoryIcon: icon
     })
@@ -383,7 +410,7 @@ export default class ItemListTree extends Component {
       showNewBookmarkGroupForm: false
     }, () => {
       this.onSubmit = false
-      const newGroup = {
+      const newGroup: StoredBookmarkGroup = {
         id: uid(),
         title: this.state.bookmarkGroupTitle,
         bookmarkIds: []
@@ -414,7 +441,7 @@ export default class ItemListTree extends Component {
     const id = this.parentId
     this.onSubmit = false
     const { bookmarkGroups } = window.store
-    const newCat = {
+    const newCat: StoredBookmarkGroup = {
       id: uid(),
       title: this.state.bookmarkGroupTitle,
       level: 2,
@@ -428,7 +455,7 @@ export default class ItemListTree extends Component {
     }
     bookmarkGroups.unshift(newCat)
     const cat = bookmarkGroups.find(
-      d => d.id === id
+      (d): d is StoredBookmarkGroup => typeof d !== 'string' && d.id === id
     )
     if (!cat) {
       return
@@ -449,10 +476,10 @@ export default class ItemListTree extends Component {
     }, this.scrollTreeToTop)
   }
 
-  del = (item, e) => {
-    e.stopPropagation()
+  del = (item: TreeItem, e?: Click) => {
+    e?.stopPropagation()
     const { store } = window
-    if (item.bookmarkIds) {
+    if ('bookmarkIds' in item && item.bookmarkIds) {
       return store.delBookmarkGroup(item)
     }
     store.onDelItem(item, this.props.type)
@@ -470,7 +497,7 @@ export default class ItemListTree extends Component {
     this.closeNewGroupForm()
   }
 
-  onSelect = (id, isGroup) => {
+  onSelect = (id: DataId, isGroup: boolean) => {
     // let the arrow keys carry on from the row that was just clicked
     this.setState({
       selectedRowKey: getRowKey(id, isGroup)
@@ -491,7 +518,7 @@ export default class ItemListTree extends Component {
 
   // `act` overrides what a selection does; only the Enter path passes it, so a
   // click keeps whatever meaning the consumer gave onClickItem.
-  selectBookmarkById = (id, act) => {
+  selectBookmarkById = (id: DataId, act?: TreeProps['onDoubleClickItem']) => {
     const { store } = window
     store.storeAssign({
       currentBookmarkGroupId: findBookmarkGroupId(store.bookmarkGroups, id)
@@ -505,7 +532,7 @@ export default class ItemListTree extends Component {
     }
   }
 
-  handleDoubleClick = (id) => {
+  handleDoubleClick = (id: DataId) => {
     // Read the latest bookmark by its original typed ID, even for a memoized row.
     if (this.props.onDoubleClickItem) this.selectBookmarkById(id, this.props.onDoubleClickItem)
   }
@@ -525,22 +552,21 @@ export default class ItemListTree extends Component {
     )
   }
 
-  editItem = (e, item, isGroup) => {
+  editItem = (e: Click, ...[item, isGroup]: [StoredBookmarkGroup, true] | [Bookmark, false]) => {
     e.stopPropagation()
     if (isGroup) {
       this.setState({
         categoryTitle: '' + item.title,
-        categoryColor: item.color || '',
-        categoryIcon: item.icon || '',
-        categoryId: item.id,
-        bookmarkGroupSubParentId: ''
+        categoryColor: typeof item.color === 'string' ? item.color : '',
+        categoryIcon: normalizeIcon(item.icon),
+        categoryId: item.id
       })
     } else {
       window.store.openBookmarkEdit(item)
     }
   }
 
-  addSubCat = (e, item) => {
+  addSubCat = (e: Click, item: Identified) => {
     this.setState(old => {
       return {
         showNewBookmarkGroupForm: true,
@@ -553,20 +579,20 @@ export default class ItemListTree extends Component {
     window.store.expandedKeys.push(item.id)
   }
 
-  openAll = (item) => {
+  openAll = (item: Identified) => {
     window.store.openAllBookmarkInCategory(item, this.props.panel)
   }
 
-  onDragStart = (e, source) => {
+  onDragStart = (e: Drag, source: TreeDragItem) => {
     // The browser protects getData() during dragover, so keep the source
     // available to this tree while it previews the drop.
     this.dragItem = source
     this.dropRules = source.isGroup ? groupDropRules(window.store.bookmarkGroupTree, source.id) : null
-    e.dataTransfer.setData(treeDragType, this.dragItem.id)
+    e.dataTransfer.setData(treeDragType, String(source.id))
     e.dataTransfer.effectAllowed = 'move'
   }
 
-  getDrop = (e, target) => {
+  getDrop = (e: Drag, target: TreeDragItem) => {
     if (!this.dragItem || !e.dataTransfer.types.includes(treeDragType)) {
       return null
     }
@@ -589,7 +615,7 @@ export default class ItemListTree extends Component {
     this.dropTarget = null
   }
 
-  onDragOver = (e, target) => {
+  onDragOver = (e: Drag, target: TreeDragItem) => {
     const drop = this.getDrop(e, target)
     this.clearDropIndicator()
     if (!this.dragItem) return
@@ -602,8 +628,8 @@ export default class ItemListTree extends Component {
 
   onDragEnter = this.onDragOver
 
-  onDragLeave = e => {
-    if (this.dropTarget === e.currentTarget && !e.currentTarget.contains(e.relatedTarget)) {
+  onDragLeave = (e: Drag) => {
+    if (this.dropTarget === e.currentTarget && (!(e.relatedTarget instanceof globalThis.Node) || !e.currentTarget.contains(e.relatedTarget))) {
       this.clearDropIndicator()
     }
   }
@@ -614,7 +640,7 @@ export default class ItemListTree extends Component {
     this.dropRules = null
   }
 
-  onDrop = action((e, target) => {
+  onDrop = action((e: Drag, target: TreeDragItem) => {
     e.preventDefault()
     const drop = this.getDrop(e, target)
     this.handleDragEnd()
@@ -623,70 +649,49 @@ export default class ItemListTree extends Component {
     if (!drop.source.isGroup) this.handleSortChange(null)
   })
 
-  duplicateItem = (e, item) => {
+  duplicateItem = (e: Click, item: Bookmark) => {
     e.stopPropagation()
-    const { addItem } = window.store
-    const { bookmarkGroups } = this.props
+    const { store } = window
+    const { bookmarkGroups } = store
+    if (!bookmarkGroups.every(group => typeof group !== 'string')) return
 
     const newbookmark = copy(item)
     newbookmark.id = uid()
-    const bookmarkWithSameTitle = this.findBookmarkByTitle(this.props.bookmarks, item)
-    let deplicateIndex
-    if (bookmarkWithSameTitle.length === 1) {
-      deplicateIndex = 1
-    } else {
-      deplicateIndex = bookmarkWithSameTitle.length
+    const title = String(item.title)
+    let count = 0
+    for (const bookmark of this.props.bookmarks) {
+      if (bookmark.host === item.host && bookmark.port === item.port &&
+        (bookmark.title || '').includes(title)) count++
     }
-    newbookmark.title = item.title + '(' + deplicateIndex + ')'
+    newbookmark.title = title + '(' + count + ')'
     const categoryId = findBookmarkGroupId(bookmarkGroups, item.id)
     window.store.storeAssign({
       currentBookmarkGroupId: categoryId
     })
-    // add bookmark to store
-    addItem(newbookmark, settingMap.bookmarks)
-    // update bookmark groups
-    this.updateBookmarkGroups(
-      newbookmark,
-      categoryId
-    )
+    store.addItem(newbookmark, settingMap.bookmarks)
+    assignBookmarkGroup(bookmarkGroups, newbookmark.id, categoryId, store.createDefaultBookmarkGroup)
     this.props.onClickItem(newbookmark)
   }
 
-  updateBookmarkGroups = (bookmark, categoryId) => {
-    const {
-      bookmarkGroups
-    } = window.store
-    let index = bookmarkGroups.findIndex(
-      bg => bg.id === categoryId
-    )
-    if (index < 0) {
-      index = bookmarkGroups.findIndex(
-        bg => bg.id === defaultBookmarkGroupId
-      )
-    }
-    const bid = bookmark.id
-    const bg = bookmarkGroups[index]
-    if (!bg.bookmarkIds.includes(bid)) {
-      bg.bookmarkIds.unshift(bid)
-    }
-    bg.bookmarkIds = uniq(bg.bookmarkIds)
-    bookmarkGroups.forEach((bg, i) => {
-      if (i === index) {
-        return
-      }
-      bg.bookmarkIds = bg.bookmarkIds.filter(
-        g => g !== bid
-      )
-    })
+  // The virtual list calls renderVirtualRow for every visible row on scroll.
+  // Reuse this bundle of stable callbacks across rows and renders.
+  private readonly rowHandlers = {
+    del: this.del,
+    openAll: this.openAll,
+    openMoveModal: this.openMoveModal,
+    editItem: this.editItem,
+    addSubCat: this.addSubCat,
+    onSelect: this.onSelect,
+    handleDoubleClick: this.handleDoubleClick,
+    duplicateItem: this.duplicateItem,
+    onDragStart: this.onDragStart,
+    onDrop: this.onDrop,
+    onDragEnter: this.onDragEnter,
+    onDragLeave: this.onDragLeave,
+    onDragOver: this.onDragOver
   }
 
-  findBookmarkByTitle = (bookmarks, oldBookmark) => {
-    return filter(bookmarks, bookmark => {
-      return (bookmark.title || '').includes(oldBookmark.title) && bookmark.host === oldBookmark.host && bookmark.port === oldBookmark.port
-    })
-  }
-
-  renderVirtualRow = (row, editor) => {
+  renderVirtualRow = (row: TreeRow, editor: TreeEditor | null) => {
     const { keyword } = this.state
     const { expandedKeys } = this.props
     return (
@@ -698,24 +703,7 @@ export default class ItemListTree extends Component {
         selectedRowKey={this.state.selectedRowKey}
         staticList={this.props.staticList}
         leftSidePanelWidth={this.props.leftSidePanelWidth}
-        {...pick(
-          this,
-          [
-            'del',
-            'openAll',
-            'openMoveModal',
-            'editItem',
-            'addSubCat',
-            'onSelect',
-            'handleDoubleClick',
-            'duplicateItem',
-            'onDragStart',
-            'onDrop',
-            'onDragEnter',
-            'onDragLeave',
-            'onDragOver'
-          ]
-        )}
+        {...this.rowHandlers}
         handleExpand={this.onExpandKey}
         handleUnExpand={this.onUnExpandKey}
         isHidden={editor?.hideRowKey === row.key}
@@ -723,7 +711,7 @@ export default class ItemListTree extends Component {
     )
   }
 
-  getEditorOverlayState = (rows) => {
+  getEditorOverlayState = (rows: readonly TreeRow[]): TreeEditor | null => {
     const {
       categoryColor,
       categoryIcon,
@@ -744,7 +732,7 @@ export default class ItemListTree extends Component {
       const row = rows[rowIndex]
       return {
         top: rowIndex * treeRowHeight,
-        // same capped offset as the row it edits (tree-list-layout.js)
+        // same capped offset as the row it edits (tree-list-layout.ts)
         left: treeGroupPaddingPx(row.depth),
         title: categoryTitle,
         color: categoryColor,
@@ -805,7 +793,7 @@ export default class ItemListTree extends Component {
     }
   }
 
-  renderVirtualTreeContent = (rows, editor) => {
+  renderVirtualTreeContent = (rows: TreeRow[], editor: TreeEditor | null) => {
     return (
       <VirtualTreeList
         items={rows}
@@ -817,12 +805,12 @@ export default class ItemListTree extends Component {
     )
   }
 
-  renderEditorOverlay = (editor) => {
+  renderEditorOverlay = (editor: TreeEditor | null) => {
     return <TreeListEditorOverlay editor={editor} />
   }
 
   handleExport = () => {
-    document.querySelector('.download-bookmark-icon')?.click()
+    document.querySelector<globalThis.HTMLElement>('.download-bookmark-icon')?.click()
   }
 
   handleSshConfigs = () => {
