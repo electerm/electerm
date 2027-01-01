@@ -43,7 +43,7 @@ export const logMixin = {
     const filePath = await this.openLogSaveDialog('saveTerminalLogToFile')
     // The session may have ended during the native dialog. A missing buffer
     // must never truncate the target, but a live empty buffer is a valid log.
-    if (!filePath || this.onClose || !this.pid || !window.fs.writeFile) return
+    if (!filePath || this.onClose || !window.fs.writeFile) return
     const content = this.getTerminalBufferText()
     if (content === undefined) return
     try {
@@ -54,10 +54,13 @@ export const logMixin = {
       return
     }
     if (this.onClose) return
-    const { addTimeStampToTermLog } = this.state
-    startTerminalLogFile(this.pid, filePath, addTimeStampToTermLog).catch(window.store.onError)
-    const { path: logPath, name: logFileName } = getFolderFromFilePath(filePath, false)
-    this.syncTermInfo({ saveTerminalLogToFile: true, logPath, logFileName })
+    // Restored scrollback is available even if reconnecting never succeeded.
+    if (this.pid && !this.state.sessionStopped) {
+      const { addTimeStampToTermLog } = this.state
+      startTerminalLogFile(this.pid, filePath, addTimeStampToTermLog).catch(window.store.onError)
+      const { path: logPath, name: logFileName } = getFolderFromFilePath(filePath, false)
+      this.syncTermInfo({ saveTerminalLogToFile: true, logPath, logFileName })
+    }
     notification.success({
       message: e('saveTerminalLogToFile'),
       description: <ShowItem to={filePath}>{filePath}</ShowItem>,
@@ -67,7 +70,7 @@ export const logMixin = {
 
   async onRecord () {
     const filePath = await this.openLogSaveDialog('record')
-    if (!filePath || this.onClose || !this.pid || !this.term) {
+    if (!filePath || this.onClose || this.state.sessionStopped || !this.pid || !this.term) {
       return
     }
     const { addTimeStampToTermLog } = this.state

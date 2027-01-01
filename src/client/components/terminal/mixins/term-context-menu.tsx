@@ -158,6 +158,7 @@ export const contextMenuMixin = {
       },
       {
         key: recording ? 'onStopRecord' : 'onRecord',
+        disabled: !recording && (!this.pid || this.state.sessionStopped),
         icon: recording ? <iconsMap.StopOutlined /> : <iconsMap.PlayCircleFilled />,
         label: e(recording ? 'stopRecord' : 'record')
       }

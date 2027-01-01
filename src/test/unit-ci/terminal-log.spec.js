@@ -68,3 +68,21 @@ test('a failed log write does not start recording or report success', async t =>
   assert.equal(start.mock.callCount(), 0)
   assert.equal(success.mock.callCount(), 0)
 })
+
+test('a restored screen can be saved even when the new connection never opened', async t => {
+  const { pane, writeFile, start, success, confirm } = await fixture(t)
+  delete pane.pid
+  pane.state.sessionStopped = true
+  pane.term.buffer.active = {
+    length: 1,
+    getLine: () => ({ translateToString: () => 'restored text' })
+  }
+  const pending = pane.onSaveTerminalLog()
+  confirm()
+  await pending
+  assert.equal(writeFile.mock.callCount(), 1)
+  assert.equal(writeFile.mock.calls[0].arguments[1], 'restored text')
+  assert.equal(start.mock.callCount(), 0)
+  assert.equal(pane.syncTermInfo.mock.callCount(), 0)
+  assert.equal(success.mock.callCount(), 1)
+})
