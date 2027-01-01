@@ -39,7 +39,7 @@ function worker (host, settings) {
 }
 
 test('theme hooks compose in mount order, validate colors and roll back independently', async () => {
-  const { createWidgetThemeHost } = await import('../../client/common/widget-theme.js')
+  const { createWidgetThemeHost } = await import('../../client/common/widget-theme.ts')
   const results = []
   const host = createWidgetThemeHost(theme => results.push(theme))
   const first = worker(host, { background: '#123456' })
@@ -79,7 +79,7 @@ test('theme hooks compose in mount order, validate colors and roll back independ
 })
 
 test('hooks see rgba terminal colors and can reuse them without changing opaque backgrounds', async () => {
-  const { createWidgetThemeHost } = await import('../../client/common/widget-theme.js')
+  const { createWidgetThemeHost } = await import('../../client/common/widget-theme.ts')
   const results = []
   const host = createWidgetThemeHost(theme => results.push(theme))
   const client = worker(host)
@@ -99,7 +99,7 @@ test('hooks see rgba terminal colors and can reuse them without changing opaque 
 })
 
 test('stale, unrelated and stopped workers cannot commit a theme', async () => {
-  const { createWidgetThemeHost } = await import('../../client/common/widget-theme.js')
+  const { createWidgetThemeHost } = await import('../../client/common/widget-theme.ts')
   const results = []
   const host = createWidgetThemeHost(theme => results.push(theme))
   const active = worker(host)
@@ -121,7 +121,7 @@ test('stale, unrelated and stopped workers cannot commit a theme', async () => {
 })
 
 test('a timed out hook does not block later widgets', { timeout: 2000 }, async () => {
-  const { createWidgetThemeHost } = await import('../../client/common/widget-theme.js')
+  const { createWidgetThemeHost } = await import('../../client/common/widget-theme.ts')
   const finished = Promise.withResolvers()
   const host = createWidgetThemeHost(finished.resolve, 20)
   const slow = worker(host)

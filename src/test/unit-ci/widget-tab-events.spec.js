@@ -6,7 +6,7 @@ test('tab subscriptions receive only public fields and close tabs in their own w
   const closed = new EventEmitter()
   global.window = { et: { isWin: true }, store: { delTab: id => closed.emit('close', id) } }
   t.after(() => { delete global.window })
-  const { publishTabEvent, widgetTabChannel } = await import('../../client/common/widget-tab-events.js')
+  const { publishTabEvent, widgetTabChannel } = await import('../../client/common/widget-tab-events.ts')
   const channel = widgetTabChannel()
   t.after(() => channel.dispose())
   const tab = {
@@ -58,7 +58,7 @@ test('tab subscriptions receive only public fields and close tabs in their own w
 
 test('bookmark selections emit an event for each opened tab with its picker context', { timeout: 3000 }, async t => {
   const { default: bookmarks } = await import('../../client/store/bookmark.js')
-  const { widgetTabChannel } = await import('../../client/common/widget-tab-events.js')
+  const { widgetTabChannel } = await import('../../client/common/widget-tab-events.ts')
   const store = {
     ...bookmarks,
     onSelectBookmark (id) {
@@ -85,7 +85,7 @@ test('bookmark selections emit an event for each opened tab with its picker cont
 })
 
 test('widget events can dismiss only a live panel instance', { timeout: 3000 }, async t => {
-  const { publishWidgetEvent, registerWidgetPanel, widgetTabChannel } = await import('../../client/common/widget-tab-events.js')
+  const { publishWidgetEvent, registerWidgetPanel, widgetTabChannel } = await import('../../client/common/widget-tab-events.ts')
   const channel = widgetTabChannel()
   t.after(() => channel.dispose())
   let port

@@ -8,15 +8,74 @@
  * an extensionless relative import would fail there.
  */
 
-const LOCALE_RE = /^[a-z]{2}_[a-z]{2}$/
-const TEXT_KEYS = ['name', 'description', 'submitLabel']
-const CONFIG_KEYS = ['label', 'description', 'placeholder']
+import type { WidgetField } from './widget-form-memory-utils'
 
-function clipped (value, max) {
+const LOCALE_RE = /^[a-z]{2}_[a-z]{2}$/
+const TEXT_KEYS = ['name', 'description', 'submitLabel'] as const
+const CONFIG_KEYS = ['label', 'description', 'placeholder'] as const
+
+type WidgetText = Partial<Record<typeof TEXT_KEYS[number], string>>
+type ConfigText = Partial<Record<typeof CONFIG_KEYS[number], string>>
+type Dictionary<T> = Partial<Record<string, T>>
+
+interface ConfigTranslation extends ConfigText {
+  choices?: Dictionary<string>
+}
+
+interface WidgetTranslation extends WidgetText {
+  configs?: Dictionary<ConfigTranslation>
+}
+
+type WidgetI18n = Dictionary<WidgetTranslation>
+
+interface WidgetChoice {
+  value: string
+  label: string
+}
+
+interface WidgetConfig extends WidgetField, ConfigText {
+  choices?: readonly WidgetChoice[]
+}
+
+interface WidgetInfo extends WidgetText {
+  configs?: readonly WidgetConfig[]
+  i18n?: WidgetI18n
+}
+
+// Localization can replace text literals. Preserve field-specific metadata,
+// required properties and the positions of each config and choice.
+type Translated<T> = string | Extract<T, undefined>
+type LocalizedChoice<T> = {
+  [K in keyof T]: K extends 'label' ? Translated<T[K]> : T[K]
+}
+type LocalizedChoices<T> = { [I in keyof T]: LocalizedChoice<T[I]> }
+
+type LocalizedConfig<T> = {
+  [K in keyof T]: K extends keyof ConfigText ? Translated<T[K]>
+    : K extends 'choices' ? LocalizedChoices<T[K]> : T[K]
+} & ConfigText
+type LocalizedConfigs<T> = { [I in keyof T]: LocalizedConfig<T[I]> }
+
+type LocalizedWidget<T> = {
+  [K in keyof T]: K extends keyof WidgetText ? Translated<T[K]>
+    : K extends 'configs' ? LocalizedConfigs<T[K]> : T[K]
+} & WidgetText
+
+interface RegistryText {
+  name: string
+  description: string
+  i18n?: WidgetI18n
+}
+
+function isRecord (value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function clipped (value: unknown, max: number) {
   return typeof value === 'string' && value ? value.slice(0, max) : ''
 }
 
-export function normalizeLang (lang) {
+export function normalizeLang (lang: unknown) {
   const value = typeof lang === 'string' ? lang.trim().toLowerCase().replace(/-/g, '_') : ''
   return LOCALE_RE.test(value) ? value : 'en_us'
 }
@@ -28,7 +87,9 @@ export function currentLang () {
   )
 }
 
-function textOf (dict, key, fallback) {
+function textOf<K extends string, T extends string | undefined> (
+  dict: Partial<Record<K, string>> | undefined, key: K, fallback: T
+) {
   const value = dict && dict[key]
   return typeof value === 'string' && value ? value : fallback
 }
@@ -37,39 +98,39 @@ function textOf (dict, key, fallback) {
  * The registry is untrusted input: keep only the fields the host actually
  * renders, with the same limits the main process uses for local manifests.
  */
-export function sanitizeWidgetI18n (value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+export function sanitizeWidgetI18n (value: unknown): WidgetI18n {
+  if (!isRecord(value)) {
     return {}
   }
-  const out = {}
+  const out: WidgetI18n = {}
   for (const lang of Object.keys(value)) {
     const raw = value[lang]
-    if (!LOCALE_RE.test(lang) || !raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    if (!LOCALE_RE.test(lang) || !isRecord(raw)) {
       continue
     }
-    const item = {}
+    const item: WidgetTranslation = {}
     for (const key of TEXT_KEYS) {
       const text = clipped(raw[key], key === 'description' ? 2000 : 300)
       if (text) {
         item[key] = text
       }
     }
-    if (raw.configs && typeof raw.configs === 'object' && !Array.isArray(raw.configs)) {
-      const configs = {}
+    if (isRecord(raw.configs)) {
+      const configs: Dictionary<ConfigTranslation> = {}
       for (const name of Object.keys(raw.configs)) {
         const conf = raw.configs[name]
-        if (!conf || typeof conf !== 'object' || Array.isArray(conf)) {
+        if (!isRecord(conf)) {
           continue
         }
-        const patch = {}
+        const patch: ConfigTranslation = {}
         for (const key of CONFIG_KEYS) {
           const text = clipped(conf[key], 2000)
           if (text) {
             patch[key] = text
           }
         }
-        if (conf.choices && typeof conf.choices === 'object' && !Array.isArray(conf.choices)) {
-          const choices = {}
+        if (isRecord(conf.choices)) {
+          const choices: Dictionary<string> = {}
           for (const val of Object.keys(conf.choices)) {
             const label = clipped(conf.choices[val], 200)
             if (label) {
@@ -95,7 +156,7 @@ export function sanitizeWidgetI18n (value) {
   return out
 }
 
-function translationFor (i18n, lang) {
+function translationFor (i18n: WidgetI18n | undefined, lang: string) {
   if (!i18n || typeof i18n !== 'object') {
     return null
   }
@@ -104,21 +165,23 @@ function translationFor (i18n, lang) {
 }
 
 /** A copy: mutating a widget returned by the host would mutate the store. */
-export function localizeWidgetInfo (info, lang = currentLang()) {
+export function localizeWidgetInfo<T extends WidgetInfo> (
+  info: T, lang = currentLang()
+): LocalizedWidget<T> {
   if (!info || typeof info !== 'object') {
     return info
   }
   const patch = translationFor(info.i18n, lang)
   if (!patch) {
-    return info
+    return info as LocalizedWidget<T>
   }
   const res = { ...info }
   for (const key of TEXT_KEYS) {
     res[key] = textOf(patch, key, info[key])
   }
   if (Array.isArray(info.configs) && patch.configs && typeof patch.configs === 'object') {
-    res.configs = info.configs.map(config => {
-      const tr = patch.configs[config.name]
+    res.configs = info.configs.map((config: WidgetConfig) => {
+      const tr = patch.configs![config.name]
       if (!tr || typeof tr !== 'object') {
         return config
       }
@@ -127,7 +190,7 @@ export function localizeWidgetInfo (info, lang = currentLang()) {
         next[key] = textOf(tr, key, config[key])
       }
       if (Array.isArray(config.choices) && tr.choices && typeof tr.choices === 'object') {
-        next.choices = config.choices.map(choice => ({
+        next.choices = config.choices.map((choice: WidgetChoice) => ({
           ...choice,
           label: textOf(tr.choices, choice.value, choice.label)
         }))
@@ -135,11 +198,13 @@ export function localizeWidgetInfo (info, lang = currentLang()) {
       return next
     })
   }
-  return res
+  return res as LocalizedWidget<T>
 }
 
 /** Registry rows only show name and description, not the config form. */
-export function localizeRegistryWidget (record, lang = currentLang()) {
+export function localizeRegistryWidget<T extends RegistryText> (
+  record: T, lang = currentLang()
+): Omit<T, 'name' | 'description'> & RegistryText {
   if (!record || typeof record !== 'object') {
     return record
   }

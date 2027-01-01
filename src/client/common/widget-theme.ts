@@ -1,11 +1,28 @@
 import { defaultTheme } from './theme-defaults.ts'
 import { resolveTheme } from './resolve-theme.ts'
 
+export type WidgetSettings = Record<string, string | number | boolean>
+type Theme = ReturnType<typeof resolveTheme>
+type BaseTheme = Parameters<typeof resolveTheme>[0] & { id?: string }
+type ThemePatch = Partial<Record<keyof Theme, Record<string, unknown>>>
+type ThemeDetail = Theme & { id?: string, settings: WidgetSettings }
+type Finish = (patch?: ThemePatch) => void
+
+interface ThemePort {
+  postMessage(message: { method: 'applyTheme', hook: number, request: number, detail: ThemeDetail }): void
+}
+
+// Messages forwarded by the widget asset frame to the renderer.
+export type WidgetMessage =
+  | { method: 'closeTab' | 'closePanel', id: string, hook?: never }
+  | { method: 'themeResult', request: number, patch?: ThemePatch }
+  | { method: 'subscribeTheme' | 'unsubscribeTheme', hook: number }
+
 const fields = defaultTheme()
 const hex = /^#(?:[\da-f]{3}|[\da-f]{6})$/i
 const rgba = /^rgba\((\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3}),\s*(?:0|0?\.\d+|1)\)$/
 
-function validColor (group, key, value) {
+function validColor (group: keyof Theme, key: string, value: unknown): value is string {
   if (typeof value !== 'string' || value.length > 64) return false
   if (hex.test(value)) return true
   // The theme editor supports rgba for terminal colors. Keep the visible
@@ -17,8 +34,8 @@ function validColor (group, key, value) {
 
 // Only the colour keys of a theme cross the worker boundary. In particular,
 // never spread worker-supplied keys or arbitrary CSS into the app stylesheet.
-function colors (group, source) {
-  const result = {}
+function colors (group: keyof Theme, source?: Record<string, unknown>) {
+  const result: Record<string, string> = {}
   for (const key of Object.keys(fields[group])) {
     const value = source?.[key]
     if (validColor(group, key, value)) result[key] = value
@@ -28,17 +45,17 @@ function colors (group, source) {
 
 // One chain per window. Register ports in instance order, before loading the
 // workers: their scripts can finish loading in a different order.
-export function createWidgetThemeHost (commit, timeout = 500) {
-  const clients = new Map()
-  let base
+export function createWidgetThemeHost (commit: (theme: Theme | null) => void, timeout = 500) {
+  const clients = new Map<ThemePort, { hooks: Set<number>, settings: WidgetSettings }>()
+  let base: BaseTheme | undefined
   let generation = 0
   let serial = 0
-  let pending
+  let pending: { port: ThemePort, request: number, finish: Finish } | null
 
-  function ask (port, hook, detail) {
-    return new Promise(resolve => {
+  function ask (port: ThemePort, hook: number, detail: ThemeDetail) {
+    return new Promise<ThemePatch | undefined>(resolve => {
       const request = ++serial
-      const finish = patch => {
+      const finish: Finish = patch => {
         clearTimeout(timer)
         pending = null
         resolve(patch)
@@ -74,15 +91,15 @@ export function createWidgetThemeHost (commit, timeout = 500) {
   }
 
   return {
-    setTheme (theme) {
+    setTheme (theme: BaseTheme) {
       base = theme
       apply()
     },
-    attach (port, settings = {}) {
-      const hooks = new Set()
+    attach (port: ThemePort, settings: WidgetSettings = {}) {
+      const hooks = new Set<number>()
       clients.set(port, { hooks, settings })
       return {
-        receive (data) {
+        receive (data: WidgetMessage) {
           if (!clients.has(port)) return
           if (data?.method === 'themeResult') {
             if (pending?.port === port && pending.request === data.request) pending.finish(data.patch)

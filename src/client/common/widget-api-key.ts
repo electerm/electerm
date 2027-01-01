@@ -21,18 +21,19 @@
 
 import { nanoid } from 'nanoid'
 import { safeGetItem, safeSetItem } from './safe-local-storage.ts'
+import type { WidgetFields, WidgetValues } from './widget-form-memory-utils'
 
 const KEY_PREFIX = 'widget-api-key:'
 
-export function apiKeyStorageKey (widgetId, fieldName) {
+export function apiKeyStorageKey (widgetId: string, fieldName: string) {
   return `${KEY_PREFIX}${widgetId}:${fieldName}`
 }
 
-export function readStoredApiKey (widgetId, fieldName) {
+export function readStoredApiKey (widgetId: string, fieldName: string) {
   return safeGetItem(apiKeyStorageKey(widgetId, fieldName))
 }
 
-export function rememberApiKey (widgetId, fieldName, key) {
+export function rememberApiKey (widgetId: string, fieldName: string, key: string) {
   if (key) {
     safeSetItem(apiKeyStorageKey(widgetId, fieldName), key)
   }
@@ -44,7 +45,7 @@ export function generateApiKey () {
   return 'ett_' + nanoid()
 }
 
-export function getOrCreateApiKey (widgetId, fieldName, fallback = '') {
+export function getOrCreateApiKey (widgetId: string, fieldName: string, fallback: unknown = '') {
   const stored = readStoredApiKey(widgetId, fieldName)
   if (stored) return stored
   const key = typeof fallback === 'string' && fallback ? fallback : generateApiKey()
@@ -59,7 +60,7 @@ export function getOrCreateApiKey (widgetId, fieldName, fallback = '') {
  * server is the vulnerability, so there is no way to ask for one. A non-empty
  * value is the user's own choice and replaces what was stored.
  */
-export function withPersistedApiKeys (widgetId, configs, config) {
+export function withPersistedApiKeys (widgetId: string, configs: WidgetFields, config: WidgetValues) {
   const secretConfigs = (configs || []).filter(c => c.showGenerator)
   if (!secretConfigs.length) {
     return config
@@ -68,8 +69,9 @@ export function withPersistedApiKeys (widgetId, configs, config) {
   for (const c of secretConfigs) {
     const typed = next[c.name]
     if (typeof typed === 'string' && typed.trim()) {
-      next[c.name] = typed.trim()
-      rememberApiKey(widgetId, c.name, next[c.name])
+      const key = typed.trim()
+      next[c.name] = key
+      rememberApiKey(widgetId, c.name, key)
       continue
     }
     next[c.name] = getOrCreateApiKey(widgetId, c.name)

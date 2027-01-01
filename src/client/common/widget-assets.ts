@@ -1,10 +1,12 @@
-import { widgetTabChannel } from './widget-tab-events.js'
-import { applyWidgetStyle } from './widget-style-host.js'
+import { widgetTabChannel } from './widget-tab-events.ts'
+import { applyWidgetStyle } from './widget-style-host.ts'
 import { webUrl } from './web-url.ts'
+import type { WidgetAsset } from '../types/ipc'
 
-const mounted = new Map()
+type Dispose = () => void
+const mounted = new Map<string, Dispose>()
 
-function mount ({ instanceId, widgetId, css, scripts, numbers, settings }) {
+function mount ({ instanceId, widgetId, css, scripts, numbers, settings }: WidgetAsset) {
   const path = '/api/widget-assets/' + encodeURIComponent(widgetId)
   const base = window.et.isWebApp ? webUrl(path) : `http://127.0.0.1:${window.store.config.port}${path}`
   const links = css.map(name => {
@@ -19,15 +21,15 @@ function mount ({ instanceId, widgetId, css, scripts, numbers, settings }) {
   if (variables.length) {
     applyWidgetStyle(instanceId, `:root { ${variables.join(' ')} }`)
   }
-  let frame
-  let channel
+  let frame: globalThis.HTMLIFrameElement | undefined
+  let channel: ReturnType<typeof widgetTabChannel> | undefined
   if (scripts) {
     frame = document.createElement('iframe')
     frame.hidden = true
     frame.setAttribute('sandbox', 'allow-scripts')
     frame.src = base
     channel = widgetTabChannel(settings)
-    frame.addEventListener('load', () => channel.connect(frame), { once: true })
+    frame.addEventListener('load', () => channel!.connect(frame!), { once: true })
     document.body.appendChild(frame)
   }
   return () => {
@@ -41,7 +43,7 @@ function mount ({ instanceId, widgetId, css, scripts, numbers, settings }) {
   }
 }
 
-function sync (instances) {
+function sync (instances: WidgetAsset[] | undefined) {
   if (!Array.isArray(instances)) {
     return
   }
@@ -79,7 +81,7 @@ export function initWidgetAssets () {
   // Adopt instances already running when this window opened.
   try {
     const list = window.pre.runSync('getWidgetAssetInstances')
-    if (list?.then) {
+    if (list && 'then' in list) {
       list.then(items => {
         if (!received) {
           sync(items)

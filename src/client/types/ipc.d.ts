@@ -1,3 +1,4 @@
+import type { WidgetSettings } from '../common/widget-theme'
 import type { Attachment, StartupTables } from './database'
 import type { DbName } from '../common/db-names'
 
@@ -42,7 +43,23 @@ export interface SyncHelpers {
   osInfo(): { k: string, v: string }[]
 }
 
+export interface WidgetAsset {
+  instanceId: string
+  widgetId: string
+  css: string[]
+  scripts: boolean
+  tokens: string[]
+  numbers: Record<string, number>
+  settings: WidgetSettings
+}
+
+// Web hosts answer over the socket. Older hosts may omit widget support.
+export type WidgetSnapshot<T> = T | undefined | Promise<T | undefined>
+export type WidgetStyles = Record<string, string>
+
 interface SyncCommands extends SyncHelpers {
+  getWidgetAssetInstances(): WidgetSnapshot<WidgetAsset[]>
+  getWidgetStyles(): WidgetSnapshot<WidgetStyles>
   getConstants(): PlatformConstants & { versions: string }
   getLocale(language?: string): { language: string, lang: Dictionary }
   getStartupTheme(): StartupTheme | null
@@ -68,7 +85,23 @@ export interface WindowSize {
   isMobile?: boolean
 }
 
+// The renderer checks the registry envelope. Installation validates the
+// complete record and file manifest in the host.
+export interface RegistryRecord {
+  id: string
+  ref: string
+  digest: string
+  status: 'public'
+  files: unknown[]
+}
+
+type InstallReply = { id: string, source: string, registryId: string } & (
+  | { needOverwrite: true, success?: never }
+  | { needOverwrite?: never, success: true }
+)
+
 interface AsyncCommands {
+  importWidgetFromRegistry(record: RegistryRecord, overwrite: boolean): InstallReply
   loadInitData(names: readonly DbName[]): StartupTables | undefined
   saveAIChatImageTurn(row: { _id: string, chatSessionId: string, attachments: readonly Attachment[] }): { attachments: Attachment[] } | undefined
   windowStorage(snapshot?: Record<string, string | null>): unknown
@@ -106,6 +139,8 @@ type AcceptArgs<Fn> = Fn extends (...args: infer Args) => unknown ? (args: Args)
 type SharedArgs<Fn> = AcceptArgs<Fn> extends (args: infer Args extends unknown[]) => void ? Args : never
 
 interface Events {
+  'widget-assets': [instances: WidgetAsset[]]
+  'widget-css': [payload: { id: string, css: string }]
   'confirm-exit': [action: ExitAction]
   'profile-change': [name: string]
 }

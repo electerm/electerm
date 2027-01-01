@@ -20,20 +20,22 @@
  * its stylesheet does not stack <style> tags, and Stop removes the one it owns.
  */
 
+import type { WidgetSnapshot, WidgetStyles } from '../types/ipc'
+
 const DOM_ID_PREFIX = 'electerm-widget-style-'
 const ATTR = 'data-electerm-widget'
 
 // `@import` in a widget stylesheet would fetch over the network from inside the
 // app document; the app's own custom-css field has the same rule.
-function sanitizeCss (css) {
+function sanitizeCss (css: unknown) {
   return String(css == null ? '' : css).replace(/@import/gi, '#')
 }
 
-function styleElement (id) {
+function styleElement (id: string) {
   return document.getElementById(DOM_ID_PREFIX + id)
 }
 
-export function applyWidgetStyle (id, css) {
+export function applyWidgetStyle (id: string, css: string) {
   if (typeof id !== 'string' || !id) {
     return
   }
@@ -60,16 +62,21 @@ export function applyWidgetStyle (id, css) {
   document.body.appendChild(style)
 }
 
-export function getWidgetStyle (id) {
+export function getWidgetStyle (id: string) {
   const el = typeof id === 'string' ? styleElement(id) : null
   return el ? el.textContent : ''
 }
 
-export function applyWidgetStyles (styles) {
+export function applyWidgetStyles (styles: WidgetStyles | undefined) {
   if (!styles || typeof styles !== 'object') {
     return
   }
   Object.entries(styles).forEach(([id, css]) => applyWidgetStyle(id, css))
+}
+
+// A widget can itself be named "then". Only a function indicates a promise.
+function isPending (styles: WidgetSnapshot<WidgetStyles>): styles is Promise<WidgetStyles | undefined> {
+  return typeof styles?.then === 'function'
 }
 
 // A window that loads while widgets are running: pull the registry once.
@@ -84,7 +91,7 @@ export function syncWidgetStyles () {
   } catch (e) {
     return
   }
-  if (res && typeof res.then === 'function') {
+  if (isPending(res)) {
     res.then(applyWidgetStyles).catch(() => {})
     return
   }

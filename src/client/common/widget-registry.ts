@@ -11,6 +11,7 @@
  * so a tampered index cannot make the app fetch an arbitrary address.
  */
 
+import type { RegistryRecord } from '../types/ipc'
 import fetchFromServer from './fetch-from-server'
 import {
   currentLang,
@@ -24,26 +25,33 @@ const ID = /^[a-z0-9-]+$/
 const SHA = /^[a-f0-9]{40}$/
 const DIGEST = /^sha256:[a-f0-9]{64}$/
 
-function str (value, max = 500) {
+type RegistrySummary = Omit<RegistryRecord, 'files'> & Record<string, unknown>
+type Labels = Map<string, string>
+
+function isRecord (value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function str (value: unknown, max = 500) {
   return typeof value === 'string' && value.length <= max ? value : ''
 }
 
 // Use the first spelling in the index for a label, so "SFTP" and "sftp"
 // share a filter without losing the registry's capitalization.
-function sanitizeLabels (values, labels) {
+function sanitizeLabels (values: unknown, labels: Labels) {
   if (!Array.isArray(values)) return []
-  const result = new Set()
+  const result = new Set<string>()
   for (const value of values.slice(0, 32)) {
     const label = str(value, 100).trim()
     if (!label) continue
     const key = label.toLowerCase()
     if (!labels.has(key)) labels.set(key, label)
-    result.add(labels.get(key))
+    result.add(labels.get(key)!)
   }
   return [...result]
 }
 
-async function loadJson (path) {
+async function loadJson (path: string) {
   const data = await fetchFromServer({
     action: 'fetch',
     options: {
@@ -56,22 +64,30 @@ async function loadJson (path) {
       ? window.store.getProxySetting()
       : undefined
   }, { silent: true })
-  const payload = typeof data === 'string' ? JSON.parse(data) : data
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+  const payload: unknown = typeof data === 'string' ? JSON.parse(data) : data
+  if (!isRecord(payload)) {
     throw new Error('the widget registry returned an unusable response')
   }
   return payload
 }
 
-function isSummary (item) {
-  return item && typeof item === 'object' && !Array.isArray(item) &&
+function isSummary (item: unknown): item is RegistrySummary {
+  return isRecord(item) &&
     typeof item.id === 'string' && ID.test(item.id) &&
     typeof item.ref === 'string' && SHA.test(item.ref) &&
     typeof item.digest === 'string' && DIGEST.test(item.digest) &&
     item.status === 'public'
 }
 
-function sanitizeSummary (item, categories, tags) {
+function isRevocation (item: unknown): item is { id: string, ref?: unknown, reason?: unknown } {
+  return isRecord(item) && typeof item.id === 'string' && ID.test(item.id)
+}
+
+function isWidgetRecord (record: unknown, id: string): record is RegistryRecord {
+  return isSummary(record) && record.id === id && Array.isArray(record.files)
+}
+
+function sanitizeSummary (item: RegistrySummary, categories: Labels, tags: Labels) {
   return {
     id: item.id,
     ref: item.ref,
@@ -90,8 +106,8 @@ function sanitizeSummary (item, categories, tags) {
     license: str(item.license, 100),
     homepage: str(item.homepage, 500),
     sourceUrl: str(item.sourceUrl, 500),
-    fileCount: Number.isInteger(item.fileCount) ? item.fileCount : 0,
-    totalSize: Number.isInteger(item.totalSize) ? item.totalSize : 0
+    fileCount: Number.isInteger(item.fileCount) ? item.fileCount as number : 0,
+    totalSize: Number.isInteger(item.totalSize) ? item.totalSize as number : 0
   }
 }
 
@@ -102,8 +118,8 @@ export async function loadWidgetRegistry () {
     loadJson('/revocations.json').catch(() => ({ revocations: [] }))
   ])
   const lang = currentLang()
-  const categories = new Map()
-  const tags = new Map()
+  const categories: Labels = new Map()
+  const tags: Labels = new Map()
   const widgets = Array.isArray(index.widgets)
     ? index.widgets
       .filter(isSummary)
@@ -111,7 +127,7 @@ export async function loadWidgetRegistry () {
     : []
   const revocations = Array.isArray(revoked.revocations)
     ? revoked.revocations
-      .filter(item => item && typeof item.id === 'string' && ID.test(item.id))
+      .filter(isRevocation)
       .map(item => ({ id: item.id, ref: str(item.ref, 64), reason: str(item.reason, 500) }))
     : []
   return { widgets, revocations, categories: [...categories.values()], tags: [...tags.values()] }
@@ -122,17 +138,19 @@ export async function loadWidgetRegistry () {
  * validates the record again, downloads the pinned commit and hashes every
  * file before copying anything into the widgets folder.
  */
-export async function installRegistryWidget (id, overwrite = false) {
+export async function installRegistryWidget (id: string, overwrite = false) {
   if (typeof id !== 'string' || !ID.test(id)) {
     throw new Error('invalid widget id')
   }
   const record = await loadJson(`/widgets/${encodeURIComponent(id)}.json`)
-  if (!isSummary(record) || record.id !== id || !Array.isArray(record.files)) {
+  if (!isWidgetRecord(record, id)) {
     throw new Error('the widget registry returned an unusable widget record')
   }
   return window.pre.runGlobalAsync('importWidgetFromRegistry', record, !!overwrite)
 }
 
-export const registrySourceUrl = (record) => {
+type RegistrySource = Pick<ReturnType<typeof sanitizeSummary>, 'host' | 'owner' | 'repo' | 'ref'> & { sourceUrl?: string }
+
+export const registrySourceUrl = (record: RegistrySource) => {
   return record.sourceUrl || `https://${record.host}/${record.owner}/${record.repo}/tree/${record.ref}`
 }

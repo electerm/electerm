@@ -128,7 +128,7 @@ test('two restored windows start each autorun widget once even when the first st
 
 test('MCP autorun uses the remembered key across launches', async t => {
   const { store, values } = await mockWidgetStore(t)
-  const { rememberApiKey } = await import('../../client/common/widget-api-key.js')
+  const { rememberApiKey } = await import('../../client/common/widget-api-key.ts')
   async function launch (apiKey) {
     store.autoRunWidgets = [{ widgetId: 'mcp-server', config: { apiKey } }]
     const run = t.mock.fn()
