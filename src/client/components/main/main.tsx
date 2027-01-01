@@ -1,5 +1,6 @@
 import { auto } from 'manate/react'
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react'
+import type { ClientStore } from '../../types/platform'
 import { dropTab, isTabDrag, onTabDropRequest } from '../tabs/on-tab-drop.ts'
 import Layout from '../layout/layout'
 import { dismissLoading } from '../../common/dismiss-loading'
@@ -64,14 +65,14 @@ import installAutoCapitalizeOff from '../../common/input-autocapitalize.ts'
 import { initWidgetStyleHost } from '../../common/widget-style-host'
 import './term-fullscreen.styl'
 
-function lazyModal (load) {
-  return function LazyModal ({ onLoadError, ...props }) {
+function lazyModal<Props extends object> (load: () => Promise<{ default: ComponentType<Props> }>) {
+  return function LazyModal ({ onLoadError, ...props }: Props & { onLoadError?: (error: Error) => void }) {
     // React.lazy caches rejections, so give each opening a fresh component.
     const Modal = useMemo(() => lazy(load), [])
     return (
       <LazyBoundary onError={onLoadError}>
         <PanelSuspense>
-          <Modal {...props} />
+          <Modal {...props as Props} />
         </PanelSuspense>
       </LazyBoundary>
     )
@@ -88,7 +89,7 @@ const InfoModal = lazy(() => import('../sidebar/info-modal'))
 // window opacity is electron-only: lazy so the web app never loads the chunk
 const Opacity = lazy(() => import('../common/opacity'))
 
-export default auto(function Index (/** @type {{ store: import('../../types/platform').ClientStore, startupFallback?: import('react').ReactNode }} */ props) {
+export default auto(function Index (props: { store: ClientStore, startupFallback?: ReactNode }) {
   useEffect(installTouchDrag, [])
   useEffect(installPinchZoom, [])
 
@@ -125,7 +126,7 @@ export default auto(function Index (/** @type {{ store: import('../../types/plat
       e.stopPropagation()
     })
     document.addEventListener('dragover', function (e) {
-      if (!window.et.isWebApp && isTabDrag(e.dataTransfer)) {
+      if (!window.et.isWebApp && e.dataTransfer && isTabDrag(e.dataTransfer)) {
         e.dataTransfer.dropEffect = 'move'
       }
       e.preventDefault()
@@ -152,7 +153,7 @@ export default auto(function Index (/** @type {{ store: import('../../types/plat
   // it must follow the device the user is actually operating.
   useEffect(() => {
     const { store } = window
-    const handlePointer = (e) => {
+    const handlePointer = (e: globalThis.PointerEvent) => {
       const touch = e.pointerType === 'touch' || e.pointerType === 'pen'
       if (!touch && e.pointerType !== 'mouse') return
       // Scrolling and dragging can produce several pointermoves per frame.
@@ -196,7 +197,7 @@ export default auto(function Index (/** @type {{ store: import('../../types/plat
   useEffect(() => {
     if (showSshConfigModal) setSshConfigRequested(true)
   }, [showSshConfigModal])
-  const upgradeInfo = deepCopy(store.upgradeInfo)
+  const upgradeInfo: ClientStore['upgradeInfo'] = deepCopy(store.upgradeInfo)
   const remoteMonitorBarVisible = isRemoteMonitorBarVisible(store)
   const cls = classnames({
     loaded: configLoaded,
@@ -213,7 +214,7 @@ export default auto(function Index (/** @type {{ store: import('../../types/plat
     'is-win': isWin,
     // The left sidebar dock is desktop-only (see sidebar/index.tsx). This
     // class drives the docked-layout CSS, so it has to follow the same gate as the
-    // layout maths in layout.jsx, or a pin persisted from a desktop session
+    // layout maths in layout.tsx, or a pin persisted from a desktop session
     // would restyle the mobile layout.
     pinned: pinned && !store.isMobile,
     'not-win': !isWin,
@@ -231,7 +232,7 @@ export default auto(function Index (/** @type {{ store: import('../../types/plat
     'is-touch-device': store.isTouchDevice,
     'remote-monitor-bar-on': remoteMonitorBarVisible
   })
-  const ext1 = {
+  const ext1: { className: string, style: CSSProperties & Record<`--${string}`, string> } = {
     className: cls,
     style: {
       '--tabs-height': store.tabsHeight + 'px',
@@ -255,12 +256,7 @@ export default auto(function Index (/** @type {{ store: import('../../types/plat
       activeTabIds.includes(tab.id) && tab.terminalBackground?.terminalBackgroundImagePath
     )
   const confsCss = {
-    ...Object.keys(config)
-      .filter(d => d.startsWith('terminalBackground'))
-      .reduce((p, k) => ({
-        ...p,
-        [k]: config[k]
-      }), {}),
+    ...pick(config, Object.keys(config).filter(key => key.startsWith('terminalBackground'))),
     activeTabIds,
     tabs: bgTabs.map(tab => {
       return {
@@ -273,11 +269,9 @@ export default auto(function Index (/** @type {{ store: import('../../types/plat
   const themeProps = {
     themeConfig: store.getUiThemeConfig()
   }
-  const copiedTransfer = deepCopy(fileTransfers)
+  const copiedTransfer: ClientStore['fileTransfers'] = deepCopy(fileTransfers)
   const sidebarProps = {
     ...pick(store, [
-      'activeItemId',
-      'history',
       'showModal',
       'showInfoModal',
       'openedSideBar',
@@ -370,7 +364,7 @@ export default auto(function Index (/** @type {{ store: import('../../types/plat
           : (
             <LazyBoundary>
               <Suspense fallback={null}>
-                <Opacity opacity={config.opacity} background={themeProps.themeConfig.main} />
+                <Opacity opacity={config.opacity} background={themeProps.themeConfig.main ?? ''} />
               </Suspense>
             </LazyBoundary>
             )}

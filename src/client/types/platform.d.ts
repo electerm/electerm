@@ -5,7 +5,7 @@ import type { ProfileConfigChange, ProfileName } from './profile-sync'
 import type { SyncType } from '../common/constants/sync'
 import type { WebdavSettings } from '../common/webdav-origin'
 import type { DataId } from '../common/bookmark-types'
-import type { CommonSocket, DesktopSession, FileSession, FileSocket, GraphicsRoute, GraphicsSize, GraphicsTarget, SessionSocket, SocketConfig } from './socket'
+import type { CommonSocket, DesktopSession, FileSocket, GraphicsRoute, GraphicsSize, GraphicsTarget, SessionSocket, SocketConfig } from './socket'
 import type { IpcBridge, PackageInfo, PlatformConstants, StartupTheme, SyncHelpers } from './ipc'
 
 interface DialogOptions {
@@ -81,6 +81,7 @@ export interface Preload extends IpcBridge, PlatformConstants, SyncHelpers, Icon
 }
 
 export interface ClientEnvironment extends IconPaths {
+  downloadUpgradeFromBrowser?: boolean
   downloadFromBrowser?(path: string): void | Promise<void>
   handleUploadFromBrowser?(path: string, refresh: () => void): unknown
   version: string
@@ -131,7 +132,7 @@ export interface ClientEnvironment extends IconPaths {
   supportSessionTypes?: readonly string[]
   commonWs?: CommonSocket
   wsOpened?: boolean
-  openFileSocket?(session: FileSession, channel: SessionChannel): Promise<FileSocket>
+  openFileSocket?(session: DesktopSession, channel: SessionChannel): Promise<FileSocket>
   openCommonChannel?(token: string): Promise<CommonSocket>
   openSessionSocket?(session: DesktopSession, channel: SessionChannel, url?: string): SessionSocket
   releaseSession?(session: DesktopSession): Promise<unknown>

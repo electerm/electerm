@@ -14,7 +14,7 @@ const { dispatchCommon, verifyWs } = require('../../app/server/dispatch-center')
 const state = require('../../app/server/global-state')
 
 async function fixture (t, dispatch = dispatchCommon) {
-  const { installDesktopCommon } = await import('../../client/entry/desktop-common.js')
+  const { installDesktopCommon } = await import('../../client/entry/desktop-common.ts')
   const main = new EventEmitter()
   const backend = new EventEmitter()
   for (const [self, peer] of [[main, backend], [backend, main]]) {

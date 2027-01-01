@@ -10,7 +10,7 @@ import HelpIcon from '../common/help-icon'
 import { installCommandHelpLink } from '../../common/constants/links.ts'
 import { errorText } from '../../common/error-text.ts'
 
-// window.translate is installed by entry/basic.js, so look it up at call time
+// window.translate is installed by entry/basic.ts, so look it up at call time
 // rather than capturing it when this module is evaluated.
 const t = (key: string) => window.translate(key)
 

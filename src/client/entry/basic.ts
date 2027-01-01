@@ -4,9 +4,9 @@
 import '../css/basic.styl'
 import '../css/mobile.styl'
 import '../common/pre'
-import { installDesktopCommon } from './desktop-common.js'
+import { installDesktopCommon } from './desktop-common.ts'
 import { preloadDesktopProfile } from './desktop-startup.ts'
-import { installSessionPort } from './session-port.js'
+import { installSessionPort } from './session-port.ts'
 
 installSessionPort(window)
 installDesktopCommon(window)
@@ -16,8 +16,9 @@ const { version } = window.pre.packInfo
 async function loadWorker () {
   return new Promise((resolve) => {
     const url = !isDev ? `js/worker-${version}.js` : 'js/worker.js'
-    window.worker = new window.Worker(url)
-    function onInit (e) {
+    const worker = new window.Worker(url)
+    window.worker = worker
+    function onInit (e: globalThis.MessageEvent<{ action?: string }>) {
       if (!e || !e.data) {
         return false
       }
@@ -25,11 +26,11 @@ async function loadWorker () {
         action
       } = e.data
       if (action === 'worker-init') {
-        window.worker.removeEventListener('message', onInit)
+        worker.removeEventListener('message', onInit)
         resolve(1)
       }
     }
-    window.worker.addEventListener('message', onInit)
+    worker.addEventListener('message', onInit)
   })
 }
 

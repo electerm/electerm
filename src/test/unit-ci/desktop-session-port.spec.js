@@ -16,7 +16,7 @@ if (typeof globalThis.CloseEvent === 'undefined') {
 }
 
 async function desktop (route = 'terminals') {
-  const { installSessionPort } = await import('../../client/entry/session-port.js')
+  const { installSessionPort } = await import('../../client/entry/session-port.ts')
   const win = new EventTarget()
   const requests = []
   Object.assign(win, {

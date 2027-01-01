@@ -28,7 +28,7 @@ export function PanelSuspense ({ children, fallback = null }: PanelSuspenseProps
  *
  * A failed chunk fetch (stale chunk after a web-app redeploy, flaky network)
  * throws during render. Without a boundary like this one the error bubbles to
- * the root ErrorBoundary in `main/index.jsx`, which swaps the *whole* app —
+ * the root ErrorBoundary in `main/index.tsx`, which swaps the *whole* app —
  * every open terminal/ssh tab included — for the error page. Far too much
  * collateral for one small chunk that failed to load.
  *

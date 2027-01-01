@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import type { ClientStore } from '../../types/platform'
 import ConnectionHoppingWarningText from '../common/connection-hopping-warning-text'
 import { notification } from '../common/notification'
 import * as ls from '../../common/safe-local-storage'
@@ -6,9 +7,9 @@ import {
   connectionHoppingWarnKey
 } from '../../common/constants'
 
-const e = window.translate
+type Props = Pick<ClientStore, 'hasOldConnectionHoppingBookmark' | 'configLoaded'>
 
-export default function ConnectionHoppingWarning (props) {
+export default function ConnectionHoppingWarning (props: Props) {
   const {
     hasOldConnectionHoppingBookmark,
     configLoaded
@@ -25,9 +26,7 @@ export default function ConnectionHoppingWarning (props) {
       return
     }
     notification.info({
-      title: e('connectionHopping'),
       duration: 0,
-      placement: 'bottom',
       key: connectionHoppingWarnKey,
       description: (
         <ConnectionHoppingWarningText

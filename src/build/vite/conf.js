@@ -6,9 +6,9 @@ import def from './def.js'
 
 function buildInput () {
   return {
-    electerm: resolve(cwd, '../../../src/client/entry/electerm.jsx'),
-    basic: resolve(cwd, '../../../src/client/entry/basic.js'),
-    worker: resolve(cwd, '../../../src/client/entry/worker.js')
+    electerm: resolve(cwd, '../../../src/client/entry/electerm.tsx'),
+    basic: resolve(cwd, '../../../src/client/entry/basic.ts'),
+    worker: resolve(cwd, '../../../src/client/entry/worker.ts')
   }
 }
 

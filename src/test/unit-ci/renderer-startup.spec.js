@@ -5,8 +5,8 @@ const rendererAssets = require('../../build/bin/renderer-assets')
 
 test('preload only static renderer imports, with shared styles before the entry styles', () => {
   const manifest = {
-    'src/client/entry/basic.js': { file: 'basic.js', css: ['basic.css'] },
-    'src/client/entry/electerm.jsx': {
+    'src/client/entry/basic.ts': { file: 'basic.js', css: ['basic.css'] },
+    'src/client/entry/electerm.tsx': {
       file: 'electerm.js',
       imports: ['shared', 'icons'],
       dynamicImports: ['editor'],
@@ -15,7 +15,7 @@ test('preload only static renderer imports, with shared styles before the entry 
     shared: { file: 'shared.js', imports: ['icons'], css: ['shared.css'] },
     icons: { file: 'icons.js', imports: ['shared'] },
     editor: { file: 'editor.js', css: ['editor.css'] },
-    'src/client/entry/worker.js': { file: 'worker.js' }
+    'src/client/entry/worker.ts': { file: 'worker.js' }
   }
   assert.deepEqual(rendererAssets(manifest), {
     preloadChunks: ['basic.js', 'electerm.js', 'shared.js', 'icons.js'],

@@ -7,9 +7,10 @@
 
 import { useEffect } from 'react'
 import * as appWindow from '../../services/window.ts'
+import type { UiThemeProps } from './ui-theme'
 
-export default function TitleBarOverlay ({ themeConfig }) {
-  const { 'main-dark': color, text: symbolColor } = themeConfig
+export default function TitleBarOverlay ({ themeConfig }: UiThemeProps) {
+  const { 'main-dark': color = '#000000', text: symbolColor = '#dddddd' } = themeConfig
 
   useEffect(() => {
     // setTitleBarOverlay throws if the overlay is off or the color does not

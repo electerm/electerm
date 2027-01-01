@@ -47,16 +47,12 @@ const troubleshootContent = {
   }
 }
 
-export default class ErrorBoundary extends React.PureComponent {
-  constructor (props) {
-    super(props)
-    this.state = {
-      hasError: false,
-      error: {}
-    }
-  }
+type State = { hasError: false } | { hasError: true, error: Error }
 
-  componentDidCatch (error) {
+export default class ErrorBoundary extends React.PureComponent<React.PropsWithChildren, State> {
+  state: State = { hasError: false }
+
+  componentDidCatch (error: Error) {
     console.error(error)
     this.setState({
       hasError: true,
@@ -68,7 +64,7 @@ export default class ErrorBoundary extends React.PureComponent {
     window.location.reload()
   }
 
-  renderIconCopy = (cmd) => {
+  renderIconCopy = (cmd: string) => {
     return (
       <CopyOutlined
         className='mg2l pointer'
@@ -86,8 +82,7 @@ export default class ErrorBoundary extends React.PureComponent {
         <h2>{e('troubleShoot')}</h2>
         <p>Electerm Version: {packInfo.version}, OS: {os}</p>
         {
-          Object.keys(troubleshootContent).map((k, i) => {
-            const v = troubleshootContent[k]
+          Object.entries(troubleshootContent).map(([k, v]) => {
             const cmd = v[os]
             return (
               <div className='pd1b' key={k}>

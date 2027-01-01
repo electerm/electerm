@@ -95,6 +95,7 @@ export interface QuickCommand extends SavedCommand {
 }
 
 export interface Bookmark extends Endpoint {
+  terminalBackground?: Partial<import('../types/bookmark-form').TerminalBackgroundDefaults>
   id: BookmarkId
   hasHopping?: boolean
   quickCommands?: QuickCommand[]
@@ -153,6 +154,10 @@ export interface HistoryEntry {
 }
 
 interface UpgradeInfo extends StoreRecord {
+  error?: string
+  remoteVersion?: string
+  releaseInfo?: Awaited<ReturnType<typeof import('../common/update-check').getLatestReleaseInfo>>
+  canAutoUpgrade?: string | boolean
   showUpgradeModal?: boolean
   upgradePercent?: number
   checkingRemoteVersion?: boolean
