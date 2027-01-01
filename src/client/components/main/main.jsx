@@ -100,7 +100,7 @@ export default auto(function Index (props) {
     // widgets that restyle the app: their css is applied here, in the document
     // the user is looking at, on desktop and in the web app alike
     initWidgetStyleHost()
-    ipcOnEvent('checkupdate', store.onCheckUpdate)
+    ipcOnEvent('checkupdate', () => store.onCheckUpdate(true))
     ipcOnEvent('open-about', store.openAbout)
     ipcOnEvent('new-ssh', store.onNewSsh)
     ipcOnEvent('add-tab-from-command-line', store.addTabFromCommandLine)

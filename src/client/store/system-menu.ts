@@ -6,6 +6,7 @@ import Modal from '../components/common/modal'
 import { isString } from 'lodash-es'
 import getInitItem from '../common/init-setting-item'
 import {
+  infoTabs,
   settingMap,
   maxZoom,
   minZoom
@@ -16,7 +17,7 @@ import * as appWindow from '../services/window.ts'
 const e = window.translate
 
 export default {
-  zoom (level = 1, plus = false, zoomOnly) {
+  zoom (level = 1, plus = false, zoomOnly?: boolean) {
     let nl = plus
       ? appWindow.getZoomFactor() + level
       : level
@@ -46,11 +47,13 @@ export default {
     window.store.zoom()
   },
 
-  openAbout (tab) {
+  // The sidebar and native menu also pass this method directly as an event handler.
+  openAbout (tab?: unknown) {
     const { store } = window
     store.showInfoModal = true
     if (isString(tab)) {
-      store.infoModalTab = tab
+      const active = Object.values(infoTabs).find(value => value === tab)
+      if (active) store.infoModalTab = active
     }
   },
 
@@ -74,10 +77,9 @@ export default {
     store.onNewSsh()
   },
 
-  confirmExit (type) {
+  confirmExit () {
     const { store } = window
-    let mod = null
-    mod = Modal.confirm({
+    const mod = Modal.confirm({
       onCancel: () => mod.destroy(),
       onOk: store.doExit,
       title: e('quit'),

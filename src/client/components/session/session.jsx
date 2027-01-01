@@ -441,7 +441,7 @@ export default class SessionWrapper extends Component {
   handleFullscreen = () => {
     // Make this tab the active tab before fullscreening
     window.store.activeTabId = this.props.tab.id
-    window.store.toggleSessFullscreen(true, this.props.tab.id)
+    window.store.toggleSessFullscreen(true)
   }
 
   toggleBroadcastInput = () => {

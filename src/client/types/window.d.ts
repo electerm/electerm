@@ -29,6 +29,10 @@ declare global {
     wsFetch: typeof import('../common/fetch-from-server.ts').default
     initLanguage: string
     getLang(language?: string): Dictionary
+    focused?: boolean
+    confirmExit?: boolean
+    exitFunction?: 'doExit' | 'doRestart'
+    lastToggleTerminalSearch?: number
     openLink(url: string): void
     translate(key: string): string
     capitalizeFirstLetter(text: string): string

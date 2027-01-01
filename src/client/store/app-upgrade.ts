@@ -9,7 +9,7 @@ export default {
     refsStatic.get('upgrade')?.appUpdateCheck(isManual)
   },
 
-  getProxySetting () {
+  getProxySetting (): string {
     const {
       proxy,
       enableGlobalProxy

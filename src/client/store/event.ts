@@ -4,6 +4,9 @@
 
 import { getTerminalRef } from '../components/common/ref'
 import { recoverVisibleTerminals } from '../components/terminal/terminal-render-recovery.mjs'
+import type { StoreState } from './init-state'
+
+type PaneKey = Extract<keyof StoreState, `activeTabId${number}`>
 
 export default {
   focus () {
@@ -14,7 +17,7 @@ export default {
     // listing a fixed 0..3 (a stale literal silently stops covering panes as
     // soon as the pane count changes).
     const batchTabIds = Object.keys(store)
-      .filter(key => /^activeTabId\d+$/.test(key))
+      .filter((key): key is PaneKey => /^activeTabId\d+$/.test(key))
       .map(key => store[key])
     recoverVisibleTerminals(
       [...batchTabIds, store.activeTabId],
@@ -33,7 +36,8 @@ export default {
   },
 
   selectall () {
-    document.activeElement?.select?.()
+    const active = document.activeElement
+    if (active && 'select' in active && typeof active.select === 'function') active.select()
     // The native menu bypasses keydown. Selecting the terminal behind the
     // paste editor would also overwrite the clipboard when copy-on-select is on.
     if (document.querySelector('dialog.custom-modal-wrap[open]')) return
@@ -45,7 +49,7 @@ export default {
     window.dispatchEvent(new Event('resize'))
   },
 
-  toggleSessFullscreen (fullscreen) {
+  toggleSessFullscreen (fullscreen: boolean) {
     window.store.fullscreen = fullscreen
     setTimeout(window.store.triggerResize, 500)
   }
