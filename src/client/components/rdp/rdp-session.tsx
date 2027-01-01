@@ -1,4 +1,4 @@
-import { PureComponent, createRef, type ClipboardEvent, type DragEvent } from 'react'
+import { PureComponent, type ClipboardEvent, type DragEvent } from 'react'
 import type { ClipboardData, Session } from 'ironrdp-wasm'
 import type { IronRdp } from '../../types/rdp'
 import type { RemoteControlOptions, RemoteSessionProps } from '../../types/remote-session'
@@ -25,14 +25,13 @@ import {
 } from 'antd'
 import * as ls from '../../common/safe-local-storage'
 import { isMac } from '../../common/platform'
-import { getScancode } from './code-scan'
+import { createRdpInput } from './rdp-input'
 import { getRDCleanPathDetails, isIronError, rdCleanPathText, negotiationText } from './rdp-errors'
 import { logonSettings } from './rdp-logon'
 import { fixedResolutions, type Resolution } from './resolutions'
 import { readClipboardAsync } from '../../common/clipboard'
 import RemoteFloatControl from '../common/remote-float-control'
 import RemoteSessionShell from '../common/remote-session-shell'
-import { eventToRemotePos } from '../common/remote-pointer'
 import SwitchLabel from '../common/switch'
 import HelpIcon from '../common/help-icon'
 import Modal from '../common/modal'
@@ -95,7 +94,15 @@ async function loadWasmModule () {
 }
 
 export default class RdpSession extends PureComponent<RemoteSessionProps, RdpState> {
-  canvasRef = createRef<globalThis.HTMLCanvasElement>()
+  input = createRdpInput({
+    getSession: () => this.session,
+    getIronRdp: () => this.ironRdp,
+    swapCtrlCmd: () => this.state.swapCtrlCmd,
+    syncMenuShortcuts: () => this.syncMenuShortcuts(),
+    syncClipboard: () => this.syncLocalToRemote(),
+    onError: message => this.log(message, 'error')
+  })
+
   declare channelLifetime?: AbortController
   declare tab?: Endpoint
   declare credentials?: Awaited<ReturnType<typeof credentialsFromProvider>>
@@ -107,7 +114,6 @@ export default class RdpSession extends PureComponent<RemoteSessionProps, RdpSta
   declare fileTransfer: FileTransferManager | null
   declare log: ReturnType<typeof createFileLogger>
   declare _menuShortcutsIgnored: boolean
-  declare _inputHandlersSetup?: boolean
 
   constructor (props: RemoteSessionProps) {
     const id = `rdp-reso-${props.tab.host}`
@@ -142,6 +148,7 @@ export default class RdpSession extends PureComponent<RemoteSessionProps, RdpSta
 
   cleanup = () => {
     this.channelLifetime?.abort()
+    this.input.cancelPendingMove()
     // a closed/reloaded tab must not leave the app menu ignoring its shortcuts
     this.setMenuShortcutsIgnored(false)
     if (this.session) {
@@ -256,7 +263,7 @@ export default class RdpSession extends PureComponent<RemoteSessionProps, RdpSta
     const mode = logonSettings(tab)
 
     try {
-      const canvas = this.canvasRef.current
+      const canvas = this.input.canvas
       if (!canvas) {
         this.log('Canvas ref not available', 'error')
         this.setState({ loading: false })
@@ -480,158 +487,6 @@ export default class RdpSession extends PureComponent<RemoteSessionProps, RdpSta
     this.setStatus(statusMap.error)
   }
 
-  setupInputHandlers = () => {
-    const canvas = this.canvasRef.current
-    if (!canvas || this._inputHandlersSetup) return
-    this._inputHandlersSetup = true
-
-    canvas.addEventListener('keydown', (e) => {
-      e.preventDefault()
-      e.stopPropagation()
-      if (!this.session) return
-      const scancode = this.getScancode(e.code)
-      if (scancode === null) return
-      try {
-        const event = this.ironRdp.DeviceEvent.keyPressed(scancode)
-        const tx = new this.ironRdp.InputTransaction()
-        tx.addEvent(event)
-        this.session.applyInputs(tx)
-      } catch (err) {
-        this.log(`Key press error: ${errorText(err)}`, 'error')
-      }
-    })
-
-    canvas.addEventListener('keyup', (e) => {
-      e.preventDefault()
-      e.stopPropagation()
-      if (!this.session) return
-      const scancode = this.getScancode(e.code)
-      if (scancode === null) return
-      try {
-        const event = this.ironRdp.DeviceEvent.keyReleased(scancode)
-        const tx = new this.ironRdp.InputTransaction()
-        tx.addEvent(event)
-        this.session.applyInputs(tx)
-      } catch (err) {
-        this.log(`Key release error: ${errorText(err)}`, 'error')
-      }
-    })
-
-    // Coalesce mouse moves to at most one per animation frame. A high polling
-    // rate mouse otherwise produces far more input transactions than the
-    // session loop can drain, and every one of them competes with the frames
-    // coming back from the server.
-    let pendingMousePos: ReturnType<typeof eventToRemotePos> | null = null
-    let mouseRafId: number | null = null
-
-    const flushMouseMove = () => {
-      mouseRafId = null
-      const pos = pendingMousePos
-      pendingMousePos = null
-      if (!pos || !this.session) return
-      try {
-        const event = this.ironRdp.DeviceEvent.mouseMove(pos.x, pos.y)
-        const tx = new this.ironRdp.InputTransaction()
-        tx.addEvent(event)
-        this.session.applyInputs(tx)
-      } catch (err) {
-        // suppress frequent mouse errors
-      }
-    }
-
-    // A click must land where the user actually is, not at the last frame's
-    // position.
-    const flushMouseMoveNow = () => {
-      if (mouseRafId !== null) {
-        window.cancelAnimationFrame(mouseRafId)
-        flushMouseMove()
-      }
-    }
-
-    canvas.addEventListener('mousemove', (e) => {
-      if (!this.session) return
-      // the canvas is rendered with object-fit: contain, so the pointer has
-      // to be mapped through the real surface rect (see remote-pointer.ts)
-      pendingMousePos = eventToRemotePos(
-        e,
-        canvas,
-        canvas.width,
-        canvas.height
-      )
-      if (mouseRafId === null) {
-        mouseRafId = window.requestAnimationFrame(flushMouseMove)
-      }
-    })
-
-    canvas.addEventListener('mousedown', (e) => {
-      e.preventDefault()
-      canvas.focus()
-      flushMouseMoveNow()
-      if (!this.session) return
-      try {
-        const event = this.ironRdp.DeviceEvent.mouseButtonPressed(e.button)
-        const tx = new this.ironRdp.InputTransaction()
-        tx.addEvent(event)
-        this.session.applyInputs(tx)
-      } catch (err) {
-        this.log(`Mouse down error: ${errorText(err)}`, 'error')
-      }
-    })
-
-    canvas.addEventListener('mouseup', (e) => {
-      e.preventDefault()
-      flushMouseMoveNow()
-      if (!this.session) return
-      try {
-        const event = this.ironRdp.DeviceEvent.mouseButtonReleased(e.button)
-        const tx = new this.ironRdp.InputTransaction()
-        tx.addEvent(event)
-        this.session.applyInputs(tx)
-      } catch (err) {
-        this.log(`Mouse up error: ${errorText(err)}`, 'error')
-      }
-    })
-
-    canvas.addEventListener('wheel', (e) => {
-      e.preventDefault()
-      if (!this.session) return
-      try {
-        if (e.deltaY !== 0) {
-          const amount = e.deltaY > 0 ? -1 : 1
-          const event = this.ironRdp.DeviceEvent.wheelRotations(true, amount, 1)
-          const tx = new this.ironRdp.InputTransaction()
-          tx.addEvent(event)
-          this.session.applyInputs(tx)
-        }
-        if (e.deltaX !== 0) {
-          const amount = e.deltaX > 0 ? -1 : 1
-          const event = this.ironRdp.DeviceEvent.wheelRotations(false, amount, 1)
-          const tx = new this.ironRdp.InputTransaction()
-          tx.addEvent(event)
-          this.session.applyInputs(tx)
-        }
-      } catch (err) {
-        this.log(`Wheel error: ${errorText(err)}`, 'error')
-      }
-    }, { passive: false })
-
-    canvas.addEventListener('contextmenu', (e) => e.preventDefault())
-
-    canvas.addEventListener('focus', () => {
-      this.syncMenuShortcuts()
-      this.syncLocalToRemote()
-    })
-
-    canvas.addEventListener('blur', () => {
-      this.syncMenuShortcuts()
-    })
-  }
-
-  getScancode = (code: string) => {
-    const sc = getScancode(code, this.state.swapCtrlCmd)
-    return sc !== undefined ? sc : null
-  }
-
   // A registered menu accelerator is consumed by AppKit before the page ever
   // sees the keydown, so with the swap on Cmd+C/V/A/Z/X would still run the
   // local Edit menu instead of reaching the remote as Ctrl+C/V/A/Z/X. While -
@@ -647,7 +502,7 @@ export default class RdpSession extends PureComponent<RemoteSessionProps, RdpSta
   }
 
   syncMenuShortcuts = () => {
-    const canvas = this.canvasRef.current
+    const canvas = this.input.canvas
     this.setMenuShortcutsIgnored(
       isMac &&
       !!this.state.swapCtrlCmd &&
@@ -661,7 +516,7 @@ export default class RdpSession extends PureComponent<RemoteSessionProps, RdpSta
     this.setState({ swapCtrlCmd: v }, () => {
       // clicking the switch took focus away from the canvas; give it back so
       // the swap is usable immediately
-      this.canvasRef.current?.focus()
+      this.input.canvas?.focus()
       this.syncMenuShortcuts()
     })
   }
@@ -743,20 +598,20 @@ export default class RdpSession extends PureComponent<RemoteSessionProps, RdpSta
   handleSendCtrlAltDel = () => this.sendShortcut([0x1D, 0x38, 0x53])
 
   handlePasteOnRemote = () => {
-    this.canvasRef.current?.focus()
+    this.input.canvas?.focus()
     this.sendShortcut([0x1D, 0x2F]) // Ctrl+V in the active remote window
   }
 
   handleToggleTransfer = () => {
     this.setState(({ transferOpen }) => ({ transferOpen: !transferOpen }), () => {
-      if (!this.state.transferOpen) this.canvasRef.current?.focus()
+      if (!this.state.transferOpen) this.input.canvas?.focus()
     })
   }
 
   handleStageFiles = (files: globalThis.FileList) => {
     try {
       if (this.fileTransfer?.uploadFiles(Array.from(files))) {
-        this.setState({ transferOpen: true }, () => this.canvasRef.current?.focus())
+        this.setState({ transferOpen: true }, () => this.input.canvas?.focus())
       }
     } catch (err) {
       message.error(this.formatError(err))
@@ -819,10 +674,6 @@ export default class RdpSession extends PureComponent<RemoteSessionProps, RdpSta
         onClose={this.handleToggleTransfer}
       />
     )
-  }
-
-  componentDidUpdate () {
-    this.setupInputHandlers()
   }
 
   renderControlLeft = () => {
@@ -953,7 +804,7 @@ export default class RdpSession extends PureComponent<RemoteSessionProps, RdpSta
           onPaste={this.handlePasteEvent}
           onDragOver={event => event.preventDefault()}
           onDrop={this.handleFileDrop}
-          ref={this.canvasRef}
+          ref={this.input.setCanvas}
         />
       </RemoteSessionShell>
     )
