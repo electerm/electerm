@@ -10,7 +10,7 @@ import { findBookmarkGroupParent, getGroupBookmarkIds } from '../common/bookmark
 import { action } from 'manate'
 
 export default {
-  /** @returns {import('./init-state.js').BookmarkGroup} */
+  /** @returns {import('./init-state.ts').BookmarkGroup} */
   createDefaultBookmarkGroup () {
     return {
       id: defaultBookmarkGroupId,
@@ -56,7 +56,7 @@ export default {
     store.openBookmarks(ids, panel)
   },
 
-  /** @type {(group: { id: import('./init-state.js').BookmarkId }) => void} */
+  /** @type {(group: { id: import('./init-state.ts').BookmarkId }) => void} */
   delBookmarkGroup: action(function ({ id }) {
     const { store } = window
 

@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 async function load () {
-  return import('../../client/components/layout/layout-splits.js')
+  return import('../../client/components/layout/layout-splits.ts')
 }
 
 const layouts = ['c1', 'c2', 'c3', 'r2', 'r3', 'c2x2', 'c1r2', 'r1c2']
@@ -157,5 +157,14 @@ test('styles and terminal sizes are derived from the same rects', async () => {
       assert.equal(wrapStyles[i].bottom, h - r.top - r.height, layout)
     })
     assert.equal(handleStyles.length, handleCounts[layout], layout)
+  }
+})
+
+test('stale and inherited layout names fall back to a single pane', async () => {
+  const { getDefaultSplits, getPaneRects, getSplitAxes } = await load()
+  for (const name of ['stale', 'constructor', '__proto__']) {
+    assert.deepEqual(getSplitAxes(name), [])
+    assert.deepEqual(getDefaultSplits(name), [])
+    assert.deepEqual(getPaneRects(name, 1000, 600), getPaneRects('c1', 1000, 600))
   }
 })

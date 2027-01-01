@@ -6,6 +6,17 @@
  * Dependency-free on purpose: constants.js pulls in image assets, and this
  * module is unit tested in plain node.
  */
+import type { SplitLayout } from '../../common/constants/layout.ts'
+
+type Axis = 'x' | 'y'
+type Pane = readonly [colStart: number, colEnd: number, rowStart: number, rowEnd: number]
+interface LayoutGrid {
+  readonly axes: readonly Axis[]
+  readonly panes: readonly Pane[]
+}
+
+// Every known layout needs an entry, but a saved layout name can be stale.
+export type LayoutTable<T> = Record<SplitLayout, T> & Partial<Record<string, T>>
 
 // Thickness of a divider. Must stay even: half of it is the inset applied to
 // each neighbouring pane, and the 4px box in drag-handle.styl is the same number.
@@ -19,7 +30,7 @@ const half = layoutHandleSize / 2
 // left/right, 'y' = horizontal divider dragged up/down.
 // panes are [colStart, colEnd, rowStart, rowEnd] indexes into the boundary
 // arrays, so a pane spanning two cells is written as one rect.
-const layoutGrids = {
+const layoutGrids: LayoutTable<LayoutGrid> = {
   c1: {
     axes: [],
     panes: [[0, 1, 0, 1]]
@@ -54,7 +65,7 @@ const layoutGrids = {
   }
 }
 
-const defaultFractions = {
+const defaultFractions: LayoutTable<readonly number[]> = {
   c1: [],
   c2: [0.5],
   c3: [1 / 3, 2 / 3],
@@ -65,55 +76,60 @@ const defaultFractions = {
   r1c2: [0.5, 0.5]
 }
 
-export function getLayoutGrid (layout) {
-  return layoutGrids[layout] || layoutGrids.c1
+function layoutKey (layout: string): SplitLayout {
+  return Object.hasOwn(layoutGrids, layout) ? layout as SplitLayout : 'c1'
 }
 
-export function getSplitAxes (layout) {
+export function getLayoutGrid (layout: string) {
+  return layoutGrids[layoutKey(layout)]
+}
+
+export function getSplitAxes (layout: string) {
   return getLayoutGrid(layout).axes
 }
 
-export function getDefaultSplits (layout) {
-  return (defaultFractions[layout] || defaultFractions.c1).slice()
+export function getDefaultSplits (layout: string) {
+  return defaultFractions[layoutKey(layout)].slice()
 }
 
 // Stored fractions survive a window resize because they are relative, but they
 // are still user data read back from localStorage: anything that is not a
 // strictly increasing list of the right length falls back to the even split.
-export function normalizeSplits (layout, splits) {
+export function normalizeSplits (layout: string, splits: unknown): number[] {
   const axes = getSplitAxes(layout)
-  const fallback = getDefaultSplits(layout)
   if (!Array.isArray(splits) || splits.length !== axes.length) {
-    return fallback
+    return getDefaultSplits(layout)
   }
   const prevByAxis = { x: 0, y: 0 }
   for (let i = 0; i < axes.length; i++) {
     const v = splits[i]
     const axis = axes[i]
     if (!Number.isFinite(v) || v <= prevByAxis[axis] || v >= 1) {
-      return fallback
+      return getDefaultSplits(layout)
     }
     prevByAxis[axis] = v
   }
   return splits.slice()
 }
 
-function axisBoundaries (axis, total, axes, splits) {
-  const inner = axes
-    .map((a, i) => (a === axis ? splits[i] * total : null))
-    .filter(v => v !== null)
-  return [0, ...inner, total]
+function axisBoundaries (axis: Axis, total: number, axes: readonly Axis[], splits: readonly number[]) {
+  const bounds = [0]
+  for (let i = 0; i < axes.length; i++) {
+    if (axes[i] === axis) bounds.push(splits[i] * total)
+  }
+  bounds.push(total)
+  return bounds
 }
 
-function cellStart (bounds, i) {
+function cellStart (bounds: readonly number[], i: number) {
   return bounds[i] + (i > 0 ? half : 0)
 }
 
-function cellEnd (bounds, i) {
+function cellEnd (bounds: readonly number[], i: number) {
   return bounds[i] - (i < bounds.length - 1 ? half : 0)
 }
 
-export function getPaneRects (layout, w, h, splits) {
+export function getPaneRects (layout: string, w: number, h: number, splits?: readonly number[]) {
   const { axes, panes } = getLayoutGrid(layout)
   const arr = normalizeSplits(layout, splits)
   const xs = axisBoundaries('x', w, axes, arr)
@@ -133,7 +149,11 @@ export function getPaneRects (layout, w, h, splits) {
 // Only the first bar extends over the sidebar. On a narrow Mac window the
 // traffic lights can span multiple panes, so use the first top bar with room
 // for the menu, or the widest remaining space if all of them are smaller.
-export function getTabBarLayout (wrapStyles, layoutSize, leftControls) {
+export function getTabBarLayout (
+  wrapStyles: readonly { left: number, top: number, right: number }[],
+  layoutSize: { left: number, width: number },
+  leftControls: number
+) {
   let menuBatch = 0
   let bestWidth = 0
   const bars = wrapStyles.map(({ left, top, right }, i) => {
@@ -153,12 +173,12 @@ export function getTabBarLayout (wrapStyles, layoutSize, leftControls) {
 // A divider only spans the panes it actually separates: in c1r2 the horizontal
 // handle lives inside the right column, in r1c2 the vertical one inside the
 // bottom row, and in the 2x2 grid both cross the whole area.
-function handleSpan (panes, axis, index) {
+function handleSpan (panes: readonly Pane[], axis: Axis, index: number) {
   const along = axis === 'x' ? 0 : 2
   const across = axis === 'x' ? 2 : 0
   const before = panes.filter(p => p[along + 1] === index + 1)
   const after = panes.filter(p => p[along] === index + 1)
-  const range = list => [
+  const range = (list: readonly Pane[]) => [
     Math.min(...list.map(p => p[across])),
     Math.max(...list.map(p => p[across + 1]))
   ]
@@ -167,7 +187,7 @@ function handleSpan (panes, axis, index) {
   return [Math.max(bs, as), Math.min(be, ae)]
 }
 
-export function getHandleRects (layout, w, h, splits) {
+export function getHandleRects (layout: string, w: number, h: number, splits?: readonly number[]) {
   const { axes, panes } = getLayoutGrid(layout)
   const arr = normalizeSplits(layout, splits)
   const xs = axisBoundaries('x', w, axes, arr)
@@ -192,7 +212,7 @@ export function getHandleRects (layout, w, h, splits) {
 // carries the divider insets too, so the pane the user sees really reaches the
 // pixel minimum. On a window too small to honour it for every pane it degrades
 // to an even share of the axis instead, so the clamp range can never invert.
-function minFraction (axis, total, count, gap) {
+function minFraction (axis: Axis, total: number, count: number, gap: number) {
   const px = axis === 'x' ? minLayoutPaneWidth : minLayoutPaneHeight
   const insets = (gap > 0 ? half : 0) + (gap < count ? half : 0)
   return Math.min((px + insets) / total, 1 / (count + 1))
@@ -202,15 +222,20 @@ function minFraction (axis, total, count, gap) {
  * Move one divider to a fraction of its axis, keeping every pane on that axis
  * above the minimum and never letting dividers cross each other.
  */
-export function moveSplit (layout, splits, index, value, total) {
+export function moveSplit (layout: string, splits: readonly number[] | undefined, index: number, value: number, total: number) {
   const axes = getSplitAxes(layout)
   const arr = normalizeSplits(layout, splits)
   const axis = axes[index]
   if (!axis || !(total > 0) || !Number.isFinite(value)) {
     return arr
   }
-  const count = axes.filter(a => a === axis).length
-  const rank = axes.slice(0, index).filter(a => a === axis).length
+  let count = 0
+  let rank = 0
+  for (let i = 0; i < axes.length; i++) {
+    if (axes[i] !== axis) continue
+    count++
+    if (i < index) rank++
+  }
   const prev = index > 0 && axes[index - 1] === axis ? arr[index - 1] : 0
   const next = index < axes.length - 1 && axes[index + 1] === axis ? arr[index + 1] : 1
   const lo = prev + minFraction(axis, total, count, rank)

@@ -66,7 +66,7 @@ export default {
     return updateCount()
   },
 
-  /** @returns {import('./init-state.js').StoreTab[]} */
+  /** @returns {import('./init-state.ts').StoreTab[]} */
   getTabs () {
     return window.store.tabs
   },
@@ -84,7 +84,7 @@ export default {
     })
   },
 
-  /** @param {import('./init-state.js').StoreTab[]} list */
+  /** @param {import('./init-state.ts').StoreTab[]} list */
   setTabs (list) {
     window.store.tabs = list
   },

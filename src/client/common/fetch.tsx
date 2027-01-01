@@ -16,11 +16,13 @@ interface ErrorResponse {
 }
 
 function jsonHeader () {
-  return {
+  const headers: Record<string, string> = {
     Accept: 'application/json',
-    'Content-Type': 'application/json',
-    token: window.store?.config.tokenElecterm
+    'Content-Type': 'application/json'
   }
+  const token = window.store?.config.tokenElecterm
+  if (token !== undefined) headers.token = token
+  return headers
 }
 
 function parseResponse (response: Response): Promise<unknown> {

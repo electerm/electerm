@@ -2,8 +2,9 @@
  * central state store powered by manate - https://github.com/tylerlong/manate
  */
 
-import initState from './init-state'
-import methods from './methods.js'
+import initState, { type StoreState, type StoreTab } from './init-state'
+import type { PendingStoreMethods, StoreConfig } from '../types/platform'
+import methods, { type StoreMethods } from './methods.ts'
 import isColorDark from '../common/is-color-dark'
 import { getReverseColor } from '../common/reverse-color'
 import { getQuickCommandTags } from '../common/quick-command-groups'
@@ -11,7 +12,6 @@ import { bookmarkCommandLabel } from '../common/quick-command-steps'
 import deepCopy from 'json-deep-copy'
 import getBrand from '../components/ai/get-brand'
 import {
-  settingMap,
   remoteDesktopTypes,
   terminalFtpType,
   terminalSshConfigType,
@@ -29,7 +29,14 @@ import {
 import { getTabRef } from '../components/common/ref'
 import * as appWindow from '../services/window.ts'
 
+// Object.assign installs the state at construction, without class field writes.
 class Store {
+  declare activeTabId: StoreState['activeTabId']
+  declare showModal: StoreState['showModal']
+  declare splitPaneFocus: StoreState['splitPaneFocus']
+  declare settingTab: StoreState['settingTab']
+  declare _isSystemTitleBar?: boolean
+
   constructor () {
     Object.assign(this, initState())
   }
@@ -82,11 +89,11 @@ class Store {
     return Math.min(store._rightPanelWidth, store.maxRightPanelWidth)
   }
 
-  get config () {
+  get config (): Partial<StoreConfig> {
     return deepCopy(window.store._config)
   }
 
-  get activeAIConfig () {
+  get activeAIConfig (): StoreState['aiConfigs'][number] | undefined {
     const { aiConfigs, _config } = window.store
     // A partial sync can replace the list without syncing preferences.
     const selected = aiConfigs.find(conf => conf.id === _config.activeAIConfigId) || aiConfigs[0]
@@ -102,7 +109,7 @@ class Store {
       return {
         ...d,
         name: bookmarkCommandLabel(d, i, window.translate('quickCommand')),
-        id: 'tab-qm-' + currentTab.id + '#' + i
+        id: 'tab-qm-' + currentTab!.id + '#' + i
       }
     })
     return [
@@ -111,11 +118,7 @@ class Store {
     ]
   }
 
-  /**
-   * @this {ClientStore}
-   * @returns {import('./init-state.js').StoreTab | null}
-   */
-  get currentTab () {
+  get currentTab (): StoreTab | null {
     const {
       activeTabId
     } = this
@@ -130,7 +133,7 @@ class Store {
   // after a restart, so the UI follows the window frame, not the setting.
   // Windows always has the system frame (see app/lib/title-bar.js), so this is
   // always true there; the setting only decides the macOS/Linux chrome.
-  get isSystemTitleBar () {
+  get isSystemTitleBar (): boolean {
     const { store } = window
     if (window.et.isWebApp) {
       return !!store.config.useSystemTitleBar
@@ -185,7 +188,6 @@ class Store {
     return createTitle(window.store.currentTab)
   }
 
-  /** @this {ClientStore} */
   get inActiveFileManager () {
     const { currentTab: tab, showModal, splitPaneFocus } = this
     if (!tab || showModal || tab.enableSftp === false) return false
@@ -208,7 +210,7 @@ class Store {
     const {
       type
     } = currentTab
-    if (type === 'web' || remoteDesktopTypes.has(type)) {
+    if (type === 'web' || (type && remoteDesktopTypes.has(type))) {
       return false
     }
     return currentTab.sshSftpSplitView ||
@@ -233,19 +235,18 @@ class Store {
     return window.store.fileTransfers.length
   }
 
-  /** @this {ClientStore} */
   get settingSidebarList () {
     const {
       settingTab
     } = this
     const arr = window.store.getSidebarList(settingTab)
     const initItem = getInitItem(arr, settingTab)
-    return settingTab === settingMap.history
+    return settingTab === undefined
       ? arr
       : staticNewItemTabs.has(settingTab)
         ? arr // Don't add initItem for these tabs, they will be handled separately
         : [
-            deepCopy(initItem),
+            deepCopy(initItem) as typeof initItem,
             ...arr
           ]
   }
@@ -278,7 +279,7 @@ class Store {
         activeMatchColorOverviewRuler: theme.selectionBackground,
         matchBackground: theme.background,
         matchOverviewRuler: theme.yellow,
-        matchBorder: getReverseColor(theme.background)
+        matchBorder: getReverseColor(theme.background ?? '')
       }
     }
   }
@@ -327,7 +328,7 @@ class Store {
   hasSshConfig () {
     return !!window.store
       .bookmarkGroups
-      .find(b => b.id === terminalSshConfigType)
+      .find(b => typeof b !== 'string' && b.id === terminalSshConfigType)
   }
 
   get bookmarkGroupTree () {
@@ -348,5 +349,6 @@ class Store {
 // shared and the computed getters lazy, with only state on each instance.
 Object.assign(Store.prototype, methods)
 
-/** @typedef {Store & ReturnType<typeof initState> & typeof methods} ClientStore */
-export const StateStore = /** @type {new () => ClientStore} */ (Store)
+export type ClientStore = Store & StoreState & StoreMethods & PendingStoreMethods
+type RemainingMethods = Omit<typeof methods, keyof ClientStore>
+export const StateStore = Store as new () => ClientStore & RemainingMethods

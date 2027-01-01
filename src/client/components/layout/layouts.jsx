@@ -1,7 +1,7 @@
 import { splitConfig } from '../../common/constants/layout.ts'
 import LayoutItem from './layout-item'
 import pixed from './pixed'
-import { getSplitAxes } from './layout-splits.js'
+import { getSplitAxes } from './layout-splits.ts'
 import DragHandle from '../common/drag-handle'
 
 export default function LayoutWrap (props) {

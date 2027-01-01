@@ -9,8 +9,10 @@ import type { CommonSocket, FileSession, FileSocket, Reply, SocketConfig, Socket
 
 type Channel = 'common' | 'sftp' | 'transfer'
 type ChannelSocket<T extends Channel> = CommonSocket<SocketError | (T extends 'common' ? string : never)>
+// Web hosts supply their own worker and may use a different subset of the
+// connection settings. Keep forwarding only the fields the host provided.
 type WorkerRequest =
-  | { action: 'create', type: Channel, id: string, persist?: boolean, args: [Channel, string, string, SocketConfig] }
+  | { action: 'create', type: Channel, id: string, persist?: boolean, args: [Channel, string, string, Partial<SocketConfig>] }
   | { action: 's', wsId: string, args: [object] }
   | { action: 'once', wsId: string, id: string }
   | { action: 'addEventListener' | 'removeEventListener', wsId: string, id: string, type: 'message' }
