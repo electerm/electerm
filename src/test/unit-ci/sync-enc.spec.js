@@ -27,7 +27,7 @@ const pass = 'correct horse battery staple'
 const secret = JSON.stringify([{ host: '1.2.3.4', password: 'hunter2' }])
 
 test('AI config sync transfers complete records with or without a sync password', async t => {
-  const { encodeSyncData, decryptSyncData } = await import('../../client/common/sync-data-codec.js')
+  const { encodeSyncData, decryptSyncData } = await import('../../client/common/sync-data-codec.ts')
   global.window = {
     pre: { runGlobalAsync: (name, ...args) => ({ encryptAsync, decryptAsync })[name](...args) }
   }

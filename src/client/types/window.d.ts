@@ -1,9 +1,16 @@
+import type { DbName } from '../common/db-names'
 import type { Dictionary, SyncHelpers } from './ipc'
 import type { ClientEnvironment, ClientStore, HostApi, Preload } from './platform'
 import type { FileOperations } from './filesystem'
 import type { FileCallbacks } from '../services/filesystem/callbacks'
 
 type PathHelpers = Pick<SyncHelpers, 'resolve' | 'join' | 'basename'>
+
+type DbWatchers = Partial<Record<`watch${DbName}`, {
+  start(): void
+  stop(): void
+  reseed?(): void
+}>>
 
 declare global {
   export interface Navigator {
@@ -12,7 +19,7 @@ declare global {
     }
   }
 
-  export interface Window {
+  export interface Window extends DbWatchers {
     api?: HostApi
     pre: Preload
     et: ClientEnvironment

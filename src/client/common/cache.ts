@@ -2,11 +2,17 @@
 // keep limit items in cache
 // we persist cache to local storage, so we can keep cache after restart
 
-import { removeItem, safeGetItem, safeSetItemOnce } from './safe-local-storage.js'
+import { removeItem, safeGetItem, safeSetItemOnce } from './safe-local-storage.ts'
 import safeParse from './parse-json-safe.ts'
 
-class MapCache {
-  constructor (limit, key) {
+class MapCache<T> {
+  declare readonly limit: number
+  declare readonly key: string
+  // Persisted arrays may predate the current item type.
+  declare readonly cache: Map<string, unknown[]>
+  declare readonly listeners: Set<() => void>
+
+  constructor (limit: number, key: string) {
     this.limit = limit
     this.key = key
     this.cache = new Map()
@@ -14,7 +20,7 @@ class MapCache {
     this.load()
   }
 
-  subscribe = listener => {
+  subscribe = (listener: () => void) => {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
   }
@@ -25,7 +31,9 @@ class MapCache {
     const data = safeGetItem(this.key)
     if (data) {
       const arr = safeParse(data, [])
+      if (!Array.isArray(arr)) return
       for (const item of arr) {
+        if (typeof item?.key !== 'string' || !Array.isArray(item.value)) continue
         this.cache.set(item.key, item.value)
       }
       if (this.cache.size > this.limit) {
@@ -60,17 +68,21 @@ class MapCache {
     // Evict the oldest 20 entries, or more for a previously oversized cache.
     const count = Math.max(20, this.cache.size - this.limit)
     const keys = this.cache.keys()
-    for (let i = 0; i < count; i++) this.cache.delete(keys.next().value)
+    for (let i = 0; i < count; i++) {
+      const next = keys.next()
+      if (next.done) break
+      this.cache.delete(next.value)
+    }
   }
 
-  set (key, value) {
+  set (key: string, value: T[]) {
     this.cache.set(key, value)
     if (this.cache.size > this.limit) this.trim()
     this.save()
     this.notify()
   }
 
-  get (key) {
+  get (key: string) {
     return this.cache.get(key)
   }
 
@@ -82,4 +94,9 @@ class MapCache {
   }
 }
 
-export const aiSuggestionsCache = new MapCache(100, 'ai-cmd-suggestion-cache')
+interface CommandSuggestion {
+  command: string
+  type: 'AI'
+}
+
+export const aiSuggestionsCache = new MapCache<CommandSuggestion>(100, 'ai-cmd-suggestion-cache')

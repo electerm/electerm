@@ -5,7 +5,7 @@
 import safeJoin from '../../common/safe-join.ts'
 import sanitizeFilename from '../../common/sanitize-filename.ts'
 import uid from '../../common/uid.ts'
-import { chooseSaveDirectory } from '../../common/choose-save-folder.js'
+import { chooseSaveDirectory } from '../../common/choose-save-folder.ts'
 
 const SIZE = 1
 const RANGE = 2

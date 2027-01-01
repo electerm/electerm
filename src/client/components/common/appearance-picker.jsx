@@ -17,7 +17,7 @@ import { Modal, Popover, Tabs } from 'antd'
 import { ColorPicker } from '../bookmark-form/common/color-picker.jsx'
 import IconPicker from './icon-picker.jsx'
 import ItemIcon from './item-icon.jsx'
-import { getItem, setItem } from '../../common/safe-local-storage.js'
+import { getItem, setItem } from '../../common/safe-local-storage.ts'
 import { normalizeIcon } from '../../common/icon-value'
 import './appearance-picker.styl'
 

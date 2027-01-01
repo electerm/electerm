@@ -13,6 +13,8 @@ interface DialogOptions {
 
 type DialogProperty = 'showHiddenFiles' | 'createDirectory' | 'treatPackageAsDirectory' | 'dontAddToRecent'
 export interface OpenDialogOptions extends DialogOptions {
+  filename?: string
+  content?: string
   noBrowserTransfer?: boolean
   properties?: readonly (DialogProperty | 'openFile' | 'openDirectory' | 'multiSelections' | 'promptToCreate' | 'noResolveAliases')[]
 }

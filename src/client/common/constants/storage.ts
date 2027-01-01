@@ -1,4 +1,4 @@
-export { termLSPrefix } from '../safe-local-storage.js'
+export { termLSPrefix } from '../safe-local-storage.ts'
 
 // Keep the original keys for existing single-window profiles and web.
 export const windowStorageKeys = new Set<string>()

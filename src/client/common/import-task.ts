@@ -10,6 +10,61 @@
 
 import { action } from 'manate'
 import { refsStatic } from '../components/common/ref'
+import type { DbName } from './db-names'
+
+interface BatchStep<T> {
+  label?: string
+  items: readonly T[]
+  process: (chunk: T[], step: BatchStep<T>) => void
+  weight?: never
+  run?: never
+}
+
+interface RunStep {
+  label?: string
+  weight?: number
+  run: (step: RunStep) => unknown
+  items?: never
+  process?: never
+}
+
+export interface ImportTaskResult {
+  cancelled: boolean
+  error: unknown
+}
+
+export interface ImportTaskOptions<T extends readonly unknown[]> {
+  title?: string
+  // Each batch has its own item type, e.g. bookmarks followed by groups.
+  steps?: { readonly [I in keyof T]: BatchStep<T[I]> | RunStep }
+  batch?: number
+  /** Idle time in ms after each batch paints. */
+  batchIdle?: number
+  cancelable?: boolean
+  useModal?: boolean
+  modalMinTotal?: number
+  stopWatchers?: readonly DbName[]
+  /** Persist the complete import before restarting watchers. */
+  onCommit?: () => unknown
+  /** Restore the store to match the watcher snapshots before restart. */
+  onAbort?: (result: ImportTaskResult) => unknown
+  onProgress?: (current: number, total: number) => void
+}
+
+interface ImportProgress {
+  title: string
+  status: 'running' | 'done' | 'error'
+  current: number
+  total: number
+  cancelable: boolean
+  label?: string
+  error?: unknown
+}
+
+interface ImportProgressModal {
+  show(state: ImportProgress): void
+  hide(): void
+}
 
 export const importProgressRefKey = 'import-progress'
 
@@ -19,7 +74,7 @@ function yieldToUI (idleMs = 0) {
   // between batches instead of coalescing them into one long frame.
   // idleMs adds a real idle gap after paint so input events, hover and
   // the mouse cursor get a chance to be handled between batches
-  return new Promise(resolve => {
+  return new Promise<void>(resolve => {
     const finish = () => {
       if (idleMs > 0) {
         setTimeout(resolve, idleMs)
@@ -35,7 +90,7 @@ function yieldToUI (idleMs = 0) {
   })
 }
 
-let controller = null
+let controller: { cancelled: boolean, cancelable: boolean } | null = null
 
 export function cancelImportTask () {
   if (controller?.cancelable) {
@@ -43,35 +98,8 @@ export function cancelImportTask () {
   }
 }
 
-/**
- * Run an import task in UI-friendly batches with a progress modal.
- * @param {Object} options
- * @param {string} options.title modal title (already translated label)
- * @param {Array} options.steps list of steps, each either
- *   `{ label, items, process(chunk, step) }` - chunked store mutations, or
- *   `{ label, weight, run(step) }` - a single (async) unit of work
- * @param {number} options.batch items per store-mutation batch
- * @param {number} options.batchIdle ms of idle time after each batch's
- *   paint (default 16); keeps the UI responsive to input while importing
- * @param {boolean} options.cancelable show a cancel button (default true)
- * @param {boolean} options.useModal show the progress modal (default true)
- * @param {number} options.modalMinTotal skip the modal below this total (default 200)
- * @param {string[]} options.stopWatchers db watcher names (window.watchXxx)
- *   to pause during the task, so chunked writes do not trigger a db diff
- *   per batch; watchers restart one per frame after the steps finish
- * @param {Function} options.onCommit persist the complete import before restarting watchers
- * @param {Function} options.onAbort called as ({cancelled, error}) when the
- *   task did NOT run to completion, BEFORE the watchers restart. A stopped
- *   watcher cannot observe store changes, so its snapshot only describes the
- *   db while the task ran to completion; after a cancel/throw the store may
- *   hold a partial result while the snapshot still describes the pre-task
- *   table. Restarting there would classify every untouched record as
- *   `removed` and delete it, so the caller must use this hook to put the
- *   store back in sync with the snapshot first.
- * @param {Function} options.onProgress called as (current, total) per batch
- * @returns {Promise<{cancelled: boolean, error: Error|null}>}
- */
-export async function runImportTask (options) {
+/** Run an import task in UI-friendly batches with a progress modal. */
+export async function runImportTask<T extends readonly unknown[]> (options: ImportTaskOptions<T>): Promise<ImportTaskResult> {
   const {
     title = '',
     steps = [],
@@ -93,10 +121,10 @@ export async function runImportTask (options) {
     return p + (Array.isArray(s.items) ? s.items.length : (s.weight || 1))
   }, 0) + stopWatchers.length
   const showModal = useModal && total >= modalMinTotal
-  const modal = refsStatic.get(importProgressRefKey)
+  const modal: ImportProgressModal | undefined = refsStatic.get(importProgressRefKey)
   controller = { cancelled: false, cancelable }
   let done = 0
-  const update = (ext) => {
+  const update = (ext: { label?: string, cancelable?: boolean }) => {
     if (onProgress) {
       onProgress(done, total)
     }
@@ -117,8 +145,8 @@ export async function runImportTask (options) {
   for (const name of stopWatchers) {
     window[`watch${name}`]?.stop()
   }
-  let error = null
-  const restarted = new Set()
+  let error: unknown = null
+  const restarted = new Set<DbName>()
   try {
     for (const step of steps) {
       if (controller.cancelled) {
@@ -134,7 +162,7 @@ export async function runImportTask (options) {
           // can handle input/cursor events before the next batch
           await yieldToUI(batchIdle)
           if (controller.cancelled) break
-          const chunk = items.slice(i, i + batch)
+          const chunk: unknown[] = items.slice(i, i + batch)
           action(() => process(chunk, step))()
           done += chunk.length
           update({ label })

@@ -16,7 +16,7 @@ async function setup (t, quota) {
   const mirror = t.mock.fn(async () => {})
   global.window = { localStorage, et: {}, store: {}, pre: { runGlobalAsync: mirror } }
   t.after(() => { delete global.window })
-  const ls = await import('../../client/common/safe-local-storage.js')
+  const ls = await import('../../client/common/safe-local-storage.ts')
   return { ls, localStorage, mirror }
 }
 

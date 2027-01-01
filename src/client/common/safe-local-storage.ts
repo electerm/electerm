@@ -2,23 +2,26 @@ import parseJsonSafe from './parse-json-safe.ts'
 
 export const termLSPrefix = 'term:sess:'
 
-let windowKeys
+type WindowSnapshot = Record<string, string | null>
+
+let windowKeys: ReadonlySet<string> | undefined
 let scheduled = false
 
 // A reused origin can have less free space than the previous one. The main
 // process still persists these mirrored values, including encrypted sessions.
-const overflow = new Map()
+const overflow = new Map<string, string>()
 
-function readRaw (id) {
+function readRaw (id: string) {
   return overflow.get(id) ?? window.localStorage.getItem(id)
 }
 
-function writeRaw (id, value) {
+function writeRaw (id: string, value: string) {
   try {
     window.localStorage.setItem(id, value)
     overflow.delete(id)
   } catch (err) {
-    if (!windowKeys?.has(id) || err.name !== 'QuotaExceededError') throw err
+    if (!windowKeys?.has(id) || !err || typeof err !== 'object' ||
+      !('name' in err) || err.name !== 'QuotaExceededError') throw err
     window.localStorage.removeItem(id)
     overflow.set(id, String(value))
   }
@@ -26,23 +29,24 @@ function writeRaw (id, value) {
 
 // Mirror only the window's keys. The workspace is already encrypted here.
 // Coalesce changes from the same action, e.g. closing a group of tabs.
-function changed (id) {
+function changed (id: string) {
   if (!windowKeys?.has(id) || scheduled) return
   scheduled = true
   queueMicrotask(() => {
     scheduled = false
-    const snapshot = {}
-    for (const key of windowKeys) snapshot[key] = readRaw(key)
+    const snapshot: WindowSnapshot = {}
+    // Once initialized, the key set can only be replaced by another set.
+    for (const key of windowKeys!) snapshot[key] = readRaw(key)
     window.pre.runGlobalAsync('windowStorage', snapshot).catch(window.store.onError)
   })
 }
 
-export function restoreWindowStorage (keys, snapshot) {
+export function restoreWindowStorage (keys: ReadonlySet<string>, snapshot?: Readonly<WindowSnapshot> | null) {
   windowKeys = keys
   overflow.clear()
   if (!snapshot) return
   // Reclaim space from removed or shrinking entries before growing any.
-  const growing = []
+  const growing: string[] = []
   for (const key of keys) {
     const value = snapshot[key]
     if (value === null) window.localStorage.removeItem(key)
@@ -53,10 +57,10 @@ export function restoreWindowStorage (keys, snapshot) {
       else writeRaw(key, value)
     }
   }
-  for (const key of growing) writeRaw(key, snapshot[key])
+  for (const key of growing) writeRaw(key, snapshot[key]!)
 }
 
-export function removeItem (id) {
+export function removeItem (id: string) {
   window.localStorage.removeItem(id)
   overflow.delete(id)
   changed(id)
@@ -68,7 +72,7 @@ export function removeItem (id) {
 // Values without this prefix are treated as legacy plaintext.
 const ENC_PREFIX = 'enc1:'
 
-let _encKey = null
+let _encKey: string | null = null
 
 function getKey () {
   if (_encKey !== null) return _encKey
@@ -81,7 +85,7 @@ function getKey () {
   return _encKey
 }
 
-function encrypt (str) {
+function encrypt (str: string) {
   if (!str) return str
   const key = getKey()
   if (!key) return str
@@ -98,7 +102,7 @@ function encrypt (str) {
   return ENC_PREFIX + btoa(binary)
 }
 
-function decrypt (str) {
+function decrypt (str: string) {
   if (!str || !str.startsWith(ENC_PREFIX)) return str
   const key = getKey()
   if (!key) return str
@@ -128,7 +132,8 @@ function clear () {
 
 // ─── Original (plain) functions ──────────────────────────────────────────────
 
-export function setItem (id, str) {
+export function setItem (id: string, value: string | number) {
+  const str = String(value)
   try {
     writeRaw(id, str)
   } catch (e) {
@@ -140,11 +145,11 @@ export function setItem (id, str) {
   changed(id)
 }
 
-export function getItem (id) {
+export function getItem (id: string) {
   return readRaw(id) || ''
 }
 
-export function getItemJSON (id, defaultValue) {
+export function getItemJSON (id: string, defaultValue?: unknown): unknown {
   const str = getItem(id)
   const r = parseJsonSafe(str)
   if (typeof r === 'string') {
@@ -153,7 +158,7 @@ export function getItemJSON (id, defaultValue) {
   return r || defaultValue
 }
 
-export function setItemJSON (id, obj) {
+export function setItemJSON (id: string, obj: unknown) {
   const str = JSON.stringify(obj)
   return setItem(id, str)
 }
@@ -162,12 +167,12 @@ export function setItemJSON (id, obj) {
 
 // Write without evicting terminal sessions. Callers with their own quota
 // policy can recover by discarding only their own entries.
-export function safeSetItemOnce (id, str) {
+export function safeSetItemOnce (id: string, str: string) {
   writeRaw(id, window.et.isWebApp ? str : encrypt(str))
   changed(id)
 }
 
-export function safeSetItem (id, str) {
+export function safeSetItem (id: string, str: string) {
   try {
     safeSetItemOnce(id, str)
   } catch (e) {
@@ -178,14 +183,14 @@ export function safeSetItem (id, str) {
   }
 }
 
-export function safeGetItem (id) {
+export function safeGetItem (id: string) {
   if (window.et.isWebApp) {
     return getItem(id)
   }
   return decrypt(getItem(id))
 }
 
-export function safeGetItemJSON (id, defaultValue) {
+export function safeGetItemJSON (id: string, defaultValue?: unknown): unknown {
   if (window.et.isWebApp) {
     return getItemJSON(id, defaultValue)
   }
@@ -197,7 +202,7 @@ export function safeGetItemJSON (id, defaultValue) {
   return r || defaultValue
 }
 
-export function safeSetItemJSON (id, obj) {
+export function safeSetItemJSON (id: string, obj: unknown) {
   if (window.et.isWebApp) {
     return setItemJSON(id, obj)
   }

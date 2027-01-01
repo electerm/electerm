@@ -1,4 +1,4 @@
-import { safeGetItemJSON, safeSetItemOnce } from '../../common/safe-local-storage.js'
+import { safeGetItemJSON, safeSetItemOnce } from '../../common/safe-local-storage.ts'
 
 export function historyKey (type, tab, account) {
   if (type === 'local') return 'sftp-locations:["local"]'
