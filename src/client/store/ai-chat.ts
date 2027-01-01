@@ -19,6 +19,15 @@ export interface ChatPanel {
   submitExplanation(prompt: string): Promise<void>
 }
 
+export interface AgentToolCall {
+  id: string
+  name: string
+  // Rejected arguments can be any JSON value, even when the tool expects an object.
+  args: Record<string, unknown> | unknown[] | string | number | boolean | null
+  status: 'running' | 'stopped' | 'completed' | 'error'
+  result: string | null
+}
+
 export interface ChatEntry extends AIHistoryTurn {
   aiConfigId?: DataId
   nameAI?: string
@@ -36,7 +45,7 @@ export interface ChatEntry extends AIHistoryTurn {
   autoCompressCount?: number
   hasEarlierImages?: boolean
   finalResponseStart?: number
-  toolCalls?: { id: string, name: string, args: Record<string, unknown>, status: string, result: unknown }[]
+  toolCalls?: AgentToolCall[]
 }
 
 interface ChatSession {

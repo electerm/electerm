@@ -1,11 +1,13 @@
 import { useSyncExternalStore } from 'react'
-import { Select } from 'antd'
+import { Select, type SelectProps } from 'antd'
 import message from '../common/message'
 import { permissionSaveError, readAgentApprovalMode, setAgentApprovalMode, subscribeAgentPermissions } from './agent-permission-preferences'
 
 const e = window.translate
 
-export default function AgentApprovalModeSelect (props) {
+type Props = Pick<SelectProps, 'id' | 'size' | 'variant'>
+
+export default function AgentApprovalModeSelect (props: Props) {
   const value = useSyncExternalStore(subscribeAgentPermissions, readAgentApprovalMode)
   return (
     <Select

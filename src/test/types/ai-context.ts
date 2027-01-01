@@ -1,4 +1,6 @@
-import { agentTools } from '../../client/components/ai/agent-tools.js'
+import { agentTools } from '../../client/components/ai/agent-tools.ts'
+import { runAgentLoop, stopAgentRun, type AgentRun } from '../../client/components/ai/agent.ts'
+import type { AgentToolCall } from '../../client/store/ai-chat.ts'
 import { applySummary, compactAskMessages, shouldAutoCompress, splitPendingTurn } from '../../client/components/ai/ai-auto-compress.ts'
 import { buildAgentMessages, buildSessionMessages, getUsageLevel, summarizeContext } from '../../client/components/ai/ai-context.ts'
 import { appendMandatoryGuardrails } from '../../client/components/ai/ai-guardrails.ts'
@@ -47,3 +49,26 @@ getUsageLevel(info.percent) satisfies 'ok' | 'warn' | 'danger' | 'unknown'
 if (shouldAutoCompress(info)) applySummary(agent, 'summary')
 // @ts-expect-error Percentages are numbers or absent.
 shouldAutoCompress({ percent: '80%' })
+
+const run: AgentRun = { current: false, onAnswered: () => {} }
+runAgentLoop(turn, { modelAI: 'model' }, run, streaming => {
+  window.store.updateAiHistoryEntry(turn.id, { isStreaming: streaming })
+}, messages) satisfies Promise<void>
+stopAgentRun(run) satisfies Promise<void>
+// @ts-expect-error An approval must be cancellable via the controller.
+stopAgentRun({ approvalController: new AbortController().signal })
+const call: AgentToolCall = { id: 'call', name: 'list_tabs', status: 'running', args: {}, result: null }
+window.store.updateAiHistoryEntry(turn.id, { toolCalls: [call] })
+// @ts-expect-error The card only supports agent lifecycle states.
+call.status = 'pending'
+// @ts-expect-error Tool results are serialized before storage.
+call.result = { output: 'done' }
+
+window.pre.runGlobalAsync('AIchatWithTools', agent, 'model', '', '', '', '', agentTools).then(reply => {
+  reply.message?.role satisfies 'assistant' | undefined
+  reply.usage?.promptTokens.toFixed()
+})
+// @ts-expect-error The tool request takes a conversation.
+window.pre.runGlobalAsync('AIchatWithTools', turn.prompt)
+// @ts-expect-error Cancellation identifies the in-flight provider request.
+window.pre.runGlobalAsync('abortAIRequest', turn.id)

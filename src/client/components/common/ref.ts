@@ -10,6 +10,7 @@ import type { TransferTerminal } from '../../store/mcp-zmodem'
 import type { InfoTerminal } from '../../store/panels'
 import type { FilePane, TerminalPane } from '../../store/tab-move'
 import type { PendingTabMove, TerminalSnapshot } from '../../types/tab-move'
+import type { ConfirmAgentTool } from '../ai/agent-approval'
 import type BatchOpRunner from '../batch-op/batch-op-runner'
 import type { BatchOpLogsHandle } from '../batch-op/batch-op-logs'
 import type BookmarkFromHistoryModal from '../bookmark-form/bookmark-from-history-modal'
@@ -19,6 +20,7 @@ import type { ConfirmTransfer } from '../setting-sync/transfer-confirmation'
 // The store only needs the public actions on a mounted component. Keep these
 // dependencies type-only so looking up a ref never loads a lazy screen.
 type TerminalRef = TerminalPane & McpTerminalRef & TransferTerminal & InfoTerminal & TerminalViewPane & {
+  cmdAddon?: { getCwd(): string, hasShellIntegration(): boolean }
   switchEncoding(encode: string): void
   sshShareToken?: string | null
   getReloadState?(): StoreTab['_reloadState']
@@ -73,6 +75,7 @@ interface StaticRefs {
   'bookmarks-scroll-position': number
   'bookmark-from-history-modal': Pick<BookmarkFromHistoryModal, 'show'>
   AIChat: ChatPanel
+  agentApproval: ConfirmAgentTool
   CmdHistory: { openPopover(): void }
   upgrade: { appUpdateCheck(manual?: boolean): void }
   'transfer-queue': {

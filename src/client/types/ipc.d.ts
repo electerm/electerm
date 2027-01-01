@@ -4,6 +4,7 @@ import type { StoreConfig } from './platform'
 import type { ProfileName, ProfileTables, ProfileCommit, ProfileResult, ProfileSnapshot } from './profile-sync'
 import type { MoveEndpoint, MovePosition, TabMovePayload, TabOffer } from './tab-move'
 import type { AIMessage } from '../components/ai/ai-context'
+import type { AgentTool } from '../components/ai/agent-tools'
 import type { InstalledWidget, WidgetConfig, HostWidgetInstance } from './widgets'
 import type { WidgetSettings } from '../common/widget-theme'
 import type { Attachment, StartupTables } from './database'
@@ -132,6 +133,17 @@ type AIReply =
   | { error?: never, isStream: true, response?: never, sessionId: string, hasMore: boolean, content: string }
   | { error?: never, isStream: false, response: unknown, usage?: unknown }
 
+export interface AIUsage {
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+}
+
+type AgentReply =
+  | { error: string, aborted?: never, message?: never, usage?: never }
+  | { error?: never, aborted: true, message?: never, usage?: never }
+  | { error?: never, aborted?: never, message: Extract<AIMessage, { role: 'assistant' }>, usage: AIUsage | null }
+
 interface AsyncCommands {
   checkPassword(password: string): boolean
   getEnv(key: string): string | undefined | Dictionary
@@ -193,6 +205,9 @@ interface AsyncCommands {
   loadInitData(names: readonly DbName[]): StartupTables | undefined
   AIchat(prompt: string, model?: string, role?: string, baseURL?: string, path?: string, apiKey?: string,
     proxy?: string, stream?: boolean, authHeaderName?: string, messages?: readonly AIMessage[] | null, format?: string): AIReply
+  AIchatWithTools(messages: readonly AIMessage[], model?: string, baseURL?: string, path?: string, apiKey?: string,
+    proxy?: string, tools?: readonly AgentTool[], authHeaderName?: string, format?: string, requestId?: string): AgentReply
+  abortAIRequest(requestId: string): { aborted: true } | { error: string }
   saveAIChatImageTurn(row: { _id: string, chatSessionId: string, attachments: readonly Attachment[] }): { attachments: Attachment[] } | undefined
   windowStorage(snapshot?: Record<string, string | null>): unknown
   encryptAsync(data: string, pass: string): string
