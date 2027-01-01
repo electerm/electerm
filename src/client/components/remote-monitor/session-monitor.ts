@@ -36,7 +36,7 @@ interface Runner {
 }
 
 async function executeRemoteCommand (sessionId: string, command: string) {
-  const { execCmd } = await import('../terminal/terminal-apis.js')
+  const { execCmd } = await import('../terminal/terminal-apis')
   return execCmd(sessionId, command, 5000, { silent: true })
 }
 let subscriptionSequence = 0

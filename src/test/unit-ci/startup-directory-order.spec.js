@@ -9,7 +9,7 @@ global.window = {
 
 const tick = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms))
 
-const loadQueue = () => import('../../client/components/terminal/startup-queue.js')
+const loadQueue = () => import('../../client/components/terminal/startup-queue.ts')
 
 const makeAddon = (overrides = {}) => {
   const sent = []
@@ -401,8 +401,8 @@ test('an authentication prompt is told apart from a shell prompt ending in a key
 })
 
 test('broadcast input waits behind a target tab that is restoring its directory', async (t) => {
-  const { sendBroadcastToTarget } = await import('../../client/components/terminal/startup-broadcast.js')
-  const { StartupInputGate } = await import('../../client/components/terminal/startup-input-gate.js')
+  const { sendBroadcastToTarget } = await import('../../client/components/terminal/startup-broadcast.ts')
+  const { StartupInputGate } = await import('../../client/components/terminal/startup-input-gate.ts')
   const gate = new StartupInputGate()
   const targetAddon = { _passwordPromptDetected: false, _isAuthPrompt: () => false }
   const sent = []

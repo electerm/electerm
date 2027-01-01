@@ -1,7 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const load = () => import('../../client/components/terminal/startup-input-gate.js')
+const load = () => import('../../client/components/terminal/startup-input-gate.ts')
 
 test('buffers ordinary chunks, but never startup writes or password responses', async () => {
   const { StartupInputGate } = await load()

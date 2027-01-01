@@ -1,8 +1,8 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const load = () => import('../../client/components/terminal/shell.js')
-const loadTracker = () => import('../../client/components/terminal/command-tracker-addon.js')
+const load = () => import('../../client/components/terminal/shell.ts')
+const loadTracker = () => import('../../client/components/terminal/command-tracker-addon.ts')
 
 // Issue #4610: telnet to a Huawei VRP switch. The remote `$SHELL` probe was
 // answered with a CLI error banner, which was read as "some sh-compatible

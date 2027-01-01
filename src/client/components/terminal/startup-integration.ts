@@ -1,4 +1,6 @@
-import { isNetworkCliOutput } from './remote-device-detect.js'
+import { isNetworkCliOutput } from './remote-device-detect.ts'
+import type { StartupAddon } from '../../types/terminal-startup'
+import type { StartupQueue } from './startup-queue'
 
 // Shell integration injection window. `injectionQuietMs` of silence from the
 // shell without an OSC 633 confirmation means the prompt will not report its
@@ -10,18 +12,18 @@ const injectionMaxWaitMs = 10000
 
 // The queue owns the connection and decides which shell to support. This
 // handshake owns the timers and callbacks for one attempted injection.
-export function writeShellIntegration (queue, addon, integrationCmd) {
-  return new Promise((resolve) => {
+export function writeShellIntegration (queue: StartupQueue, addon: StartupAddon, integrationCmd: string) {
+  return new Promise<'waiting-for-password' | undefined>((resolve) => {
     let done = false
     let gaveUp = false
-    let pollTimer = null
-    const finish = (result) => {
+    let pollTimer: ReturnType<typeof setInterval> | undefined
+    const finish = (result?: 'waiting-for-password') => {
       if (done) {
         return
       }
       done = true
       clearInterval(pollTimer)
-      pollTimer = null
+      pollTimer = undefined
       resolve(result)
     }
     // Stop hiding output *without* showing what was hidden: everything
@@ -115,7 +117,7 @@ export function writeShellIntegration (queue, addon, integrationCmd) {
       addon._sendData(integrationCmd, true)
     }
 
-    const onReady = async (ready) => {
+    const onReady = async (ready: boolean) => {
       if (done || queue.addon !== addon || addon.disposed) {
         return finish()
       }

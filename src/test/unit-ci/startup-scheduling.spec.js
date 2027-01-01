@@ -1,8 +1,8 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { prepareStartupScripts, appendStartupScripts } = require('../../client/components/terminal/startup-scripts.js')
-const { waitForFirstPrompt, waitForSettle } = require('../../client/components/terminal/startup-prompt.js')
-const { writeShellIntegration } = require('../../client/components/terminal/startup-integration.js')
+const { prepareStartupScripts, appendStartupScripts } = require('../../client/components/terminal/startup-scripts.ts')
+const { waitForFirstPrompt, waitForSettle } = require('../../client/components/terminal/startup-prompt.ts')
+const { writeShellIntegration } = require('../../client/components/terminal/startup-integration.ts')
 
 test('bookmark script rows survive SSH and local scheduling without sharing queue state', () => {
   const expect = Object.freeze({ type: 'expect', prompt: 'Continue?', response: 'yes' })

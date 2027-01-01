@@ -16,6 +16,19 @@
  * here - cursor keys, history recall, bracketed paste, an IME commit. The
  * accumulated line then proves nothing and must not be used.
  */
+import type { Terminal } from '@xterm/xterm'
+
+export interface TypedLine {
+  text: string
+  trusted: boolean
+  tail?: string
+  erased?: number
+  eraseFrom?: number
+  completionAt?: number
+  history?: boolean
+  shellEdit?: boolean
+  promptLength?: number
+}
 
 // Commands that end a session on purpose: unix shells, network gear CLIs.
 // A miss only keeps a tab open, which is the safe direction.
@@ -24,11 +37,11 @@ const homeKeys = new Set(['\x01', '\x1b[H', '\x1bOH', '\x1b[1~', '\x1b[7~'])
 const endKeys = new Set(['\x05', '\x1b[F', '\x1bOF', '\x1b[4~', '\x1b[8~'])
 const historyKeys = new Set(['\x10', '\x0e', '\x12', '\x13', '\x1b[A', '\x1b[B', '\x1bOA', '\x1bOB'])
 
-export const emptyTypedLine = () => ({ text: '', trusted: true })
+export const emptyTypedLine = (): TypedLine => ({ text: '', trusted: true })
 
 // The longest prefix of the command echoed at the end of the visible line.
 // A prefix table keeps partial echoes linear even on long repetitive pastes.
-export function echoedLength (shown, input) {
+export function echoedLength (shown: string, input: string) {
   if (shown.endsWith(input)) return input.length
   const n = Math.min(shown.length, input.length)
   if (!n) return 0
@@ -44,32 +57,31 @@ export function echoedLength (shown, input) {
 }
 
 // Read the whole logical line up to the cursor, excluding shell autosuggestions.
-export function inputToCursor (term) {
+export function inputToCursor (term?: Pick<Terminal, 'buffer'> | null) {
   const buf = term?.buffer.active
   if (buf?.type !== 'normal') return null
   const cursor = buf.baseY + buf.cursorY
   let row = cursor
   while (row > 0 && buf.getLine(row)?.isWrapped) row--
   let text = ''
+  // The cursor and all preceding rows are inside the active buffer.
   for (let i = row; i <= cursor; i++) {
-    text += buf.getLine(i).translateToString(true, 0, i === cursor ? buf.cursorX : undefined)
+    text += buf.getLine(i)!.translateToString(true, 0, i === cursor ? buf.cursorX : undefined)
   }
   // A delayed cursor movement can move part of the same input to the right
   // of the cursor without removing a single character from the line.
-  let fullText = text + buf.getLine(cursor).translateToString(true, buf.cursorX)
+  let fullText = text + buf.getLine(cursor)!.translateToString(true, buf.cursorX)
   for (let i = cursor + 1; buf.getLine(i)?.isWrapped; i++) {
-    fullText += buf.getLine(i).translateToString(true)
+    fullText += buf.getLine(i)!.translateToString(true)
   }
   return { row, offset: row - cursor, text, fullText }
 }
 
 /**
- * @param {{text: string, trusted: boolean, tail?: string, erased?: number, eraseFrom?: number}} line
- * @param {string} d - one chunk of terminal input
- * @param {boolean} trackEcho - track edits needed by SSH image paste
- * @returns {{text: string, trusted: boolean, tail?: string, erased?: number, eraseFrom?: number}}
+ * @param d - one chunk of terminal input
+ * @param trackEcho - track edits needed by SSH image paste
  */
-export function applyTypedInput (line, d, trackEcho = false) {
+export function applyTypedInput (line: TypedLine, d: string, trackEcho = false): TypedLine {
   if (!d) return line
   // Tab asks the shell to supply the rest of the current word.
   if (d === '\t') return trackEcho ? { ...line, tail: '', completionAt: line.text.length } : line
@@ -147,9 +159,7 @@ export function applyTypedInput (line, d, trackEcho = false) {
 
 /**
  * Did the user submit a line that ends the session?
- * @param {{text: string, trusted: boolean}} line
- * @returns {boolean}
  */
-export function isExitCommandLine (line) {
+export function isExitCommandLine (line: TypedLine) {
   return line.trusted === true && !line.tail && exitCommandReg.test(line.text.trim())
 }

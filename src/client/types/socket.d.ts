@@ -12,6 +12,27 @@ export interface FileSession {
   attachToken?: string
 }
 
+export type DesktopSession = FileSession & { attachToken: string }
+
+export interface TerminalEndpoint extends FileSession {
+  supportsShellIntegration?: boolean
+  shareToken?: string
+  supportsLocalCwd?: boolean
+  supportsStartupCwd?: boolean
+}
+
+export type SessionSocket = Pick<WebSocket,
+  'send' | 'close' | 'binaryType' | 'onerror' | 'onmessage' | 'onopen' | 'onclose' |
+  'protocol' | 'readyState' | 'addEventListener' | 'removeEventListener' | 'url'>
+
+export type GraphicsRoute = 'vnc' | 'rdp' | 'spice'
+export type GraphicsTarget<Route extends GraphicsRoute> = string | (Route extends 'vnc' ? SessionSocket : never)
+
+export interface GraphicsSize {
+  width: number
+  height: number
+}
+
 export interface SocketError {
   message: string
   stack?: string

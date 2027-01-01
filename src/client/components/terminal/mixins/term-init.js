@@ -1,6 +1,6 @@
 import { loadTerminalDependencies } from '../xterm-loader.js'
 import { isEqual, throttle } from 'lodash-es'
-import { CommandTrackerAddon } from '../command-tracker-addon.js'
+import { CommandTrackerAddon } from '../command-tracker-addon.ts'
 import { Osc52Addon } from '../osc52-addon.js'
 import { rendererTypes } from '../../../common/constants.ts'
 import { isWin } from '../../../common/platform.ts'

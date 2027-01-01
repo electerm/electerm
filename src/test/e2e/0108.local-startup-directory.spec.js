@@ -1,6 +1,7 @@
 const { _electron: electron, test, expect } = require('@playwright/test')
 const { mkdtempSync, mkdirSync, realpathSync, writeFileSync, rmSync } = require('node:fs')
 const { join } = require('node:path')
+const { tmpdir } = require('node:os')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
 
 test.skip(process.platform !== 'darwin', 'requires macOS local zsh prompt')
@@ -50,7 +51,7 @@ async function traceStartupWrites (page, id) {
 }
 
 async function launchInDirectory ({ config = {}, profileChangesCwd = false } = {}) {
-  const root = mkdtempSync('/tmp/electerm-cwd-ui-')
+  const root = mkdtempSync(join(tmpdir(), 'electerm-cwd-ui-'))
   const options = isolatedAppOptions(root)
   const downloads = join(root, 'home', 'Downloads')
   mkdirSync(downloads)

@@ -42,7 +42,7 @@ import AddressBar from './address-bar'
 import KeywordBar from './keyword-bar'
 import getProxy from '../../common/get-proxy'
 import { createTerm } from '../terminal/terminal-apis'
-import { ownSession } from '../terminal/terminal-transport.js'
+import { ownSession } from '../terminal/terminal-transport.ts'
 import type { FileTransfer, Side } from '../../models/transfer'
 import type { PageTask, PaneProps, PaneState, SelectionMove } from '../../types/sftp-pane'
 import type { DirectoryFile } from '../../types/sftp-view'
@@ -226,7 +226,7 @@ export default class Sftp extends Component<PaneProps, PaneState> {
     // none saved: ftp keeps the user name in `user`
     Object.assign(opts, credentialOptions(await credentialsFromProvider(tab), 'ftp'))
     if (this.ftpLifetime.signal.aborted) return
-    const r: FileSession | undefined = await createTerm(opts, this.ftpLifetime.signal)
+    const r = await createTerm(opts, this.ftpLifetime.signal)
       .catch((err: unknown) => {
         handleErr({ message: errorText(err) })
       })

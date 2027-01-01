@@ -84,3 +84,12 @@ const imageAvailable = pre.runSync('hasClipboardImage')
 imageAvailable satisfies boolean | null
 // @ts-expect-error A failed clipboard read produces a null reply.
 imageAvailable.valueOf()
+
+// A web session can use its own URL, but the desktop bridge needs a ticket.
+// @ts-expect-error A PID alone cannot open a desktop channel.
+et.openSessionSocket?.({ pid: 'tab' }, { route: 'terminals', id: 'tab' })
+const dimensions = { width: 1024, height: 768 }
+et.graphicsTarget?.(session, 'spice', dimensions).toUpperCase()
+et.graphicsTarget?.(session, 'rdp', dimensions).toUpperCase()
+// @ts-expect-error noVNC can receive a socket directly.
+et.graphicsTarget?.(session, 'vnc', dimensions).toUpperCase()

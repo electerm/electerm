@@ -1,7 +1,7 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const load = () => import('../../client/components/terminal/remote-device-detect.js')
+const load = () => import('../../client/components/terminal/remote-device-detect.ts')
 
 describe('network CLI screen classification', () => {
   test('recognizes common switch prompts and banners', async () => {

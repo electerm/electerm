@@ -1,3 +1,31 @@
+import type { StartupInput, StartupAddon } from '../../types/terminal-startup'
+import type { StartupInputGate } from './startup-input-gate'
+
+interface BroadcastPane {
+  socket: Pick<WebSocket, 'readyState' | 'send'>
+  sendingBatchInput?: boolean
+  attachAddon?: StartupAddon | null
+  startupQueue?: { inputGate?: StartupInputGate }
+}
+
+interface BroadcastSource {
+  id: string
+  sendingBatchInput?: boolean
+  props: { broadcastInput?: boolean }
+  isActiveTerminal(): boolean
+  canReceiveBroadcast(terminal: unknown): terminal is BroadcastPane
+}
+
+export interface BroadcastTarget {
+  terminal: BroadcastPane
+  socket: BroadcastPane['socket']
+  addon: BroadcastPane['attachAddon']
+}
+
+interface Registry {
+  forEach(callback: (terminal: unknown, id: string) => void): void
+}
+
 /**
  * Deliver one broadcast keystroke to a target terminal, respecting that
  * terminal's startup-directory input hold.
@@ -10,7 +38,7 @@
  *
  * @returns {boolean} true when the key was held instead of sent
  */
-export function sendBroadcastToTarget (termRef, data) {
+export function sendBroadcastToTarget (termRef: BroadcastPane, data: StartupInput) {
   // Focus changes belong to the original xterm, including during login.
   if (data === '\x1b[I' || data === '\x1b[O') return false
   const addon = termRef.attachAddon
@@ -39,9 +67,9 @@ export function sendBroadcastToTarget (termRef, data) {
 }
 
 // 捕获按键发生时的目标连接，避免切换 tab 或新建 tab 改变回放的收件范围。
-export function captureBroadcastTargets (source, refs) {
+export function captureBroadcastTargets (source: BroadcastSource, refs: Registry) {
   if (source.sendingBatchInput || !source.isActiveTerminal() || !source.props.broadcastInput) return []
-  const targets = []
+  const targets: BroadcastTarget[] = []
   refs.forEach((terminal, id) => {
     if (id !== source.id && id.startsWith('term-') && source.canReceiveBroadcast(terminal)) {
       targets.push({ terminal, socket: terminal.socket, addon: terminal.attachAddon })
@@ -50,7 +78,7 @@ export function captureBroadcastTargets (source, refs) {
   return targets
 }
 
-export function broadcastToTargets (data, targets) {
+export function broadcastToTargets (data: StartupInput, targets: readonly BroadcastTarget[]) {
   for (const target of targets) {
     const { terminal, socket, addon } = target
     if (terminal.socket !== socket || terminal.attachAddon !== addon || socket.readyState !== 1) continue

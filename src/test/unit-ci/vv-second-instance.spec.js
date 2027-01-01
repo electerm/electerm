@@ -176,7 +176,7 @@ describe('second instance .vv dispatch', () => {
     assert.deepEqual(opened.slice(-2), [path.join(cwd, 'untitled.vv'), path.join(cwd, 'first.vv')])
     emit(['-i', '   '])
     assert.equal(files(forwarded.at(-1)).privateKeyPath, '')
-    const { createWindowsCdCommand } = await import('../../client/components/terminal/ssh-reload-state.js')
+    const { createWindowsCdCommand } = await import('../../client/components/terminal/ssh-reload-state.ts')
     emit(['--tp', 'local', '--init-folder', '/home/alice'])
     assert.equal(createWindowsCdCommand(forwarded.at(-1).options.initFolder, 'wsl.exe'), "cd -- '/home/alice'")
     if (process.platform !== 'win32') {

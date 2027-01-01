@@ -21,12 +21,16 @@ import type FileRef from '../sftp/file-item'
 import type FileMode from '../sftp/file-info-modal'
 import type FileCompareModal from '../sftp/file-compare-modal'
 import type TerminalInfoBase from '../terminal-info/base'
+import type { PromptSession } from '../terminal/idle-shell'
 import type { TerminalViewPane } from '../footer/terminal-view-button'
 import type { ConfirmTransfer } from '../setting-sync/transfer-confirmation'
 
 // The store only needs the public actions on a mounted component. Keep these
 // dependencies type-only so looking up a ref never loads a lazy screen.
-type TerminalRef = TerminalPane & McpTerminalRef & TransferTerminal & InfoTerminal & TerminalViewPane & {
+type TerminalRef = TerminalPane & McpTerminalRef & TransferTerminal & InfoTerminal & TerminalViewPane & PromptSession & {
+  isLocal(): boolean
+  pid?: string
+  startupQueue: { getLocalExec(): { shell: string, args: unknown } }
   cd(path: string): void
   cmdAddon?: { getCwd(): string, hasShellIntegration(): boolean }
   setState(state: Partial<TerminalSnapshot['logging']>): void

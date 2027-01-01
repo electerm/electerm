@@ -1,3 +1,10 @@
+import type { IBuffer } from '@xterm/xterm'
+import type { StoreTab } from '../../store/init-state'
+import type { StoreConfig } from '../../types/platform'
+
+type TerminalTab = Pick<StoreTab, 'host' | 'type'>
+type ReloadConfig = Pick<StoreConfig, 'restoreTerminalSessionOnReload'>
+
 const maxCwdLength = 4096
 
 // Shell-backed terminal types whose cwd + screen can be restored on reload.
@@ -10,11 +17,11 @@ export const restorableTerminalTypes = new Set([
   'serial'
 ])
 
-export function isSshTab (tab = {}) {
+export function isSshTab (tab: TerminalTab = {}) {
   return !!tab.host && (!tab.type || tab.type === 'ssh')
 }
 
-export function isRestorableTerminalTab (tab = {}) {
+export function isRestorableTerminalTab (tab: TerminalTab = {}) {
   if (!tab.type) {
     // Legacy tabs without an explicit type are ssh (host set) or local
     // (no host) - both are shell terminals.
@@ -23,7 +30,7 @@ export function isRestorableTerminalTab (tab = {}) {
   return restorableTerminalTypes.has(tab.type)
 }
 
-export function sanitizeSshCwd (cwd) {
+export function sanitizeSshCwd (cwd: unknown) {
   if (typeof cwd !== 'string' || !cwd || cwd.length > maxCwdLength) {
     return ''
   }
@@ -35,25 +42,25 @@ export function sanitizeSshCwd (cwd) {
 
 export const sanitizeTerminalCwd = sanitizeSshCwd
 
-export function quotePosixShellArg (value) {
+export function quotePosixShellArg (value: string) {
   const quote = '\''
   const escapedQuote = quote + '"' + quote + '"' + quote
   return quote + value.replace(/'/g, escapedQuote) + quote
 }
 
-export function createRestoreCwdCommand (cwd) {
+export function createRestoreCwdCommand (cwd: unknown) {
   const safeCwd = sanitizeSshCwd(cwd)
   return safeCwd ? `cd -- ${quotePosixShellArg(safeCwd)}` : ''
 }
 
 // The shell setting is hand-entered config, so tolerate a quoted or padded
 // executable path before deciding which shell we are looking at.
-export function shellName (shell) {
+export function shellName (shell?: string) {
   const path = String(shell || '').trim().replace(/^"|"$/g, '')
   if (/(?:^|[/\\])(?:system32|sysnative|syswow64|wsl)[/\\]bash(?:\.exe)?$/i.test(path)) {
     return 'wsl'
   }
-  return path.split(/[/\\]/).pop().toLowerCase().replace(/\.exe$/, '')
+  return path.split(/[/\\]/).pop()!.toLowerCase().replace(/\.exe$/, '')
 }
 
 export function isPowerShellExecutable (shell = '') {
@@ -62,20 +69,20 @@ export function isPowerShellExecutable (shell = '') {
 }
 
 // Keep path characters out of PowerShell source, including typographic quotes.
-function powerShellCdCommand (dir) {
+function powerShellCdCommand (dir: string) {
   const bytes = new TextEncoder().encode(dir)
   const encoded = btoa(String.fromCharCode(...bytes))
   return `Set-Location -LiteralPath ([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('${encoded}')))`
 }
 
-export function quoteCmdPath (dir, remote = false) {
+export function quoteCmdPath (dir: string, remote = false) {
   if (remote && /[$`\u201c-\u201f]/.test(dir)) return ''
   // Quotes delimit the argument. Paired percent signs and delayed expansion
   // can interpolate environment variables even inside double quotes.
   return /["!]|%[^%]*%/.test(dir) ? '' : `"${dir}"`
 }
 
-function cmdCdCommand (dir, remote) {
+function cmdCdCommand (dir: string, remote?: boolean) {
   const path = quoteCmdPath(dir, remote)
   return path ? `cd /d ${path}` : ''
 }
@@ -86,7 +93,7 @@ function cmdCdCommand (dir, remote) {
  * An empty result means callers must skip the command. Never interpolate
  * the raw directory as a fallback.
  */
-export function createWindowsCdCommand (cwd, shell = '') {
+export function createWindowsCdCommand (cwd: unknown, shell = '') {
   const safeCwd = sanitizeSshCwd(cwd)
   if (!safeCwd) {
     return ''
@@ -116,7 +123,7 @@ export function createWindowsCdCommand (cwd, shell = '') {
 }
 
 // File-panel navigation and startup share the local Windows shell policy.
-export function createCdCommand (dir, { remote = false, shell = '', windows = false } = {}) {
+export function createCdCommand (dir: unknown, { remote = false, shell = '', windows = false } = {}) {
   const safeDir = sanitizeSshCwd(dir)
   if (!safeDir) {
     return ''
@@ -132,17 +139,17 @@ export function createCdCommand (dir, { remote = false, shell = '', windows = fa
   return `cd ${quotePosixShellArg(safeDir)}`
 }
 
-export function shouldCaptureTerminalReloadState (tab, config = {}) {
+export function shouldCaptureTerminalReloadState (tab: TerminalTab, config: ReloadConfig = {}) {
   return !!config.restoreTerminalSessionOnReload && isRestorableTerminalTab(tab)
 }
 
 // Kept for backward compatibility - now covers all shell terminals
 // (ssh, local, telnet, serial), not just ssh.
-export function shouldCaptureSshReloadState (tab, config = {}) {
+export function shouldCaptureSshReloadState (tab: TerminalTab, config: ReloadConfig = {}) {
   return shouldCaptureTerminalReloadState(tab, config)
 }
 
-export function createSshReloadState ({ cwd, screen } = {}) {
+export function createSshReloadState ({ cwd, screen }: StoreTab['_reloadState'] = {}) {
   const safeCwd = sanitizeSshCwd(cwd)
   const safeScreen = typeof screen === 'string' ? screen : ''
   if (!safeCwd && !safeScreen) {
@@ -156,7 +163,7 @@ export function createSshReloadState ({ cwd, screen } = {}) {
 
 export const createTerminalReloadState = createSshReloadState
 
-export function getAlternateBufferSnapshot (buffer) {
+export function getAlternateBufferSnapshot (buffer?: IBuffer | null) {
   if (!buffer || buffer.type !== 'alternate') {
     return ''
   }

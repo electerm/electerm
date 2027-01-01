@@ -1,10 +1,19 @@
-import { isRestorableTerminalTab } from './ssh-reload-state.js'
+import { isRestorableTerminalTab } from './ssh-reload-state.ts'
+import type { StartupHost } from '../../types/terminal-startup'
+
+interface StartupDirectoryOptions {
+  tab?: Partial<StartupHost['props']['tab']>
+  config?: StartupHost['props']['config']
+  local?: boolean
+  restorable?: boolean
+  initFolder?: string
+}
 
 /**
  * The directory a terminal session should start in.
  *
  * Both the session request (`mixins/term-socket.js`, where a local pty is
- * spawned) and the startup queue (`startup-queue.js`, which types a `cd` when
+ * spawned) and the startup queue (`startup-queue.ts`, which types a `cd` when
  * the shell cannot be spawned in that directory) must answer this the same
  * way. A second, slightly different fallback order is how a restored session
  * ends up spawning in the bookmark directory and then moving - or, worse,
@@ -30,7 +39,7 @@ export function getStartupDirectory ({
   local = false,
   restorable,
   initFolder = ''
-} = {}) {
+}: StartupDirectoryOptions = {}) {
   const canRestore = restorable === undefined
     ? isRestorableTerminalTab(tab)
     : !!restorable

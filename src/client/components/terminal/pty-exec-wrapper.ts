@@ -1,6 +1,13 @@
 // A PTY merges stderr into stdout. Mark the output boundaries in the tab's
 // shell, and let the shell evaluate the command. Windows PTY status is 0/1.
-import { detectShellType } from './shell.js'
+import { detectShellType } from './shell.ts'
+
+interface PtyExecOptions {
+  command: string
+  marker: string
+  shell?: string
+  isWindows?: boolean
+}
 
 export function ptyExecShellKind (shell = '', isWindows = false) {
   if (!shell) return isWindows ? 'powershell' : 'posix'
@@ -8,7 +15,7 @@ export function ptyExecShellKind (shell = '', isWindows = false) {
   return kind === 'powershell' || kind === 'cmd' ? kind : 'posix'
 }
 
-export function createPtyExecLine ({ command, marker, shell, isWindows }) {
+export function createPtyExecLine ({ command, marker, shell, isWindows }: PtyExecOptions) {
   const start = `${marker}S`
   const body = String(command ?? '')
   const kind = ptyExecShellKind(shell, isWindows)
@@ -80,10 +87,10 @@ export function createPtyExecLine ({ command, marker, shell, isWindows }) {
 }
 
 // A shell started manually inside a POSIX tab may print True/False.
-export function createPtyExitMatcher (marker) {
+export function createPtyExitMatcher (marker: string) {
   const escaped = String(marker).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const re = new RegExp(`^${escaped}E(-?\\d+|True|False)$`, 'i')
-  return function (line) {
+  return function (line?: string | null) {
     const m = re.exec(String(line == null ? '' : line).trim())
     if (!m) {
       return null

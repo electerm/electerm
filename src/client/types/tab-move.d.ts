@@ -1,18 +1,15 @@
 import type { TriggerSnapshot } from '../components/terminal/automation/trigger-engine'
 import type { StoreTab } from '../store/init-state'
 import type { DirectoryFile } from './sftp-view'
-import type { FileSession } from './socket'
+import type { TerminalEndpoint } from './socket'
 
 export interface MovePosition {
   x: number
   y: number
 }
 
-export interface MoveEndpoint extends FileSession {
+export interface MoveEndpoint extends TerminalEndpoint {
   attachToken: string
-  shareToken?: string
-  supportsLocalCwd?: boolean
-  supportsStartupCwd?: boolean
   ftpId?: string
 }
 

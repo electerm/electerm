@@ -1,19 +1,31 @@
+import type { StartupHost, StartupSubmissions } from '../../types/terminal-startup'
+import type { DataId } from '../../common/bookmark-types'
 import { getTerminalRef } from '../common/ref.ts'
-import { probeAccountShell } from './shell-detect.js'
-import { shellName } from './ssh-reload-state.js'
+import { probeAccountShell } from './shell-detect.ts'
+import { shellName } from './ssh-reload-state.ts'
+
+export type PromptSession = Pick<StartupHost,
+  'attachAddon' | 'cmdAddon' | 'isTelnet' | 'isSerial' | 'onClose' | 'onZmodem' |
+  'term' | 'state' | 'startupQueue'> & { props: { tab: { id: DataId } } }
+
+export interface PromptOptions {
+  afterExpect?: boolean
+  duringStartup?: boolean
+  submissions?: StartupSubmissions | null
+}
 
 const posixShells = new Set(['bash', 'zsh', 'sh', 'ash', 'dash', 'fish'])
-const accountShells = new WeakMap()
+const accountShells = new WeakMap<object, ReturnType<typeof probeAccountShell> | null>()
 const devicePrompt = /^(?:<[a-z\d][\w.-]*>|[a-z\d][\w.-]*(?:\([\w.-]+\))?[>#])$/i
 const loginChallenge = /^<?(?:login|username|password|passphrase|passcode|pin|otp|mfa|2fa|token)[>#]$/i
 
 const userHost = /^(?:\[[\p{L}\p{M}\p{N}_.-]+@[\p{L}\p{M}\p{N}_.-]+ [\p{L}\p{M}\p{N}_.~ /-]+\]|[\p{L}\p{M}\p{N}_.-]+@[\p{L}\p{M}\p{N}_.-]+(?:[ :][\p{L}\p{M}\p{N}_.~ /-]*)?)$/u
 
-function isShellPrompt (session, line, shell, afterExpect = false) {
+function isShellPrompt (session: PromptSession, line: string | undefined, shell: string, afterExpect = false) {
   if (!line) return false
   if (!posixShells.has(shell) && !['cmd', 'powershell', 'pwsh'].includes(shell)) return false
   const tracked = session.cmdAddon?.hasShellIntegration?.()
-  const atTrackedPrompt = tracked && session.cmdAddon.isAtTrackedPrompt(line)
+  const atTrackedPrompt = tracked && session.cmdAddon?.isAtTrackedPrompt(line)
   // A nested shell reached by Expect may not inherit shell integration.
   if (tracked && !atTrackedPrompt && !afterExpect) return false
   if (shell === 'powershell' || shell === 'pwsh') {
@@ -33,7 +45,7 @@ function isShellPrompt (session, line, shell, afterExpect = false) {
     (ending === '$' && /^[\p{L}\p{M}\p{N}_.-]+:[\p{L}\p{M}\p{N}_.~/-]+ [\p{L}\p{M}\p{N}_.-]+$/u.test(prefix))
 }
 
-function promptLine (session, afterExpect = false, duringStartup = false) {
+function promptLine (session: PromptSession, afterExpect = false, duringStartup = false) {
   const addon = session?.attachAddon
   if (!addon || session.onClose || session.onZmodem || session.state?.sessionStopped ||
       addon.disposed || addon.socket?.readyState !== 1 || addon.socket.moving || addon.socket.attached === false ||
@@ -50,7 +62,7 @@ function promptLine (session, afterExpect = false, duringStartup = false) {
   return row.translateToString(true, 0, buffer.cursorX).trimEnd()
 }
 
-async function getAccountShell (connection, pid) {
+async function getAccountShell (connection: object, pid: string) {
   const cached = accountShells.get(connection)
   if (cached) return cached
   const probe = probeAccountShell(pid)
@@ -62,18 +74,19 @@ async function getAccountShell (connection, pid) {
   return shell
 }
 
-function isInteractiveArgument (shell, arg) {
-  if (posixShells.has(shell)) return ['-i', '-l', '--login'].includes(arg)
+function isInteractiveArgument (shell: string, arg: unknown) {
   if (typeof arg !== 'string') return false
+  if (posixShells.has(shell)) return ['-i', '-l', '--login'].includes(arg)
   if (shell === 'cmd') return arg.toLowerCase() === '/d'
   return ['-nologo', '-noprofile'].includes(arg.toLowerCase())
 }
 
-export async function getIdleShellType (tabId, { afterExpect = false, duringStartup = false } = {}) {
+export async function getIdleShellType (tabId: DataId, { afterExpect = false, duringStartup = false } = {}) {
   const session = getTerminalRef(tabId)
+  if (!session?.attachAddon) return ''
   let line = promptLine(session, afterExpect, duringStartup)
   if (!line) return ''
-  let shell
+  let shell = ''
   if (session.isLocal()) {
     const exec = session.startupQueue.getLocalExec()
     // A shell executable launched with a script can draw an unrelated prompt.
@@ -91,7 +104,7 @@ export async function getIdleShellType (tabId, { afterExpect = false, duringStar
 // The current prompt may still belong to cd or another earlier submission.
 // Check distinct rendered rows so split writes, coalesced replies and redraws
 // of the same prompt are counted alike. Only integration reuses the first row.
-function hasReturnedPrompts (session, submissions, shell) {
+function hasReturnedPrompts (session: PromptSession, submissions: PromptOptions['submissions'], shell: string) {
   if (!submissions || submissions.count < 2) return true
   let { count } = submissions
   const row = submissions.marker?.line
@@ -113,7 +126,7 @@ function hasReturnedPrompts (session, submissions, shell) {
   return false
 }
 
-export async function hasStartupPrompt (session, options) {
+export async function hasStartupPrompt (session: PromptSession, options?: PromptOptions) {
   if (session.isTelnet?.() || session.isSerial?.()) {
     // Raw consoles can return to a device CLI or a shell after login.
     const line = promptLine(session, false, options?.duringStartup)

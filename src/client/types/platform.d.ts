@@ -5,7 +5,7 @@ import type { ProfileConfigChange, ProfileName } from './profile-sync'
 import type { SyncType } from '../common/constants/sync'
 import type { WebdavSettings } from '../common/webdav-origin'
 import type { DataId } from '../common/bookmark-types'
-import type { CommonSocket, FileSession, FileSocket, SocketConfig } from './socket'
+import type { CommonSocket, DesktopSession, FileSession, FileSocket, GraphicsRoute, GraphicsSize, GraphicsTarget, SessionSocket, SocketConfig } from './socket'
 import type { IpcBridge, PackageInfo, PlatformConstants, StartupTheme, SyncHelpers } from './ipc'
 
 interface DialogOptions {
@@ -133,7 +133,9 @@ export interface ClientEnvironment extends IconPaths {
   wsOpened?: boolean
   openFileSocket?(session: FileSession, channel: SessionChannel): Promise<FileSocket>
   openCommonChannel?(token: string): Promise<CommonSocket>
-  openSessionSocket?(session: { pid: string, attachToken: string }, channel: SessionChannel, url?: string): unknown
+  openSessionSocket?(session: DesktopSession, channel: SessionChannel, url?: string): SessionSocket
+  releaseSession?(session: DesktopSession): Promise<unknown>
+  graphicsTarget?<Route extends GraphicsRoute>(session: DesktopSession, route: Route, query: GraphicsSize): GraphicsTarget<Route>
 }
 
 export type NewAIConfig = Omit<typeof import('../components/ai/ai-config-props.ts').aiConfigDefaults, 'languageAI'> & { languageAI: string | undefined }

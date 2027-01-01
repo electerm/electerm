@@ -6,7 +6,7 @@ import {
   inputToCursor,
   applyTypedInput,
   isExitCommandLine
-} from '../typed-line.js'
+} from '../typed-line.ts'
 
 /**
  * How long a submitted exit/logout line still explains the connection going

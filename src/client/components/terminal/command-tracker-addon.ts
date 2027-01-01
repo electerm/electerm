@@ -18,35 +18,41 @@
  * - Multi-line commands
  * - Any custom prompt
  */
+import type { IDisposable, IMarker, ITerminalAddon, Terminal } from '@xterm/xterm'
 
-export class CommandTrackerAddon {
-  constructor () {
-    this.terminal = undefined
-    this._disposables = []
+type CommandListener = (command: string) => void
+type CwdListener = (cwd: string) => void
 
-    // Shell integration state
-    this.currentCommand = '' // Command being typed
-    this.executedCommand = '' // Last executed command
-    this.lastExitCode = null
-    this.cwd = ''
-    this.powerShellVersion = null
-    this.shellIntegrationActive = false
+export class CommandTrackerAddon implements ITerminalAddon {
+  terminal?: Terminal | null
+  _disposables: IDisposable[] = []
 
-    // Event callbacks for shell integration events
-    this._onCommandExecuted = null // Called when OSC 633;E is received
-    this._onCwdChanged = null // Called when OSC 633;P;Cwd= is received
-    // Multi-subscriber "a fresh prompt was drawn" signal. Used to pace
-    // scripted input: OSC 633;A means the previous command has finished and
-    // the shell is ready for the next one.
-    this._promptListeners = new Set()
-  }
+  // Shell integration state
+  currentCommand = '' // Command being typed
+  executedCommand = '' // Last executed command
+  lastExitCode: number | null = null
+  cwd = ''
+  powerShellVersion: string | null = null
+  shellIntegrationActive = false
+
+  // Event callbacks for shell integration events
+  _onCommandExecuted: CommandListener | null = null
+  _onCwdChanged: CwdListener | null = null
+  // Multi-subscriber "a fresh prompt was drawn" signal. Used to pace
+  // scripted input: OSC 633;A means the previous command has finished and
+  // the shell is ready for the next one.
+  _promptListeners = new Set<() => void>()
+  declare promptMarker?: IMarker | null
+  declare promptParsed?: IDisposable | null
+  declare promptColumn?: number
+  declare promptText?: string
 
   /**
    * Subscribe to "prompt started" (OSC 633;A).
    * @param {function} callback
    * @returns {function} unsubscribe
    */
-  onPrompt (callback) {
+  onPrompt (callback: () => void) {
     if (typeof callback !== 'function') {
       return () => {}
     }
@@ -60,7 +66,7 @@ export class CommandTrackerAddon {
    * Register callback for when a command is executed (received via OSC 633;E)
    * @param {function} callback - Called with (command: string)
    */
-  onCommandExecuted (callback) {
+  onCommandExecuted (callback: CommandListener | null) {
     this._onCommandExecuted = callback
   }
 
@@ -68,11 +74,11 @@ export class CommandTrackerAddon {
    * Register callback for when CWD changes (received via OSC 633;P;Cwd=)
    * @param {function} callback - Called with (cwd: string)
    */
-  onCwdChanged (callback) {
+  onCwdChanged (callback: CwdListener | null) {
     this._onCwdChanged = callback
   }
 
-  activate (terminal) {
+  activate (terminal: Terminal) {
     this.terminal = terminal
 
     // Register OSC 633 handler for shell integration
@@ -88,16 +94,16 @@ export class CommandTrackerAddon {
   // An OSC A marks the start of a prompt, so capture its text after xterm
   // has parsed the rest of the write. OSC B gives an exact end immediately.
   // A marker follows the row when scrollback is trimmed.
-  trackPrompt (atEnd) {
+  trackPrompt (atEnd: boolean) {
     this.clearPrompt()
     const term = this.terminal
     const marker = term?.registerMarker?.()
-    if (!marker) return
+    if (!term || !marker) return
     this.promptMarker = marker
     const capture = () => {
       const buf = term.buffer.active
       const sameRow = buf.baseY + buf.cursorY === marker.line
-      const text = sameRow && buf.getLine(marker.line)?.translateToString(true, 0, buf.cursorX).trimEnd()
+      const text = sameRow ? buf.getLine(marker.line)?.translateToString(true, 0, buf.cursorX).trimEnd() : undefined
       // PowerShell emits OSC A before returning the prompt text. ConPTY can
       // deliver those in separate writes. Stop as soon as the prompt appears.
       if (!atEnd && sameRow && !text) return
@@ -119,9 +125,9 @@ export class CommandTrackerAddon {
     this.promptText = ''
   }
 
-  isAtTrackedPrompt (text) {
+  isAtTrackedPrompt (text: string) {
     const buf = this.terminal?.buffer.active
-    return !!text && this.promptText === text && this.promptColumn === buf?.cursorX &&
+    return !!text && !!buf && this.promptText === text && this.promptColumn === buf.cursorX &&
       this.promptMarker?.line === buf.baseY + buf.cursorY
   }
 
@@ -142,7 +148,7 @@ export class CommandTrackerAddon {
    * @param {string} data - The OSC data after "633;"
    * @returns {boolean} Whether the sequence was handled
    */
-  _handleOsc633 (data) {
+  _handleOsc633 (data: string) {
     if (!data) return false
 
     // Parse the sequence: first char is the command type
@@ -206,7 +212,7 @@ export class CommandTrackerAddon {
    * Handle OSC 633 ; P property sequences
    * @param {string} data - Property data like "Cwd=/path/to/dir"
    */
-  _handleProperty (data) {
+  _handleProperty (data: string) {
     const eqIndex = data.indexOf('=')
     if (eqIndex === -1) return
 
@@ -241,7 +247,7 @@ export class CommandTrackerAddon {
    * @param {string} value - Escaped value
    * @returns {string} Unescaped value
    */
-  _deserializeOscValue (value) {
+  _deserializeOscValue (value: string) {
     if (!value) return ''
     let out = ''
     for (let i = 0; i < value.length; i++) {

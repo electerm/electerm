@@ -10,7 +10,7 @@ global.window = {
 
 const tick = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms))
 
-const loadQueue = () => import('../../client/components/terminal/startup-queue.js')
+const loadQueue = () => import('../../client/components/terminal/startup-queue.ts')
 
 // A stub of the attach addon with the three pieces the injection uses: the
 // idleness clock (`getLastOutputTime`, updated even while output is hidden),

@@ -13,7 +13,7 @@ const loadModule = () => import('../../client/components/terminal/attach-addon-c
 
 async function expectTerminal (t, tab = {}, term = { write (data, done) { done?.() } }) {
   const { default: AttachAddon } = await loadModule()
-  const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
+  const { StartupQueue } = await import('../../client/components/terminal/startup-queue.ts')
   const sent = []
   const addon = new AttachAddon(term, { readyState: 1, send: data => sent.push(data) })
   const queue = new StartupQueue({
@@ -885,7 +885,7 @@ test('a rejected write does not block the next prompt', async t => {
 })
 
 test('PowerShell ignores a prompt queued before the interrupt', async t => {
-  const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.js')
+  const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.ts')
   const term = new (require('@xterm/xterm').Terminal)()
   t.after(() => term.dispose())
   const { addon, sent } = await expectTerminal(t, {}, term)
@@ -909,7 +909,7 @@ test('PowerShell ignores a prompt queued before the interrupt', async t => {
 })
 
 test('PowerShell type-ahead after a flood waits for its own prompt and can be cancelled', async t => {
-  const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.js')
+  const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.ts')
   const { addon, sent } = await expectTerminal(t)
   const tracker = new CommandTrackerAddon()
   tracker.powerShellVersion = '5.1'

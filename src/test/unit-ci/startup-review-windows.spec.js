@@ -4,7 +4,7 @@ const assert = require('node:assert/strict')
 global.window = { et: { isMac: false, isWin: true }, store: { triggerResize () {} } }
 
 test('a Windows startup directory accepts a prompt already received during attach', async t => {
-  const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
+  const { StartupQueue } = await import('../../client/components/terminal/startup-queue.ts')
   const sent = []
   const lastOutput = Date.now() - 1000
   const addon = {

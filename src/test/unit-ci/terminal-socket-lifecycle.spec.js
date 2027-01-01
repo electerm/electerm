@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { bindTerminalSocket, installSocketSender, listenForSessionStatus } = require('../../client/components/terminal/terminal-socket-events.js')
 const { scheduleReconnect, cancelReconnect } = require('../../client/components/terminal/terminal-reconnect.js')
 const { markNeedsInteractiveInput, clearNeedsInteractiveInput } = require('../../client/components/terminal/interactive-prompt-state.js')
-const { releaseUnusedSession } = require('../../client/components/terminal/terminal-transport.js')
+const { releaseUnusedSession } = require('../../client/components/terminal/terminal-transport.ts')
 
 test('input held for the next prompt broadcasts once, independently of control replies', () => {
   const sent = []

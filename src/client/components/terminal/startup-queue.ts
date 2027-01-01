@@ -20,24 +20,55 @@ import {
   getShellIntegrationCommand,
   detectShellType,
   shellIntegrationTypes
-} from './shell.js'
+} from './shell.ts'
 import {
   createRestoreCwdCommand,
   createWindowsCdCommand,
   isPowerShellExecutable,
   isRestorableTerminalTab
-} from './ssh-reload-state.js'
-import { getStartupDirectory } from './startup-directory.js'
-import { StartupInputGate } from './startup-input-gate.js'
-import { readStartupLocalCwd } from './startup-local-cwd.js'
-import { prepareStartupScripts, appendStartupScripts } from './startup-scripts.js'
-import { waitForFirstPrompt, waitForSettle } from './startup-prompt.js'
-import { writeShellIntegration } from './startup-integration.js'
+} from './ssh-reload-state.ts'
+import { getStartupDirectory } from './startup-directory.ts'
+import { StartupInputGate } from './startup-input-gate.ts'
+import { readStartupLocalCwd } from './startup-local-cwd.ts'
+import { prepareStartupScripts, appendStartupScripts } from './startup-scripts.ts'
+import { waitForFirstPrompt, waitForSettle } from './startup-prompt.ts'
+import { writeShellIntegration } from './startup-integration.ts'
 import { getPowerShellSpawnArgs } from '../../common/powershell-integration.ts'
 import { isMac, isWin } from '../../common/platform.ts'
+import type { StartupAddon, StartupHost, StartupSubmissions } from '../../types/terminal-startup'
+import type { hasStartupPrompt } from './idle-shell'
+import type { detectRemoteShell } from './shell-detect'
+import type { ExpectStep, StartupItem } from './startup-scripts'
+import type { FirstPromptOptions, SettleOptions } from './startup-prompt'
+
+type Timer = ReturnType<typeof setTimeout>
+type Connection = StartupHost['attachAddon']
+type ValidExpect = ExpectStep & { prompt: string, response: string }
+
+interface StartupDependencies {
+  detectRemoteShell?: typeof detectRemoteShell
+  getLocalCwd?(term: StartupHost, directory: string): Promise<string>
+  hasStartupPrompt?: typeof hasStartupPrompt
+  warn?(message: string): void
+}
+
+interface ExpectState {
+  addon: StartupAddon
+  step?: ValidExpect
+  steps: ValidExpect[]
+  phase: 'prompt' | 'matched' | 'shell' | 'done'
+  receivedChars: number
+  waitForShell: boolean
+  sawOutput?: boolean
+  checkingShell?: boolean
+  recheckShell?: boolean
+  resumeResponse?: (() => void) | null
+  finish(ok: boolean): void
+  schedule(): void
+}
 
 const expectTimeoutMs = 10000
-const isExpectText = value => typeof value === 'string' && /^[^\p{Cc}]+$/u.test(value)
+const isExpectText = (value: unknown): value is string => typeof value === 'string' && /^[^\p{Cc}]+$/u.test(value)
 // Ceiling for the best-effort remote shell probe. detectRemoteShell opens an
 // extra exec channel; Promise.race also bounds injected/mock probes that never
 // settle so the queue cannot hang on an unknown device.
@@ -62,13 +93,40 @@ const directoryGiveUpMs = 60000
 const authResumeGiveUpMs = 60000
 
 export class StartupQueue {
+  declare term: StartupHost
+  declare detectRemoteShell: typeof detectRemoteShell
+  declare getLocalCwd: NonNullable<StartupDependencies['getLocalCwd']>
+  declare hasStartupPrompt?: typeof hasStartupPrompt
+  declare warn?: StartupDependencies['warn']
+  declare queue: StartupItem[]
+  declare token: number
+  declare drainToken?: number
+  declare running: boolean
+  declare pausedForPassword: StartupAddon | null
+  declare expect: ExpectState | null
+  declare expectTimeoutMs: number
+  declare shellInjected: boolean
+  declare shellType: string | null
+  declare inputGate: StartupInputGate
+  declare promptReadyAddon: StartupAddon | null
+  declare pendingUserInput: number
+  declare submissions?: StartupSubmissions | null
+  declare directoryReadyTimeoutMs: number
+  declare directoryGiveUpMs: number
+  declare authResumeGiveUpMs: number
+  declare authResumeTimer: Timer | null
+  declare timers: Set<Timer>
+  declare cancelDelay?: (() => void) | null
+  declare promptReadyQuietMs: number
+  declare promptReadyTimeoutMs: number
+
   /**
    * @param {object} term - the terminal component (host)
    * @param {object} [deps] - `detectRemoteShell` needs the network, so it is
    *   injected: it keeps this module free of the app runtime and makes the
    *   queue testable on its own.
    */
-  constructor (term, deps = {}) {
+  constructor (term: StartupHost, deps: StartupDependencies = {}) {
     this.term = term
     this.detectRemoteShell = deps.detectRemoteShell || (() => Promise.resolve(''))
     this.getLocalCwd = deps.getLocalCwd || ((term, directory) => readStartupLocalCwd(term.socket, {
@@ -180,7 +238,7 @@ export class StartupQueue {
     return isRestorableTerminalTab(tab)
   }
 
-  waitForFirstPrompt = (addon, options) => waitForFirstPrompt(this, addon, options)
+  waitForFirstPrompt = (addon: Connection, options?: FirstPromptOptions) => waitForFirstPrompt(this, addon, options)
 
   /**
    * The executable and arguments this local tab was spawned with.
@@ -193,12 +251,12 @@ export class StartupQueue {
    * @returns {{shell: string, args: string[]}}
    */
   getLocalExec = () => {
-    const { config, tab = {} } = this.term.props
+    const { config, tab } = this.term.props
     const prop = isWin ? 'execWindows' : isMac ? 'execMac' : 'execLinux'
-    const args = (tab[prop] ? tab[`${prop}Args`] : config[`${prop}Args`]) || []
+    const args = (tab?.[prop] ? tab[`${prop}Args`] : config[`${prop}Args`]) || []
     return {
       // `localShell` is what the session actually spawned, when the host knows
-      shell: this.term.localShell || tab[prop] || config[prop] || '',
+      shell: this.term.localShell || tab?.[prop] || config[prop] || '',
       args
     }
   }
@@ -213,7 +271,7 @@ export class StartupQueue {
    * Did the pty already load the shell integration as a spawn argument?
    * See common/powershell-integration.ts.
    */
-  isSpawnInjectedShell = (shellType) => {
+  isSpawnInjectedShell = (shellType: string) => {
     if (!this.isLocal() || shellType !== 'powershell') {
       return false
     }
@@ -222,9 +280,9 @@ export class StartupQueue {
   }
 
   // Directory recovery pacing is independent of upstream script delay cancellation.
-  sleep = (ms) => {
+  sleep = (ms: number) => {
     if (ms <= 0) return Promise.resolve()
-    return new Promise(resolve => {
+    return new Promise<void>(resolve => {
       const timer = setTimeout(() => {
         this.timers.delete(timer)
         resolve()
@@ -233,8 +291,8 @@ export class StartupQueue {
     })
   }
 
-  waitForScriptDelay = (ms) => {
-    return new Promise(resolve => {
+  waitForScriptDelay = (ms: number) => {
+    return new Promise<void>(resolve => {
       const finish = () => {
         clearTimeout(timer)
         this.cancelDelay = null
@@ -247,7 +305,7 @@ export class StartupQueue {
 
   // ---- queue ----
 
-  runInitScript = (localShell) => {
+  runInitScript = (localShell?: string) => {
     const { term } = this
     window.store.triggerResize()
     const { runScripts } = term.props.tab
@@ -331,8 +389,8 @@ export class StartupQueue {
    * restored session is still starting must not put the integration's probe
    * and suppression window back in front of the `cd`.
    */
-  enqueueShellIntegration = (sendEnter) => {
-    const item = { type: 'shell_integration', sendEnter }
+  enqueueShellIntegration = (sendEnter?: boolean) => {
+    const item: StartupItem = { type: 'shell_integration', sendEnter }
     const directory = this.queue.findIndex(entry => entry.type === 'startup_directory')
     if (directory === -1) {
       this.queue.unshift(item)
@@ -344,7 +402,7 @@ export class StartupQueue {
 
   // Submitting a password clears the UI flag before authentication finishes.
   // Hold queued input until this connection actually draws a shell prompt.
-  pauseForPassword = (addon) => {
+  pauseForPassword = (addon: StartupAddon) => {
     if (addon === this.addon && this.pausedForPassword !== addon && (this.running || this.queue.length)) {
       this.pausedForPassword = addon
       // A multi-step login returns one shell prompt. Without a directory
@@ -354,14 +412,14 @@ export class StartupQueue {
     }
   }
 
-  pauseForChallenge = (addon) => {
+  pauseForChallenge = (addon: StartupAddon) => {
     // A configured Expect step may itself be the username or OTP responder.
     if (!this.inputGate.isActive(addon) && (this.expect?.addon === addon ||
         this.queue.find(item => item.type !== 'shell_integration')?.type === 'expect')) return
     this.pauseForPassword(addon)
   }
 
-  waitingForAuth = (addon) => {
+  waitingForAuth = (addon: Connection) => {
     if (addon?._passwordPromptDetected) {
       this.pauseForPassword(addon)
     } else if (addon?._startupAuthInputActive || addon?._isAuthPrompt?.()) {
@@ -370,20 +428,24 @@ export class StartupQueue {
     return !!this.pausedForPassword
   }
 
-  runExpectSteps = (first, addon, send) => {
+  runExpectSteps = (first: ExpectStep, addon: StartupAddon, send?: () => void) => {
     const steps = [first]
-    while (this.queue[0]?.type === 'expect') steps.push(this.queue.shift())
+    while (this.queue[0]?.type === 'expect') {
+      steps.push(this.queue[0])
+      this.queue.shift()
+    }
     // Validate the whole interaction before sending the command that starts it.
-    for (const step of steps) {
+    const validStep = (step: ExpectStep): step is ValidExpect => {
       const validPrompt = isExpectText(step.prompt) && step.prompt.trim() && step.prompt.length <= 1024
-      if (validPrompt && isExpectText(step.response)) continue
+      if (validPrompt && isExpectText(step.response)) return true
       const field = validPrompt ? 'response' : 'prompt'
       this.warn?.('Invalid ' + field + ' in Expect step ' + step.row + '. Startup stopped.')
-      return Promise.resolve(false)
+      return false
     }
-    return new Promise(resolve => {
-      let timer
-      const state = {
+    if (!steps.every(validStep)) return Promise.resolve(false)
+    return new Promise<boolean>(resolve => {
+      let timer: Timer
+      const state: ExpectState = {
         addon,
         step: steps.shift(),
         steps,
@@ -421,7 +483,7 @@ export class StartupQueue {
     })
   }
 
-  onExpectOutput = (addon, chars) => {
+  onExpectOutput = (addon: StartupAddon, chars: number) => {
     const state = this.expect
     if (!state || state.addon !== addon) return
     if (state.phase === 'shell') {
@@ -429,7 +491,9 @@ export class StartupQueue {
       return
     }
     state.receivedChars += chars
-    const matches = state.step && addon.matchesExpectPrompt(state.step.prompt, state.receivedChars)
+    const step = state.step
+    if (!step) return
+    const matches = addon.matchesExpectPrompt(step.prompt, state.receivedChars)
     if (state.phase === 'matched') {
       if (matches === false) state.finish(false)
       if (matches && state.resumeResponse) {
@@ -442,7 +506,7 @@ export class StartupQueue {
     state.phase = 'matched'
     const respond = () => {
       if (this.expect !== state) return
-      const current = addon.matchesExpectPrompt(state.step.prompt, state.receivedChars)
+      const current = addon.matchesExpectPrompt(step.prompt, state.receivedChars)
       if (addon !== this.addon || this.isClosed() || current === false) {
         state.finish(false)
         return
@@ -451,7 +515,7 @@ export class StartupQueue {
         state.resumeResponse = respond
         return
       }
-      const { response } = state.step
+      const { response } = step
       // A consecutive Expect must already be listening when we send this response.
       state.step = state.steps.shift()
       state.phase = state.step ? 'prompt' : state.waitForShell ? 'shell' : 'done'
@@ -468,7 +532,7 @@ export class StartupQueue {
     queueMicrotask(respond)
   }
 
-  cancelExpect = (addon) => {
+  cancelExpect = (addon: StartupAddon) => {
     if (this.expect?.addon === addon) this.expect?.finish(false)
   }
 
@@ -477,7 +541,7 @@ export class StartupQueue {
     this.submissions = null
   }
 
-  onStartupWrite = (addon, data = '\r') => {
+  onStartupWrite = (addon: StartupAddon, data = '\r') => {
     if (this.running && addon === this.addon) {
       // Integration hides all earlier echoes and repaints the current prompt.
       // Ordinary bookmark scripts can submit several lines in a single write.
@@ -489,7 +553,7 @@ export class StartupQueue {
     }
   }
 
-  onUserInput = (addon, data) => {
+  onUserInput = (addon: StartupAddon, data: string) => {
     if (this.addon === addon && !this.inputGate.isActive(addon) &&
         !addon._passwordPromptDetected && !addon._startupAuthInputActive) {
       this.pendingUserInput++
@@ -500,7 +564,7 @@ export class StartupQueue {
 
   // A submitted command (e.g. cat) can own the terminal in complete silence.
   // Check again after the async SSH probe in case more input arrived.
-  verifyPromptAfterInput = async (addon, settle = false) => {
+  verifyPromptAfterInput = async (addon: StartupAddon, settle = false) => {
     const revision = this.pendingUserInput
     const token = this.token
     if (addon._pendingInputUnknown || addon._lineHasUnsubmittedInput?.() ||
@@ -548,7 +612,7 @@ export class StartupQueue {
    * Deactivating the gate first keeps the replay from being captured again.
    * @returns {boolean} whether anything was replayed
    */
-  replayBufferedInput = (addon) => {
+  replayBufferedInput = (addon: StartupAddon) => {
     return !!this.inputGate.release(addon, (data, context) => {
       if (this.isClosed() || addon !== this.addon || addon.disposed) return
       const previous = this.term.sendingBatchInput
@@ -572,14 +636,14 @@ export class StartupQueue {
 
   // Show the escape route once, on the first held key or after the timeout.
   // Neither event proves that a login challenge has finished.
-  warnAuthPause = (addon) => {
+  warnAuthPause = (addon: StartupAddon) => {
     if (!this.authResumeTimer || this.pausedForPassword !== addon || this.isClosed() ||
         addon !== this.addon || addon.disposed) return
     this.clearAuthResumeTimer()
     this.warn?.('Waiting for a shell prompt. Press Ctrl+C to cancel startup and discard buffered input.')
   }
 
-  scheduleAuthResume = (addon, token) => {
+  scheduleAuthResume = (addon: StartupAddon, token: number) => {
     this.clearAuthResumeTimer()
     this.authResumeTimer = setTimeout(() => {
       if (token === this.token) this.warnAuthPause(addon)
@@ -588,7 +652,7 @@ export class StartupQueue {
 
   // Authentication may have interrupted installation before any OSC hook
   // was installed. Also check the rendered line using the idle-shell rules.
-  onOutputParsed = async (addon) => {
+  onOutputParsed = async (addon: Connection) => {
     const state = this.expect
     if (state && state.addon === addon && (state.phase === 'prompt' || state.phase === 'matched')) {
       this.onExpectOutput(addon, 0)
@@ -624,7 +688,7 @@ export class StartupQueue {
    * Drain the queue one item at a time. Re-entrant calls only push items and
    * return, so two loops can never interleave or race for the same array.
    */
-  start = async (token) => {
+  start = async (token: number) => {
     if (this.running) {
       return
     }
@@ -697,7 +761,7 @@ export class StartupQueue {
    * password/MFA response always passes through; when authentication owns the
    * terminal the directory stays queued and resumes after the shell prompt.
    */
-  runStartupDirectory = async (item) => {
+  runStartupDirectory = async (item: Extract<StartupItem, { type: 'startup_directory' }>) => {
     const token = this.token
     const addon = this.addon
     const gate = this.inputGate
@@ -780,7 +844,7 @@ export class StartupQueue {
     if (this.replayBufferedInput(addon)) this.pendingUserInput ||= 1
   }
 
-  runItem = async (item) => {
+  runItem = async (item: StartupItem) => {
     if (this.isClosed() || !this.addon) {
       return
     }
@@ -818,24 +882,28 @@ export class StartupQueue {
     if (item.type !== 'delayed_script' && item.type !== 'expect') return
     const addon = this.addon
     const token = this.token
-    const expect = item.type === 'expect'
-      ? item
-      : !item.startupDirectory && this.queue[0]?.type === 'expect' && this.queue.shift()
-    if (expect) {
-      const ok = await this.runExpectSteps(expect, addon, item.execute)
-      if (token === this.token && (!ok || addon !== this.addon || addon.disposed)) this.queue = []
-      return
+    let expect: ExpectStep
+    let send: (() => void) | undefined
+    if (item.type === 'expect') {
+      expect = item
+    } else {
+      const next = this.queue[0]
+      if (item.startupDirectory || next?.type !== 'expect') {
+        item.execute()
+        // Never type the next script into a shell that is still busy. Bounded, so
+        // a script that never returns can not block the rest of the queue.
+        if (!item.isLast) await this.waitForSettle()
+        return
+      }
+      expect = next
+      this.queue.shift()
+      send = item.execute
     }
-    item.execute()
-    if (item.isLast) {
-      return
-    }
-    // Never type the next script into a shell that is still busy. Bounded, so
-    // a script that never returns can not block the rest of the queue.
-    await this.waitForSettle()
+    const ok = await this.runExpectSteps(expect, addon, send)
+    if (token === this.token && (!ok || addon !== this.addon || addon.disposed)) this.queue = []
   }
 
-  waitForSettle = (options) => waitForSettle(this, options)
+  waitForSettle = (options?: SettleOptions) => waitForSettle(this, options)
 
   // ---- shell integration ----
 
@@ -898,7 +966,7 @@ export class StartupQueue {
     } else if (this.isRemoteShell()) {
       shellType = await Promise.race([
         this.detectRemoteShell(this.term.pid),
-        new Promise(resolve => {
+        new Promise<''>(resolve => {
           setTimeout(() => resolve(''), remoteShellDetectTimeoutMs)
         })
       ])

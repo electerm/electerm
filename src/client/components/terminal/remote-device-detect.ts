@@ -30,7 +30,7 @@ const networkCliPatterns = [
  * Does passively received startup output look like a network-device CLI?
  * Used only to veto shell integration; false positives keep a plain terminal.
  */
-export function isNetworkCliOutput (text) {
+export function isNetworkCliOutput (text: unknown) {
   if (typeof text !== 'string' || !text) {
     return false
   }

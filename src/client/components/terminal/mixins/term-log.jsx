@@ -3,7 +3,7 @@ import { notification } from '../../common/notification'
 import ShowItem from '../../common/show-item.tsx'
 import { getTerminalInfoRef } from '../../common/ref.ts'
 import { saveDialog } from '../../../services/dialogs.ts'
-import { startTerminalLogFile, toggleTerminalLog } from '../terminal-apis.js'
+import { startTerminalLogFile, toggleTerminalLog } from '../terminal-apis.ts'
 import { getFolderFromFilePath } from '../../sftp/file-read.ts'
 
 const e = window.translate

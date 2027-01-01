@@ -1,7 +1,7 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const loadModule = () => import('../../client/components/terminal/ssh-reload-state.js')
+const loadModule = () => import('../../client/components/terminal/ssh-reload-state.ts')
 
 describe('SSH reload state', () => {
   test('is enabled for all shell terminals when the setting is on', async () => {
