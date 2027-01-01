@@ -4,7 +4,7 @@ import { isMobileClient } from '../../common/mobile-client.ts'
 const KEYBOARD_MIN = 120
 const TOUCH_GRACE_MS = 3000
 
-export function watchShortcutKeyboard (onKeyboard) {
+export function watchShortcutKeyboard (onKeyboard: () => void) {
   const vv = window.visualViewport
   if (!vv) return
 
@@ -20,8 +20,9 @@ export function watchShortcutKeyboard (onKeyboard) {
     if (store.inActiveTerminal) store.shortcutBarVisible = true
   }
 
-  function onFocusIn (ev) {
-    if (!ev.target.closest?.('.term-wrap')) return
+  const onFocusIn = (ev: globalThis.FocusEvent) => {
+    const el = ev.target
+    if (!el || !('closest' in el) || typeof el.closest !== 'function' || !el.closest('.term-wrap')) return
     // A form can hand focus to xterm with no further resize. Rotation
     // invalidates the old baseline, but an overlay keyboard still covers
     // part of the new layout. Exclude a zoomed visual viewport.
@@ -31,13 +32,13 @@ export function watchShortcutKeyboard (onKeyboard) {
     baseline = { height: vv.height, width: vv.width }
   }
 
-  function onPointerDown (ev) {
+  function onPointerDown (ev: globalThis.PointerEvent) {
     if (ev.pointerType === 'touch' || ev.pointerType === 'pen') {
       lastTouchAt = Date.now()
     }
   }
 
-  function onResize () {
+  const onResize = () => {
     if (Math.abs(vv.width - baseline.width) >= 20) {
       // On Android there is no overlay gap to sample after rotation.
       // If the new width matches the old full height (allow for browser
@@ -77,13 +78,13 @@ export function watchShortcutKeyboard (onKeyboard) {
 
 // Called on mount and when a hidden mobile bar returns. The keyboard may
 // already have shifted the visual viewport by then.
-export function watchShortcutOffset (setOffset) {
+export function watchShortcutOffset (setOffset: (offset: number) => void) {
   const vv = window.visualViewport
   if (!vv) return
   let height = 0
   let width = 0
 
-  function sync () {
+  const sync = () => {
     // A pinch can shrink and pan the viewport while the bar is hidden.
     // Wait for normal scale before sampling the keyboard offset again.
     if ((vv.scale ?? 1) !== 1 && isMobileClient()) {

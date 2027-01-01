@@ -1,7 +1,9 @@
 import { Component } from 'manate/react/class-components'
+import type { CSSProperties, SyntheticEvent } from 'react'
 import { refsStatic, getTerminalRef } from '../common/ref'
-import SuggestionItem from './cmd-item'
-import { aiSuggestionsCache } from '../../common/cache'
+import SuggestionItem, { type Suggestion } from './cmd-item'
+import { aiSuggestionsCache, type CommandSuggestion } from '../../common/cache'
+import type { ClientStore } from '../../types/platform'
 import { appendMandatoryGuardrails } from '../ai/ai-guardrails'
 import { isAIDisabled } from '../../common/ai-feature'
 import classnames from 'classnames'
@@ -9,8 +11,36 @@ import {
   LoadingOutlined
 } from '@ant-design/icons'
 
-export default class TerminalCmdSuggestions extends Component {
-  state = {
+type Props = Pick<ClientStore, 'activeTabId'>
+
+interface CursorPosition {
+  left: number
+  top: number
+  cellHeight: number
+  cellWidth?: number
+}
+
+interface State {
+  cursorPosition: CSSProperties
+  showSuggestions: boolean
+  loadingAiSuggestions: boolean
+  aiSuggestions: CommandSuggestion[]
+  cmdIsDescription: boolean
+  reverse: boolean
+  cmd: string
+  passwordMode: boolean
+}
+
+function isAiSuggestion (item: unknown): item is CommandSuggestion {
+  return typeof item === 'object' && item !== null &&
+    'type' in item && item.type === 'AI' &&
+    'command' in item && typeof item.command === 'string'
+}
+
+export default class TerminalCmdSuggestions extends Component<Props, State> {
+  declare restorePickerFrame?: number
+
+  state: State = {
     cursorPosition: {},
     showSuggestions: false,
     loadingAiSuggestions: false,
@@ -25,56 +55,56 @@ export default class TerminalCmdSuggestions extends Component {
     refsStatic.add('terminal-suggestions', this)
   }
 
-  componentDidUpdate (prevProps) {
+  componentDidUpdate (prevProps: Props) {
     const { activeTabId } = this.props
     if (prevProps.activeTabId === activeTabId) return
     if (this.state.showSuggestions) this.closeSuggestions()
 
     // Wait for the destination pane to be visible and the activating click
     // to finish before positioning the picker and listening for outside clicks.
-    window.cancelAnimationFrame(this.restorePickerFrame)
+    if (this.restorePickerFrame !== undefined) window.cancelAnimationFrame(this.restorePickerFrame)
     this.restorePickerFrame = window.requestAnimationFrame(() => {
       getTerminalRef(activeTabId)?.showPendingPasswordSuggestions()
     })
   }
 
   componentWillUnmount () {
-    window.cancelAnimationFrame(this.restorePickerFrame)
+    if (this.restorePickerFrame !== undefined) window.cancelAnimationFrame(this.restorePickerFrame)
     refsStatic.remove('terminal-suggestions')
   }
 
-  parseAiSuggestions = (aiResponse) => {
+  parseAiSuggestions = (aiResponse: { response?: unknown } | void): CommandSuggestion[] => {
+    if (typeof aiResponse?.response !== 'string') return []
     try {
-      return JSON.parse(aiResponse.response).map(d => {
-        return {
-          command: d,
-          type: 'AI'
-        }
-      })
+      const commands: unknown = JSON.parse(aiResponse.response)
+      if (!Array.isArray(commands)) return []
+      return commands
+        .filter((command: unknown): command is string => typeof command === 'string')
+        .map(command => ({ command, type: 'AI' }))
     } catch (e) {
       console.log('parseAiSuggestions error:', e)
       return []
     }
   }
 
-  getAiSuggestions = async (event) => {
+  getAiSuggestions = async (event: Pick<SyntheticEvent, 'stopPropagation'>) => {
     event.stopPropagation()
     const { cmd } = this.state
-    if (window.store.aiConfigMissing()) {
+    const config = window.store.activeAIConfig
+    if (!config?.roleAI || window.store.aiConfigMissing()) {
       window.store.toggleAIConfig()
       return
     }
     this.setState({
       loadingAiSuggestions: true
     })
-    const config = window.store.activeAIConfig
     const prompt = `give me max 5 command suggestions for user input: "${cmd}", return pure json format result only, no extra words, no markdown format, follow this format: ["command1","command2"...]`
     const cacheKey = JSON.stringify([config.id, config.modelAI, cmd])
     const cached = aiSuggestionsCache.get(cacheKey)
     if (cached) {
       this.setState({
         loadingAiSuggestions: false,
-        aiSuggestions: cached
+        aiSuggestions: cached.filter(isAiSuggestion)
       })
       return
     }
@@ -117,8 +147,8 @@ export default class TerminalCmdSuggestions extends Component {
     })
   }
 
-  openSuggestions = (cursorPosition, cmd) => {
-    if (this.state.passwordMode) {
+  openSuggestions = (cursorPosition: CursorPosition | null, cmd: string) => {
+    if (!cursorPosition || this.state.passwordMode) {
       return
     }
     if (!this.state.showSuggestions) {
@@ -134,7 +164,7 @@ export default class TerminalCmdSuggestions extends Component {
     const w = window.innerWidth
     const h = window.innerHeight
 
-    const position = {}
+    const position: CSSProperties = {}
     const reverse = top > h / 2
 
     // Use right position if close to right edge
@@ -160,7 +190,7 @@ export default class TerminalCmdSuggestions extends Component {
     })
   }
 
-  openPasswordSuggestions = (cursorPosition) => {
+  openPasswordSuggestions = (cursorPosition: CursorPosition) => {
     if (!this.state.showSuggestions) {
       document.addEventListener('click', this.handleClickOutside)
       document.addEventListener('keydown', this.handleKeyDown)
@@ -174,7 +204,7 @@ export default class TerminalCmdSuggestions extends Component {
     const w = window.innerWidth
     const h = window.innerHeight
 
-    const position = {}
+    const position: CSSProperties = {}
     const reverse = top > h / 2
 
     if (left > w / 2) {
@@ -216,27 +246,27 @@ export default class TerminalCmdSuggestions extends Component {
     })
   }
 
-  handleClickOutside = (event) => {
+  handleClickOutside = (event: globalThis.MouseEvent) => {
     const suggestionElement = document.querySelector('.terminal-suggestions-wrap')
-    if (suggestionElement && !suggestionElement.contains(event.target)) {
+    if (suggestionElement && event.target instanceof globalThis.Node && !suggestionElement.contains(event.target)) {
       this.closeSuggestions()
     }
   }
 
-  handleKeyDown = (event) => {
+  handleKeyDown = (event: globalThis.KeyboardEvent) => {
     if (event.key === 'Escape') {
       this.closeSuggestions()
     }
   }
 
-  handleDelete = (item) => {
+  handleDelete = (item: Suggestion) => {
     window.store.deleteCmdHistory(item.command)
   }
 
-  handleSelect = (item) => {
+  handleSelect = (item: Suggestion) => {
     const { activeTabId } = window.store
     const terminal = getTerminalRef(activeTabId)
-    if (!terminal) {
+    if (!terminal?.term || !terminal.attachAddon) {
       console.log('No active terminal found')
       this.closeSuggestions()
       return
@@ -272,10 +302,15 @@ export default class TerminalCmdSuggestions extends Component {
     this.closeSuggestions()
   }
 
-  processCommands = (commands = [], type, uniqueCommands, res) => {
+  processCommands = (
+    commands: readonly (string | undefined)[] = [],
+    type: 'H' | 'B' | 'Q',
+    uniqueCommands: Set<string>,
+    res: Suggestion[]
+  ) => {
     const { cmd } = this.state
     commands
-      .filter(command => command && command.startsWith(cmd))
+      .filter((command): command is string => !!command && command.startsWith(cmd))
       .forEach(command => {
         if (!uniqueCommands.has(command)) {
           uniqueCommands.add(command)
@@ -291,8 +326,8 @@ export default class TerminalCmdSuggestions extends Component {
 
   getPasswordSuggestions = () => {
     const bookmarks = window.store.bookmarks || []
-    const seen = new Set()
-    const res = []
+    const seen = new Set<string>()
+    const res: Suggestion[] = []
     for (const b of bookmarks) {
       if (b.password && !seen.has(b.password)) {
         seen.add(b.password)
@@ -307,7 +342,7 @@ export default class TerminalCmdSuggestions extends Component {
     return this.state.reverse ? res.reverse() : res
   }
 
-  _suggestionsCache = null
+  _suggestionsCache: Suggestion[] | null = null
   _suggestionsCacheKey = ''
 
   getSuggestions = () => {
@@ -318,13 +353,13 @@ export default class TerminalCmdSuggestions extends Component {
     if (this._suggestionsCache && this._suggestionsCacheKey === cacheKey) {
       return this._suggestionsCache
     }
-    const uniqueCommands = new Set()
+    const uniqueCommands = new Set<string>()
     const {
       history = [],
       batch = [],
       quick = []
     } = suggestions || {}
-    const res = []
+    const res: Suggestion[] = []
     aiSuggestions
       .forEach(item => {
         if (!uniqueCommands.has(item.command)) {
@@ -367,7 +402,7 @@ export default class TerminalCmdSuggestions extends Component {
     )
   }
 
-  renderSticky (pos) {
+  renderSticky (pos: 'top' | 'bottom') {
     const {
       reverse
     } = this.state

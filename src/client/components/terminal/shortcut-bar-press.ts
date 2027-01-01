@@ -8,7 +8,7 @@
  * initial delay, then send the key at a steady interval until the finger (or
  * mouse button) lifts.
  *
- * Deliberately free of React and of the DOM — shortcut-bar.jsx owns the
+ * Deliberately free of React and of the DOM — shortcut-bar.tsx owns the
  * wiring, this owns the timing, so the timing can be unit-tested on its own
  * (src/test/unit-ci/shortcut-bar-press.spec.js).
  *
@@ -35,6 +35,19 @@
  * synthesizes after a long press, which would otherwise send one extra key.
  */
 
+import type { ShortcutButton } from './shortcut-bar-defs'
+
+type PressPointer = Partial<Pick<globalThis.PointerEvent, 'pointerId' | 'clientX' | 'clientY'>>
+
+interface RepeatOptions<T> {
+  send?: (payload: T) => void
+  onRepeatChange?: (payload: T | null) => void
+  delay?: number
+  interval?: number
+  tolerance?: number
+  repeatTolerance?: number
+}
+
 export const longPressDelay = 400
 
 // ~16 sends/sec once repeating: fast enough to clear a long line or scroll
@@ -47,7 +60,7 @@ export const moveTolerance = 10
 // while repeating: how far a held finger may drift before it is a scroll
 export const repeatMoveTolerance = 32
 
-export function createKeyRepeat (opts = {}) {
+export function createKeyRepeat<T = ShortcutButton> (opts: RepeatOptions<T> = {}) {
   const {
     send = () => {},
     onRepeatChange = () => {},
@@ -57,12 +70,12 @@ export function createKeyRepeat (opts = {}) {
     repeatTolerance = repeatMoveTolerance
   } = opts
 
-  let holdTimer = null
-  let tickTimer = null
-  let payload = null
+  let holdTimer: ReturnType<typeof setTimeout> | null = null
+  let tickTimer: ReturnType<typeof setInterval> | null = null
+  let payload: T | null = null
   let startX = 0
   let startY = 0
-  let pointerId = null
+  let pointerId: number | null = null
   let inFlight = false
   let repeating = false
   // sticky for the whole gesture: set when the long press begins, cleared only
@@ -80,7 +93,7 @@ export function createKeyRepeat (opts = {}) {
     }
   }
 
-  function setRepeating (on) {
+  function setRepeating (on: boolean) {
     if (repeating === on) {
       return
     }
@@ -100,19 +113,23 @@ export function createKeyRepeat (opts = {}) {
     return longFired
   }
 
+  function sendCurrent () {
+    if (payload !== null) send(payload)
+  }
+
   function beginRepeat () {
     holdTimer = null
     longFired = true
     setRepeating(true)
     // send the first repeat immediately: holding a key should not wait out
     // the delay twice
-    send(payload)
-    tickTimer = setInterval(() => send(payload), interval)
+    sendCurrent()
+    tickTimer = setInterval(sendCurrent, interval)
   }
 
   // an event only counts while it belongs to the press in flight. Events
   // synthesized in tests (or by a browser that omits pointerId) always match.
-  function owns (ev) {
+  function owns (ev?: PressPointer) {
     return inFlight &&
       (pointerId === null || !ev || ev.pointerId == null || ev.pointerId === pointerId)
   }
@@ -131,7 +148,7 @@ export function createKeyRepeat (opts = {}) {
      * bar passes the whole button so it can also read the id for its visual
      * state. A second press cancels the first.
      */
-    down (p, ev) {
+    down (p: T, ev?: PressPointer) {
       release()
       payload = p
       pointerId = ev && ev.pointerId != null ? ev.pointerId : null
@@ -142,7 +159,7 @@ export function createKeyRepeat (opts = {}) {
       holdTimer = setTimeout(beginRepeat, delay)
     },
 
-    move (ev) {
+    move (ev?: PressPointer) {
       if (!owns(ev)) {
         return
       }
@@ -163,7 +180,7 @@ export function createKeyRepeat (opts = {}) {
     },
 
     /** the pointer lifted. Returns true if this gesture was a long press. */
-    up (ev) {
+    up (ev?: PressPointer) {
       if (!owns(ev)) {
         return false
       }
@@ -175,7 +192,7 @@ export function createKeyRepeat (opts = {}) {
      * hidden, unmount). Never sends anything, so a scroll that turns into a
      * cancel cannot leak a key.
      */
-    cancel (ev) {
+    cancel (ev?: PressPointer) {
       if (ev && !owns(ev)) {
         return false
       }

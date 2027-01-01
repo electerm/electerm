@@ -2,6 +2,9 @@ import { transferRefId, type FileTransfer, type TransferFile, type TransferDecis
 import type { DataId, Identified } from '../../common/bookmark-types'
 import type { ImportProgressModal } from '../../common/import-task'
 import type { ChatPanel } from '../../store/ai-chat'
+import type TerminalCmdSuggestions from '../terminal/terminal-command-dropdown'
+import type TermSearch from '../terminal/term-search'
+import type { StoreConfig } from '../../types/platform'
 import type { StoreTab } from '../../store/init-state'
 import type { McpTerminalRef } from '../../store/mcp-activity'
 import type { SftpPane } from '../../store/mcp-sftp'
@@ -28,12 +31,24 @@ import type { ConfirmTransfer } from '../setting-sync/transfer-confirmation'
 // The store only needs the public actions on a mounted component. Keep these
 // dependencies type-only so looking up a ref never loads a lazy screen.
 type TerminalRef = TerminalPane & McpTerminalRef & TransferTerminal & InfoTerminal & TerminalViewPane & PromptSession & {
+  props: { config: Pick<StoreConfig, 'backspaceMode'> }
+  showPendingPasswordSuggestions(): void
+  getCurrentInput(): string
+  setCurrentInput(input: string): void
+  releaseSearchViewport?: ((resume?: boolean) => void) | null
+  searchAddon?: { clearDecorations(): void } | null
+  searchPrev(input: string, options: typeof window.store.termSearchOptions): void
+  searchNext(input: string, options: typeof window.store.termSearchOptions): void
   isLocal(): boolean
   pid?: string
   startupQueue: { getLocalExec(): { shell: string, args: unknown } }
   cd(path: string): void
   cmdAddon?: { getCwd(): string, hasShellIntegration(): boolean }
-  setState(state: Partial<TerminalSnapshot['logging']>): void
+  setState(state: Partial<TerminalSnapshot['logging'] & {
+    searchResults: number[]
+    matchIndex: number
+    totalLines: number
+  }>): void
   switchEncoding(encode: string): void
   sshShareToken?: string | null
   getReloadState?(): StoreTab['_reloadState']
@@ -97,7 +112,9 @@ interface StaticRefs {
   'remote2remote-handlers': Pick<Remote2RemoteHandlers, 'onStepEnd' | 'onRemote2RemoteDrop'>
   'text-editor': Pick<TextEditor, 'state' | 'openEditor' | 'editWithSystemEditorDone' | 'setStateProxy'>
   'import-progress': ImportProgressModal
-  'term-search': { clearSearch(): void, toggleSearch(): void }
+  'unix-timestamp-tooltip': { onSelection(text: string): void }
+  'terminal-suggestions': Pick<TerminalCmdSuggestions, 'state' | 'openSuggestions' | 'openPasswordSuggestions' | 'closeSuggestions' | 'getAiSuggestions'>
+  'term-search': Pick<TermSearch, 'next' | 'close' | 'clearSearch' | 'toggleSearch'>
   'batch-op-runner': Pick<BatchOpRunner, 'currentTabId' | 'status' | 'runBatchOpFromFile' | 'reset' | 'executeWorkflow'>
   'batch-op-logs': BatchOpLogsHandle
   unencryptedTransferConfirmation: ConfirmTransfer

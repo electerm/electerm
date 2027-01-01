@@ -5,7 +5,7 @@
 import { CloseCircleOutlined } from '@ant-design/icons'
 import { memo } from 'react'
 
-export default memo(function NormalBuffer (props) {
+export default memo(function NormalBuffer (props: { lines: readonly string[], close(): void }) {
   if (!props.lines.length) {
     return null
   }

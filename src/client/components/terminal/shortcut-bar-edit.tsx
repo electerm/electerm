@@ -23,6 +23,8 @@ import classnames from 'classnames'
 import Modal from '../common/modal'
 import { useSettingsLocale } from '../setting-panel/settings-antd-locale'
 import {
+  type Modifier,
+  type ShortcutButton,
   defaultActive,
   keyOptions,
   modifierOptions,
@@ -34,7 +36,15 @@ import {
 const e = window.translate
 const modifierKeys = modifierOptions.map(m => m.label).join(' / ')
 
-export default function ShortcutBarEdit (props) {
+interface Props {
+  active: readonly ShortcutButton[]
+  candidates: readonly ShortcutButton[]
+  isMobile: boolean
+  onCancel(): void
+  onSave(buttons: ShortcutButton[]): void
+}
+
+export default function ShortcutBarEdit (props: Props) {
   const {
     active,
     candidates: allCandidates,
@@ -45,30 +55,30 @@ export default function ShortcutBarEdit (props) {
 
   const optional = useSettingsLocale(window.store.config.language || window.initLanguage).Form.optional
   const [keyword, setKeyword] = useState('')
-  const [customMod1, setCustomMod1] = useState(undefined)
+  const [customMod1, setCustomMod1] = useState<Modifier>()
   // second slot takes a modifier OR a bare key: a modifier stacks onto the
   // first one (Ctrl+Shift+D), a key becomes a prefix typed before the third
   // slot's key (Ctrl+A then D).
-  const [customMod2, setCustomMod2] = useState(undefined)
-  const [customKey, setCustomKey] = useState(undefined)
+  const [customMod2, setCustomMod2] = useState<string>()
+  const [customKey, setCustomKey] = useState<string>()
 
   // antd Select portals its dropdown to document.body by default (~z-index
   // 1050), which renders BEHIND this modal (z-index 1100). Anchor each popup
   // to its trigger's parent so it stays inside the modal's stacking context.
-  const popupContainer = trigger => trigger.parentElement
+  const popupContainer = (trigger: globalThis.HTMLElement) => trigger.parentElement!
 
   // edits persist immediately — there is no Save/Cancel, so every change calls
   // onSave to push it live.
   const activeIds = new Set(active.map(b => b.id))
 
-  function handleAddCandidate (btn) {
+  function handleAddCandidate (btn: ShortcutButton) {
     if (activeIds.has(btn.id)) {
       return
     }
     onSave([...active, { ...btn }])
   }
 
-  function handleRemoveActive (id) {
+  function handleRemoveActive (id: string) {
     onSave(active.filter(b => b.id !== id))
   }
 
@@ -80,7 +90,7 @@ export default function ShortcutBarEdit (props) {
     if (!key) {
       return
     }
-    const mods = [customMod1].filter(Boolean)
+    const mods = customMod1 ? [customMod1] : []
     let prefix
     if (customMod2) {
       if (isModifier(customMod2)) {
@@ -130,7 +140,7 @@ export default function ShortcutBarEdit (props) {
     return b.label.toLowerCase().includes(kw) || b.id.includes(kw)
   })
 
-  function renderActive (b) {
+  function renderActive (b: ShortcutButton) {
     return (
       <div
         key={b.id}
@@ -148,7 +158,7 @@ export default function ShortcutBarEdit (props) {
     )
   }
 
-  function renderCandidate (b) {
+  function renderCandidate (b: ShortcutButton) {
     const added = activeIds.has(b.id)
     return (
       <button

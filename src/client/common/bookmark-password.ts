@@ -13,7 +13,7 @@ interface Connection extends Endpoint {
 }
 
 type Bookmark = Connection & Identified
-type Login = {
+export type Login = {
   username: string
   password: string
   discoverSshKeysWithPassword?: boolean

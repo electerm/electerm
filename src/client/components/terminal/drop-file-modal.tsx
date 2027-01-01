@@ -8,7 +8,14 @@ import './drop-file-modal.styl'
 
 const e = window.translate
 
-export default function DropFileModal ({ files, isSerial, onSelect, onCancel }) {
+interface DropFileModalProps {
+  files: readonly { path: string, isRemote?: boolean }[]
+  isSerial: boolean
+  onSelect(action: string): void
+  onCancel(): void
+}
+
+export default function DropFileModal ({ files, isSerial, onSelect, onCancel }: DropFileModalProps) {
   const remote = files.some(file => file.isRemote)
   const options = terminalDropOptions(e, isSerial, remote)
   const storageKey = isSerial ? 'lastSerialDropAction' : 'lastSshDropAction'
@@ -50,7 +57,7 @@ export default function DropFileModal ({ files, isSerial, onSelect, onCancel }) 
           value={action}
           options={options}
           onChange={setAction}
-          getPopupContainer={trigger => trigger.parentElement}
+          getPopupContainer={trigger => trigger.parentElement ?? document.body}
         />
       </div>
     </Modal>

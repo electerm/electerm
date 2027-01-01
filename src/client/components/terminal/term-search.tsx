@@ -1,6 +1,8 @@
 import { Component } from 'manate/react/class-components'
+import type { ChangeEvent, MouseEvent } from 'react'
 import {
   Input,
+  type InputRef,
   Tooltip
 } from 'antd'
 import {
@@ -15,6 +17,8 @@ import classNames from 'classnames'
 import copy from 'json-deep-copy'
 import { debounce } from 'lodash-es'
 import { refsStatic, getTerminalRef } from '../common/ref'
+import type { StoreTab } from '../../store/init-state'
+import type { ClientStore } from '../../types/platform'
 import './term-search.styl'
 
 const e = window.translate
@@ -27,7 +31,13 @@ const e = window.translate
  */
 const searchDebounceMs = 150
 
-export default class TermSearch extends Component {
+interface Props {
+  tab: StoreTab
+  store: ClientStore
+  visible: boolean
+}
+
+export default class TermSearch extends Component<Props> {
   searchControls = [{
     id: 'matchCase',
     icon: MatchCaseIcon,
@@ -40,7 +50,7 @@ export default class TermSearch extends Component {
     id: 'useRegExp',
     icon: RegularExpIcon,
     prop: 'regex'
-  }]
+  }] as const
 
   searchActions = [{
     id: 'prev',
@@ -54,11 +64,11 @@ export default class TermSearch extends Component {
     id: 'close',
     icon: CloseCircleOutlined,
     cls: 'mg2l'
-  }]
+  }] as const
 
-  runSearchDebounced = debounce(v => this.prev(v), searchDebounceMs)
+  runSearchDebounced = debounce((v: string) => this.prev(v), searchDebounceMs)
 
-  focusOnOpen = input => {
+  focusOnOpen = (input: InputRef | null) => {
     const { store } = this.props
     if (input && store.termSearchFocusPending) {
       // Consume the request once. Switching tabs remounts the open field.
@@ -88,7 +98,7 @@ export default class TermSearch extends Component {
     }
   }
 
-  prev = (searchTerm) => {
+  prev = (searchTerm?: string | MouseEvent) => {
     this.runSearchDebounced.cancel()
     const { termSearch, termSearchOptions } = this.props.store
     getTerminalRef(this.props.tab.id)
@@ -107,7 +117,7 @@ export default class TermSearch extends Component {
       )
   }
 
-  handleChange = e => {
+  handleChange = (e: ChangeEvent<globalThis.HTMLInputElement>) => {
     const v = e.target.value
     window.store.termSearch = v
     if (!v) {
@@ -135,7 +145,7 @@ export default class TermSearch extends Component {
     window.store.termSearchOpen = false
   }
 
-  renderSearchAction = item => {
+  renderSearchAction = (item: TermSearch['searchActions'][number]) => {
     const {
       id,
       icon: Icon,
@@ -184,7 +194,7 @@ export default class TermSearch extends Component {
     )
   }
 
-  toggle = prop => {
+  toggle = (prop: TermSearch['searchControls'][number]['prop']) => {
     const {
       termSearchOptions
     } = this.props.store
@@ -195,7 +205,7 @@ export default class TermSearch extends Component {
     this.next()
   }
 
-  renderSearchControl = (item) => {
+  renderSearchControl = (item: TermSearch['searchControls'][number]) => {
     const {
       id,
       icon: Icon,

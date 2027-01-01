@@ -386,7 +386,7 @@ export default function initState () {
     triggers: [] as Trigger[],
     triggerSessionOpen: false,
 
-    // touch-only shortcut bar (see components/terminal/shortcut-bar-entry.jsx)
+    // touch-only shortcut bar (see components/terminal/shortcut-bar-entry.tsx)
     shortcutBarVisible: false,
     // px the bar is lifted above a page-overlaying system input panel
     // (iOS / HarmonyOS) — see shortcut-bar.jsx

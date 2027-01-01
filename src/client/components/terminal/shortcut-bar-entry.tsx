@@ -40,11 +40,12 @@ import { lazy, useEffect, useState } from 'react'
 import { auto } from 'manate/react'
 import LazyBoundary, { PanelSuspense } from '../common/lazy-boundary'
 import { isMobileClient } from '../../common/mobile-client.ts'
-import { watchShortcutKeyboard } from './shortcut-bar-keyboard.js'
+import { watchShortcutKeyboard } from './shortcut-bar-keyboard.ts'
+import type { ClientStore } from '../../types/platform'
 
 const ShortcutBar = lazy(() => import('./shortcut-bar'))
 
-function ShortcutBarEntry (props) {
+function ShortcutBarEntry (props: { store: ClientStore }) {
   const { store } = props
   // opt out entirely when the user has disabled the shortcut bar in common
   // settings — bail before any listener is attached or component imported.

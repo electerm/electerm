@@ -1,15 +1,21 @@
-import React, { useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
+
+interface Props {
+  matches: readonly number[]
+  totalLines: number
+  matchIndex: number
+  height: number
+}
 
 export default function SearchResultBar ({
   matches,
   totalLines,
-  matchIndex,
-  height
-}) {
-  const canvasRef = useRef(null)
+  matchIndex
+}: Props) {
+  const canvasRef = useRef<globalThis.HTMLCanvasElement>(null)
   const drawSearchResults = () => {
     const canvas = canvasRef.current
-    if (!canvas) return
+    if (!canvas?.parentElement) return
 
     const container = canvas.parentElement
     const containerHeight = container.clientHeight
@@ -20,6 +26,7 @@ export default function SearchResultBar ({
     canvas.width = 16 * dpr
 
     const ctx = canvas.getContext('2d')
+    if (!ctx) return
     // Scale the context to account for the pixel ratio
     ctx.scale(dpr, dpr)
 
