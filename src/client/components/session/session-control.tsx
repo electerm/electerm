@@ -2,7 +2,7 @@
  * Session control bar — pane tabs and action icons.
  * On mobile a menu icon is shown; clicking it toggles the control icons.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type MouseEvent } from 'react'
 import {
   SearchOutlined,
   FullscreenOutlined,
@@ -19,11 +19,14 @@ import { auto } from 'manate/react'
 import classnames from 'classnames'
 import {
   paneMap,
+  type Pane,
   connectionMap,
   statusMap,
   terminalSerialType
 } from '../../common/constants'
-import SessionMenuSettings from './session-menu-settings'
+import type { StoreTab } from '../../store/init-state'
+import type { TerminalSnapshot } from '../../types/tab-move'
+import SessionMenuSettings, { type SessionMenuSettingsProps } from './session-menu-settings'
 import { SplitViewIcon } from '../icons/split-view'
 import { HeartbeatIcon } from '../icons/heartbeat'
 import { rightClickBehaviors } from '../../common/right-click-behavior'
@@ -33,7 +36,37 @@ import './session-control.styl'
 
 const e = window.translate
 
-export default auto(function SessionControl (props) {
+type Preferences = TerminalSnapshot['preferences']
+
+interface Props extends Preferences {
+  tab: StoreTab
+  isActive: boolean
+  isMobile: boolean
+  isTouchDevice: boolean
+  isDisabled: boolean
+  isSshDisabled: boolean
+  isNotTerminalType: boolean
+  canSplitView: boolean
+  updateSplit: SessionMenuSettingsProps['updateSplit']
+  keepaliveEnabled: boolean
+  broadcastInput: boolean
+  config: SessionMenuSettingsProps['config']
+  onTerminalSettingChange: SessionMenuSettingsProps['onChange']
+  rightClickBehavior: keyof typeof rightClickBehaviors
+  onChangePane(pane: 'terminal' | 'fileManager'): void
+  toggleCheckSftpPathFollowSsh(): void
+  onSshSftpSplitView(): void
+  toggleKeepalive(): void
+  toggleBroadcastInput(): void
+  toggleWrap(): void
+  onFullscreen(): void
+  onOpenSearch(): void
+  onOpenContextMenu(event: MouseEvent<globalThis.HTMLSpanElement>): void
+  onExitGracefully(): void
+  onZoomFontSize(delta: -1 | 1): void
+}
+
+export default auto(function SessionControl (props: Props) {
   const {
     tab,
     isActive,
@@ -95,7 +128,7 @@ export default auto(function SessionControl (props) {
       paneMap.terminal,
       paneMap.fileManager
     ]
-    const controls = [
+    const controls: Pane[] = [
       isSsh ? paneMap.ssh : paneMap.terminal
     ]
     if (isSsh || isLocal) {
@@ -246,7 +279,7 @@ export default auto(function SessionControl (props) {
     return <SshTunnelControl key={tab.id} tabId={tab.id} results={tab.sshTunnelResults} compact={isMobile} />
   }
 
-  // control lines, received data view and raw send, see serial-control.jsx.
+  // control lines, received data view and raw send, see serial-control.tsx.
   // mobile has one icon that opens a panel: the toolbar is too narrow for
   // the row of controls
   function renderSerialControl () {
@@ -313,7 +346,7 @@ export default auto(function SessionControl (props) {
    * 'passthrough' both drop the menu (see right-click-behavior.ts), and the
    * setting only ever acts on the terminal pane.
    */
-  function renderContextMenuIcon (inMobileBar) {
+  function renderContextMenuIcon (inMobileBar?: boolean) {
     if (
       !isTouchDevice ||
       rightClickBehavior !== rightClickBehaviors.context ||
@@ -333,7 +366,7 @@ export default auto(function SessionControl (props) {
     )
   }
 
-  function renderTermControls (skipContextMenuIcon) {
+  function renderTermControls (skipContextMenuIcon?: boolean) {
     const { pane } = tab
     if (pane !== paneMap.terminal) {
       return null

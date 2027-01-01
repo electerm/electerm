@@ -566,7 +566,7 @@ export default class AttachAddonCustom implements StartupAddon, ITerminalAddon {
           'zmodem-event',
           'trzsz-event',
           'xmodem-event',
-          // serial line status, see session/serial-control.jsx
+          // serial line status, see session/serial-control.tsx
           'serial-event',
           'local-cwd',
           'local-cwd-response'

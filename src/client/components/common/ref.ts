@@ -31,7 +31,7 @@ import type { ConfirmTransfer } from '../setting-sync/transfer-confirmation'
 
 // The store only needs the public actions on a mounted component. Keep these
 // dependencies type-only so looking up a ref never loads a lazy screen.
-type TerminalRef = Pick<Term, 'setState'> & TerminalPane & McpTerminalRef & TransferTerminal & InfoTerminal & TerminalViewPane & PromptSession & {
+type TerminalRef = Pick<Term, 'setState' | 'socket' | 'sendControl' | 'toggleKeepalive' | 'exitGracefully' | 'toggleSearch' | 'openContextMenuAtPoint'> & TerminalPane & McpTerminalRef & TransferTerminal & InfoTerminal & TerminalViewPane & PromptSession & {
   props: { config: Pick<StoreConfig, 'backspaceMode'> }
   showPendingPasswordSuggestions(): void
   getCurrentInput(): string

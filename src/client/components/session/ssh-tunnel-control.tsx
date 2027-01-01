@@ -6,59 +6,68 @@ import {
   MinusCircleFilled,
   PlusOutlined
 } from '@ant-design/icons'
-import SshTunnelForm, { defaultInitialValues } from '../bookmark-form/common/ssh-tunnel-form'
+import SshTunnelForm, { defaultInitialValues, type Tunnel } from '../bookmark-form/common/ssh-tunnel-form'
 import formatSshTunnel, { sshTunnelStatusText } from '../../common/format-ssh-tunnel'
-import { manageSshTunnel } from '../terminal/terminal-apis'
+import { manageSshTunnel, type TunnelRequest } from '../terminal/terminal-apis'
+import type { StoreTab } from '../../store/init-state'
+
+interface Props {
+  tabId: string
+  compact: boolean
+  results?: StoreTab['sshTunnelResults']
+}
+
+type TunnelResult = NonNullable<StoreTab['sshTunnelResults']>[number]
 
 const e = window.translate
 
 // 'starting'/'stopping' live for a moment only and have no locale key: the
 // buttons are disabled meanwhile, a spinner says it without words.
-function TunnelStatus ({ status }) {
+function TunnelStatus ({ status }: Pick<TunnelResult, 'status'>) {
   if (status === 'starting' || status === 'stopping') {
     return <LoadingOutlined />
   }
   return sshTunnelStatusText(status) || null
 }
 
-export default function SshTunnelControl ({ tabId, compact, results = [] }) {
+export default function SshTunnelControl ({ tabId, compact, results = [] }: Props) {
   const [open, setOpen] = useState(false)
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const pending = useRef(false)
   const mounted = useRef(false)
-  const [form] = Form.useForm()
+  const [form] = Form.useForm<Tunnel>()
 
   useEffect(() => {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
 
-  async function request (command, options = {}) {
+  async function request (options: TunnelRequest) {
     if (pending.current) return
     pending.current = true
     setBusy(true)
     setError('')
     try {
-      const sshTunnelResults = await manageSshTunnel(tabId, { command, ...options })
+      const sshTunnelResults = await manageSshTunnel(tabId, options)
       if (!mounted.current) return
       window.store.updateTab(tabId, { sshTunnelResults })
-      if (command === 'add') {
+      if (options.command === 'add') {
         form.resetFields()
         setAdding(false)
       }
     } catch (err) {
-      if (mounted.current) setError(err.message)
+      if (mounted.current) setError(err instanceof Error ? err.message : String(err))
     } finally {
       pending.current = false
       if (mounted.current) setBusy(false)
     }
   }
 
-  function onOpenChange (value) {
+  function onOpenChange (value: boolean) {
     setOpen(value)
-    if (value) request('list')
+    if (value) request({ command: 'list' })
   }
 
   const title = e('sshTunnel')
@@ -66,7 +75,7 @@ export default function SshTunnelControl ({ tabId, compact, results = [] }) {
     <div className='ssh-tunnel-panel'>
       {results.map(({ id, sshTunnel, status, error }) => {
         const running = status === 'running'
-        const changing = status === 'starting' || status === 'stopping'
+        const disabled = busy || status === 'starting' || status === 'stopping' || id == null
         return (
           <div className='ssh-tunnel-row' key={id}>
             <div className='ssh-tunnel-desc'>
@@ -80,8 +89,8 @@ export default function SshTunnelControl ({ tabId, compact, results = [] }) {
             <div className='ssh-tunnel-ops'>
               <Button
                 size='small'
-                disabled={busy || changing}
-                onClick={() => request(running ? 'stop' : 'start', { tunnelId: id })}
+                disabled={disabled}
+                onClick={disabled ? undefined : () => request({ command: running ? 'stop' : 'start', tunnelId: id })}
               >
                 {e(running ? 'stop' : 'start')}
               </Button>
@@ -91,8 +100,8 @@ export default function SshTunnelControl ({ tabId, compact, results = [] }) {
                 className='ssh-tunnel-remove'
                 aria-label={e('close')}
                 icon={<MinusCircleFilled />}
-                disabled={busy || changing}
-                onClick={() => request('remove', { tunnelId: id })}
+                disabled={disabled}
+                onClick={disabled ? undefined : () => request({ command: 'remove', tunnelId: id })}
               />
             </div>
           </div>
@@ -106,7 +115,7 @@ export default function SshTunnelControl ({ tabId, compact, results = [] }) {
             <SshTunnelForm
               formChild={form}
               initialValues={defaultInitialValues}
-              onFinish={tunnel => request('add', { tunnel })}
+              onFinish={tunnel => request({ command: 'add', tunnel })}
               submitLabel={e('start')}
               disabled={busy}
             />

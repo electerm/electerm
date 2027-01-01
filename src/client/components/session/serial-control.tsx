@@ -8,12 +8,13 @@
  * and shared with the terminal / sftp icons, a row of pins and leds does not
  * fit it (and does not fit a phone at all). Desktop opens the panel as a
  * popover, next to the terminal; mobile opens the same panel as a modal
- * (see session-control.jsx, compact).
+ * (see session-control.tsx, compact).
  */
 
 import { useEffect, useRef, useState } from 'react'
 import {
-  Button, Checkbox, Divider, Input, Modal, Popover, Radio, Select, Space, Tooltip
+  Button, Checkbox, Divider, Input, Modal, Popover, Radio, Select, Space, Tooltip,
+  type CheckboxChangeEvent
 } from 'antd'
 import {
   SlidersOutlined, ThunderboltOutlined
@@ -21,11 +22,52 @@ import {
 import classnames from 'classnames'
 import { parseSerialInput } from '../../common/serial-input'
 import { serialControlWikiLink } from '../../common/constants'
+import type { TerminalSocket } from '../../types/socket'
 import HelpIcon from '../common/help-icon'
 import { getTerminalRef } from '../common/ref'
 import { serialEncoding, serialEncodingOptions } from '../bookmark-form/common/encodes'
 
-const formats = ['ascii', 'hex', 'dec', 'bin'].map(v => ({
+interface Props {
+  tabId: string
+  encode?: string
+  compact: boolean
+}
+
+interface FrameByteProps {
+  label: string
+  value?: number | null
+  onChange(value: number | null): void
+}
+
+type SerialMode = Parameters<typeof parseSerialInput>[1]
+type InputFormat = SerialMode | 'text'
+type OutputLine = 'dtr' | 'rts'
+const statusLines = ['cts', 'dsr', 'dcd'] as const
+type StatusLine = typeof statusLines[number]
+
+interface SerialState {
+  dtr?: boolean
+  rts?: boolean
+  brk?: boolean
+  cts?: boolean
+  dsr?: boolean
+  dcd?: boolean
+  mode?: SerialMode
+  ascii?: boolean
+  start?: number | null
+  stop?: number | null
+  cursor?: { offset: number, byte: number } | null
+  error?: string
+}
+
+type SerialCommand =
+  | { cmd: 'get' }
+  | ({ cmd: 'set' } & Pick<SerialState, OutputLine | 'brk'>)
+  | ({ cmd: 'view' } & Pick<SerialState, 'mode' | 'ascii' | 'start' | 'stop'>)
+  | { cmd: 'send', text: string }
+  | { cmd: 'send', data: number[] }
+
+const formats = (['ascii', 'hex', 'dec', 'bin'] as const).map(v => ({
   value: v,
   label: v.toUpperCase()
 }))
@@ -52,18 +94,18 @@ const POLL = 300
 // the break pulse is on the server; this is only the toolbar flash
 const BREAK_FLASH = 300
 
-const hexByte = b => typeof b === 'number'
+const hexByte = (b: number | null | undefined) => typeof b === 'number'
   ? b.toString(16).toUpperCase().padStart(2, '0')
   : ''
 
-const printable = b => b >= 0x20 && b < 0x7f
+const printable = (b: number) => b >= 0x20 && b < 0x7f
   ? `'${String.fromCharCode(b)}'`
   : '.'
 
 /**
  * a frame byte as typed: '' -> null, '10' / '0x10' -> 16
  */
-function parseFrameByte (text) {
+function parseFrameByte (text: string) {
   if (!text.trim()) {
     return null
   }
@@ -76,7 +118,7 @@ function parseFrameByte (text) {
 
 // frame start / stop byte of the rx view: switch and value; the value
 // stays when switched off
-function FrameByte ({ label, value, onChange }) {
+function FrameByte ({ label, value, onChange }: FrameByteProps) {
   const on = typeof value === 'number'
   const [text, setText] = useState(hexByte(value))
   const [error, setError] = useState('')
@@ -86,13 +128,13 @@ function FrameByte ({ label, value, onChange }) {
     }
   }, [value])
   // the byte typed, or undefined (error shown)
-  function parse (t) {
+  function parse (t: string) {
     try {
       const b = parseFrameByte(t)
       setError(b === null && on ? 'enter a byte, e.g. 10' : '')
       return b
     } catch (e) {
-      setError(e.message)
+      setError(e instanceof Error ? e.message : String(e))
     }
   }
   function apply () {
@@ -101,7 +143,7 @@ function FrameByte ({ label, value, onChange }) {
       onChange(b)
     }
   }
-  function onSwitch (ev) {
+  function onSwitch (ev: CheckboxChangeEvent) {
     if (!ev.target.checked) {
       setError('')
       return onChange(null)
@@ -136,9 +178,9 @@ function FrameByte ({ label, value, onChange }) {
 }
 
 // what the tab last sent, so a poll that changes nothing does not rerender
-function sameState (a, b) {
+function sameState (a: SerialState, b: SerialState) {
   const keys = ['dtr', 'rts', 'brk', 'cts', 'dsr', 'dcd', 'mode', 'ascii',
-    'start', 'stop', 'error']
+    'start', 'stop', 'error'] as const
   for (const k of keys) {
     if (a[k] !== b[k]) {
       return false
@@ -149,21 +191,21 @@ function sameState (a, b) {
   return x === y || (!!x && !!y && x.offset === y.offset && x.byte === y.byte)
 }
 
-export default function SerialControl ({ tabId, encode, compact }) {
-  const [st, setSt] = useState({})
-  const [inputFormat, setInputFormat] = useState('hex')
+export default function SerialControl ({ tabId, encode, compact }: Props) {
+  const [st, setSt] = useState<SerialState>({})
+  const [inputFormat, setInputFormat] = useState<InputFormat>('hex')
   const [text, setText] = useState('')
   const [inputError, setInputError] = useState('')
   // compact mode: the panel is a modal, the toolbar only holds the trigger
   const [open, setOpen] = useState(false)
   // break flash only, see BREAK_FLASH
   const [brk, setBrk] = useState(false)
-  const bound = useRef(null)
-  const brkTimer = useRef(null)
+  const bound = useRef<TerminalSocket | null | undefined>(null)
+  const brkTimer = useRef<number | undefined>(undefined)
 
   const getTerminal = () => getTerminalRef(tabId)
 
-  function send (msg) {
+  function send (msg: SerialCommand) {
     const term = getTerminal()
     if (term?.socket?.readyState === 1) {
       term.sendControl?.(JSON.stringify({ action: 'serial-event', ...msg }))
@@ -171,12 +213,12 @@ export default function SerialControl ({ tabId, encode, compact }) {
   }
 
   useEffect(() => {
-    const onMsg = ev => {
+    const onMsg = (ev: MessageEvent<unknown>) => {
       if (typeof ev.data !== 'string') {
         return
       }
       try {
-        const msg = JSON.parse(ev.data)
+        const msg: SerialState & { action: string } = JSON.parse(ev.data)
         if (msg.action === 'serial-event') {
           setSt(prev => sameState(prev, msg) ? prev : msg)
         }
@@ -219,7 +261,7 @@ export default function SerialControl ({ tabId, encode, compact }) {
       setInputError('')
       send({ cmd: 'send', ...payload })
     } catch (e) {
-      setInputError(e.message)
+      setInputError(e instanceof Error ? e.message : String(e))
     }
   }
 
@@ -233,16 +275,16 @@ export default function SerialControl ({ tabId, encode, compact }) {
   const mode = st.mode || 'ascii'
   const framed = typeof st.start === 'number' || typeof st.stop === 'number'
   const cur = st.cursor
-  const onOff = name => `${lineNames[name]}: ${st[name] ? 'asserted' : 'idle'}`
+  const onOff = (name: keyof typeof lineNames) => `${lineNames[name]}: ${st[name] ? 'asserted' : 'idle'}`
   const cursorText = cur
     ? `#${cur.offset} 0x${hexByte(cur.byte)} ${cur.byte} ${cur.byte.toString(2).padStart(8, '0')} ${printable(cur.byte)}`
     : ''
 
   // asserted line: green, like a led. Idle stays in the normal text color,
   // color-green is a color utility, see css/includes/text.styl
-  const litIf = (on, cls) => classnames(cls, { 'color-green': on })
+  const litIf = (on: boolean | undefined, cls: string) => classnames(cls, { 'color-green': on })
 
-  const lineSwitch = name => send({ cmd: 'set', [name]: !st[name] })
+  const lineSwitch = (name: OutputLine) => send({ cmd: 'set', [name]: !st[name] })
 
   const viewBody = (
     <div>
@@ -280,10 +322,10 @@ export default function SerialControl ({ tabId, encode, compact }) {
     </div>
   )
 
-  const sendBody = autoFocus => (
+  const sendBody = (autoFocus: boolean) => (
     <div>
       <Space.Compact block>
-        <Select
+        <Select<InputFormat>
           size='small'
           value={inputFormat}
           options={sendFormats}
@@ -307,7 +349,7 @@ export default function SerialControl ({ tabId, encode, compact }) {
   )
 
   // CTS / DSR / DCD: set by the device, shown only
-  const led = (name, withLabel, cls) => (
+  const led = (name: StatusLine, withLabel: boolean, cls: string) => (
     <Tooltip key={name} title={onOff(name)}>
       <span className={litIf(st[name], classnames(cls, 'font12'))}>
         ●{withLabel ? ` ${name.toUpperCase()}` : ''}
@@ -315,7 +357,7 @@ export default function SerialControl ({ tabId, encode, compact }) {
     </Tooltip>
   )
 
-  const lineButton = (name, label) => (
+  const lineButton = (name: OutputLine, label: string) => (
     <Button
       key={name}
       size='small'
@@ -341,7 +383,7 @@ export default function SerialControl ({ tabId, encode, compact }) {
         <HelpIcon link={serialControlWikiLink} />
       </Space>
       <div className='font12'>
-        {['cts', 'dsr', 'dcd'].map(n => led(n, true, 'mg2r'))}
+        {statusLines.map(n => led(n, true, 'mg2r'))}
       </div>
       <Divider style={{ margin: '4px 0' }} />
       <Space size='small'>
@@ -369,7 +411,7 @@ export default function SerialControl ({ tabId, encode, compact }) {
     </Space>
   )
 
-  const trigger = onClick => (
+  const trigger = (onClick?: () => void) => (
     // no tooltip while the panel is open: it paints over the panel
     <Tooltip title={open ? undefined : 'Serial: DTR / RTS / break, encoding, view received data, send text or bytes'}>
       <SlidersOutlined
