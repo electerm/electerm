@@ -4,7 +4,7 @@
 
 import { useState } from 'react'
 import { Form, Button, Checkbox } from 'antd'
-import { getBookmarkPasswordRequest } from '../../common/bookmark-password.js'
+import { getBookmarkPasswordRequest } from '../../common/bookmark-password.ts'
 import Modal from '../common/modal'
 import InputAutoFocus from '../common/input-auto-focus'
 

@@ -12,7 +12,13 @@
  * unrecognized object now raises instead of silently importing nothing.
  */
 
+import type { UncheckedEndpoint } from '../models/profile'
+import type { Identified } from './bookmark-types'
 import { normalizeImportIds } from './validate-import-ids.ts'
+
+// Import parsing checks IDs only. Editing one field cannot promote the
+// remaining arbitrary JSON properties to trusted connection settings.
+type ImportedBookmark = Identified & UncheckedEndpoint
 
 function isPlainObject (value: unknown): value is Record<string, unknown> {
   return Object.prototype.toString.call(value) === '[object Object]'
@@ -51,7 +57,7 @@ export default function parseBookmarkImport (content: unknown) {
     throw unsupported()
   }
   return {
-    bookmarks: normalizeImportIds(bookmarks, 'bookmarks', { mergeDuplicates: true }),
+    bookmarks: normalizeImportIds(bookmarks, 'bookmarks', { mergeDuplicates: true }) as ImportedBookmark[],
     bookmarkGroups: normalizeImportIds(bookmarkGroups, 'bookmarkGroups', { mergeDuplicates: true })
   }
 }

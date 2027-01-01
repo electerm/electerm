@@ -1,6 +1,6 @@
 import deepCopy from 'json-deep-copy'
 import { sanitizeBookmark } from '../common/mcp-bookmark.ts'
-import { savedSshAuthFields } from '../common/ssh-auth-fields.js'
+import { savedSshAuthFields } from '../common/ssh-auth-fields.ts'
 import uid from '../common/uid.ts'
 import { settingMap } from '../common/constants/settings.ts'
 import {
@@ -9,7 +9,7 @@ import {
 } from '../models/bookmark.ts'
 import generateTabId from '../common/id-with-stamp.ts'
 import { tabFromConnection } from '../models/tab.ts'
-import dangerousSessionFields from '../common/dangerous-session-fields.js'
+import dangerousSessionFields from '../common/dangerous-session-fields.ts'
 import {
   describeBookmarkExportFilter,
   filterBookmarksForExport

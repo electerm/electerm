@@ -2,15 +2,26 @@ import { isEqual, pick } from 'lodash-es'
 import getProxy from './get-proxy.ts'
 import { resolveLaunchFile } from './resolve.ts'
 import { hasSshIdentity, inferSshAuthType } from './parse-quick-connect.ts'
+import type { Endpoint, Profile, UncheckedEndpoint } from '../models/profile'
+import type { Without } from '../models/overlay'
 
-const keyInputs = ['privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath']
+const keyInputs = ['privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath'] as const
 const credentialInputs = ['password', ...keyInputs, 'agentIdentity']
 const credentials = [...credentialInputs, 'identityFiles', 'identitiesOnly', 'discoverSshKeysWithPassword']
 
+type Previous = Endpoint | null | undefined
+type KeyFields = Pick<Endpoint, typeof keyInputs[number]>
+type ImportedFields = Record<string, unknown>
+type UpgradedHops<T> = T extends readonly unknown[] ? readonly UncheckedEndpoint[] : T
+
+interface IdentityOptions {
+  editIdentityFiles?: boolean
+}
+
 // Ant Form submits mounted inputs. Retain edits made on either SSH tab.
-export function sshFormValues (form, values, previous) {
+export function sshFormValues (form: { getFieldsValue(all: true): Endpoint }, values: Endpoint, previous?: Previous) {
   const all = form.getFieldsValue(true)
-  const result = { ...values }
+  const result: Endpoint = { ...values }
   for (const field of [...credentialInputs, 'profile']) {
     if (Object.hasOwn(all, field)) result[field] = all[field]
   }
@@ -19,16 +30,16 @@ export function sshFormValues (form, values, previous) {
 
 // Replacing a key can retire its paired certificate or inline contents.
 // Keep the open editor in step with storage for subsequent saves and copies.
-export function syncSavedSshIdentity (form, saved) {
+export function syncSavedSshIdentity (form: { setFieldsValue(values: KeyFields): void }, saved: Endpoint) {
   form.setFieldsValue(pick(saved, keyInputs))
 }
 
-export function usesSshProfile (tab) {
+export function usesSshProfile (tab: Endpoint) {
   return tab.authType === 'profiles' || (!tab.type && !tab.authType && tab.profile)
 }
 
-export function resolveSshAuth (tab, profiles) {
-  const options = { ...tab }
+export function resolveSshAuth (tab: Endpoint, profiles: readonly Profile[]): Endpoint {
+  const options: Endpoint = { ...tab }
   if (!usesSshProfile(tab)) return options
   options.authType = 'profiles'
   for (const field of credentials) delete options[field]
@@ -41,7 +52,7 @@ export function resolveSshAuth (tab, profiles) {
   return options
 }
 
-function discoveryRoute (bookmark) {
+function discoveryRoute (bookmark: Endpoint) {
   const hops = bookmark.connectionHoppings || []
   const endpoints = [bookmark, ...hops]
   const proxy = getProxy(bookmark, globalThis.window?.store?.config || {})
@@ -51,8 +62,8 @@ function discoveryRoute (bookmark) {
   ]
 }
 
-export function mergeSshIdentity (previous, values, { editIdentityFiles = false } = {}) {
-  const result = { ...previous, ...values }
+export function mergeSshIdentity (previous: Previous, values: Endpoint, { editIdentityFiles = false }: IdentityOptions = {}) {
+  const result: Endpoint = { ...previous, ...values }
   if (!previous) return result
   // Password rotation preserves the signing method for the same SSH login.
   if (previous.discoverSshKeysWithPassword && (!result.password || result.privateKey || result.privateKeyPath ||
@@ -82,7 +93,7 @@ export function mergeSshIdentity (previous, values, { editIdentityFiles = false 
   // A replacement must retire the old certificate in both storage forms.
   const retired = (previous.privateKey && previous.privateKey !== result.privateKey) ||
     (previous.privateKeyPath && previous.privateKeyPath !== result.privateKeyPath) ||
-    (Array.isArray(previous.identityFiles) && previous.identityFiles.some(file => !result.identityFiles?.includes(file)))
+    (Array.isArray(previous.identityFiles) && previous.identityFiles.some((file: string) => !result.identityFiles?.includes(file)))
   if (retired && editIdentityFiles && Array.isArray(values.identityFiles) &&
       values.identitiesOnly === undefined && result.identitiesOnly === false) result.identitiesOnly = true
   const certPathChanged = (previous.certificatePath || '') !== (result.certificatePath || '')
@@ -94,29 +105,32 @@ export function mergeSshIdentity (previous, values, { editIdentityFiles = false 
 
 // The import preview edits a whole JSON object. Distinguish the fields the
 // user changed from the old paths, contents and certificates still displayed.
-export function editedSshAuthFields (previous, edited) {
+export function editedSshAuthFields (previous: Endpoint, edited: unknown): UncheckedEndpoint {
   if (!edited || typeof edited !== 'object' || Array.isArray(edited)) throw new Error('Expected an SSH bookmark object')
-  const changes = Object.create(null)
+  const changes: ImportedFields = Object.create(null)
   for (const key of new Set([...Object.keys(previous), ...Object.keys(edited)])) {
-    if (!isEqual(previous[key], edited[key])) changes[key] = edited[key]
+    if (!isEqual(previous[key], (edited as ImportedFields)[key])) changes[key] = (edited as ImportedFields)[key]
   }
   return savedSshAuthFields(previous, changes, { editIdentityFiles: true })
 }
 
-export function savedSshAuthFields (previous, values, options) {
+export function savedSshAuthFields (previous: Previous, values: Endpoint, options?: IdentityOptions): Endpoint {
   const saved = mergeSshIdentity(previous, values, options)
   if (Array.isArray(previous?.connectionHoppings) && Array.isArray(values.connectionHoppings)) {
-    const earlier = new Map(previous.connectionHoppings.filter(hop => hop?.id).map(hop => [hop.id, hop]))
-    saved.connectionHoppings = values.connectionHoppings.map(hop => {
+    const earlier = new Map(previous.connectionHoppings
+      .filter((hop: Endpoint) => hop?.id)
+      .map((hop: Endpoint) => [hop.id, hop]))
+    saved.connectionHoppings = values.connectionHoppings.map((hop: Endpoint) => {
       const original = earlier.get(hop?.id)
-      return original ? editedSshAuthFields(original, hop) : hop
+      // Here the editor receives two typed endpoints, never an arbitrary JSON edit.
+      return original ? editedSshAuthFields(original, hop) as Endpoint : hop
     })
   }
   return saved
 }
 
 // Only infer a tab for records with no current editor selection.
-function upgradeEndpoint (bookmark) {
+function upgradeEndpoint<T extends ImportedFields> (bookmark: T) {
   if (!usesSshProfile(bookmark) && (bookmark.authType || bookmark.agentIdentity || hasSshIdentity(bookmark))) {
     const authType = inferSshAuthType(bookmark)
     if (bookmark.authType !== authType) return { ...bookmark, authType }
@@ -124,18 +138,27 @@ function upgradeEndpoint (bookmark) {
   return bookmark
 }
 
-export function upgradeSshBookmark (bookmark) {
-  const upgraded = (!bookmark.type || bookmark.type === 'ssh') ? upgradeEndpoint(bookmark) : bookmark
-  if (!Array.isArray(bookmark.connectionHoppings)) return upgraded
-  const connectionHoppings = bookmark.connectionHoppings
-    .filter(hop => hop && typeof hop === 'object' && !Array.isArray(hop))
+// Import parsing checks IDs only. A dictionary can still supply arbitrary
+// non-array hops or an authentication mode untouched by the SSH upgrade.
+export type Supplied<T, K> = T extends unknown ? K extends keyof T ? T[K] : never : never
+
+export type UpgradedSshBookmark<T extends ImportedFields> = Without<T, 'authType' | 'connectionHoppings'> & {
+  authType?: string | Supplied<T, 'authType'>
+  connectionHoppings?: UpgradedHops<Supplied<T, 'connectionHoppings'>>
+}
+
+export function upgradeSshBookmark<T extends ImportedFields> (bookmark: T) {
+  const upgraded: ImportedFields = (!bookmark.type || bookmark.type === 'ssh') ? upgradeEndpoint(bookmark) : bookmark
+  if (!Array.isArray(bookmark.connectionHoppings)) return upgraded as UpgradedSshBookmark<T>
+  const connectionHoppings: readonly UncheckedEndpoint[] = bookmark.connectionHoppings
+    .filter((hop: unknown) => hop && typeof hop === 'object' && !Array.isArray(hop))
     .map(upgradeEndpoint)
-  return { ...upgraded, connectionHoppings }
+  return { ...upgraded, connectionHoppings } as UpgradedSshBookmark<T>
 }
 
 export { inferSshAuthType }
 
-function launchSshFile (file, cwd, literal = false) {
+function launchSshFile (file: string, cwd: string, literal = false) {
   if (typeof file !== 'string') return file
   // Explicit IdentityFile lists preserve quoted whitespace and the "none"
   // sentinel. Only standalone legacy fields accept surrounding whitespace.
@@ -144,33 +167,33 @@ function launchSshFile (file, cwd, literal = false) {
   return /^~(?:$|[/\\])/.test(value) ? value : resolveLaunchFile(value, cwd)
 }
 
-function resolveLaunchIdentity (values, cwd) {
-  const result = { ...values }
+function resolveLaunchIdentity (values: Endpoint, cwd: string) {
+  const result: Endpoint = { ...values }
   const files = Array.isArray(values.identityFiles) && values.identityFiles
   if (values.privateKeyPath) {
     result.privateKeyPath = launchSshFile(values.privateKeyPath, cwd, files && files.includes(values.privateKeyPath))
   }
-  if (files) result.identityFiles = files.map(file => launchSshFile(file, cwd, true))
+  if (files) result.identityFiles = files.map((file: string) => launchSshFile(file, cwd, true))
   if (values.certificatePath) result.certificatePath = launchSshFile(values.certificatePath, cwd)
   return result
 }
 
-export function cliSshAuthFields (values, privateKeyPath, cwd) {
+export function cliSshAuthFields (values: Endpoint, privateKeyPath?: string, cwd?: string) {
   if (privateKeyPath) {
     // Compare the original -i with identities from URLs and --opts before
     // resolving it. Rewriting it first would retire a matching certificate.
-    const replacement = { privateKeyPath, privateKey: '' }
+    const replacement: Endpoint = { privateKeyPath, privateKey: '' }
     if (Array.isArray(values.identityFiles)) {
       replacement.identityFiles = [privateKeyPath]
       replacement.identitiesOnly = true
     }
     values = mergeSshIdentity(values, replacement, { editIdentityFiles: true })
   }
-  const result = cwd ? resolveLaunchIdentity(values, cwd) : { ...values }
+  const result: Endpoint = cwd ? resolveLaunchIdentity(values, cwd) : { ...values }
   if (cwd && Array.isArray(values.connectionHoppings)) {
-    result.connectionHoppings = values.connectionHoppings.map(hop =>
+    result.connectionHoppings = values.connectionHoppings.map((hop: Endpoint) =>
       hop && typeof hop === 'object' ? resolveLaunchIdentity(hop, cwd) : hop)
   }
   result.authType = inferSshAuthType(result)
-  return result
+  return result as Endpoint & { authType: ReturnType<typeof inferSshAuthType> }
 }

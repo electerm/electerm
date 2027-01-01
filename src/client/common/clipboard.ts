@@ -4,6 +4,11 @@
 
 import message from '../components/common/message'
 
+interface CopySelectionEvent {
+  currentTarget: Pick<globalThis.HTMLInputElement, 'value' | 'selectionStart' | 'selectionEnd'>
+  preventDefault(): void
+}
+
 const fileRegWin = /^(remote:)?\w:\\.+/
 const fileReg = /^(remote:)?\/.+/
 
@@ -19,7 +24,7 @@ export const readClipboardAsync = () => {
   return readClipboardSync ? readClipboardSync() : Promise.resolve(readClipboard())
 }
 
-export const copy = (str) => {
+export const copy = (str: string) => {
   message.success({
     content: window.translate('copied'),
     duation: 2,
@@ -30,14 +35,14 @@ export const copy = (str) => {
 
 // Only a full selection requests the invitation. Copying just the visible
 // address or port must never add a password to the clipboard.
-export function copyFullSelection (event, copyLink) {
+export function copyFullSelection (event: CopySelectionEvent, copyLink: () => void) {
   const { value, selectionStart, selectionEnd } = event.currentTarget
   if (!value || selectionStart !== 0 || selectionEnd !== value.length) return
   event.preventDefault()
   copyLink()
 }
 
-export const cut = (str, itemTitle = '') => {
+export const cut = (str: string, itemTitle = '') => {
   message.success('Cutted ' + itemTitle, 2)
   window.pre.writeClipboard(str)
 }
@@ -45,6 +50,7 @@ export const cut = (str, itemTitle = '') => {
 export const hasFileInClipboardText = (
   text = readClipboard()
 ) => {
+  if (text === null) return false
   const arr = text.split('\n')
   return arr.reduce((prev, t) => {
     return prev &&

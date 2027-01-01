@@ -56,7 +56,7 @@ test('unvisited controls supply only their own values and never override edits',
 
 test('renaming an imported SSH bookmark preserves the host and appearance saved by a peer', async () => {
   const { bookmarkEditFields } = await import('../../client/components/bookmark-form/common/edit-fields.js')
-  const { sshFormValues } = await import('../../client/common/ssh-auth-fields.js')
+  const { sshFormValues } = await import('../../client/common/ssh-auth-fields.ts')
   const { id, ...fields } = original
   let row = { _id: id, ...fields }
   const profile = createProfileData({

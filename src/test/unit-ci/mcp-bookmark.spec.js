@@ -20,7 +20,7 @@ test('MCP bookmark reads redact nested credentials and return independent data',
 
 test('MCP bookmark reads omit every shared session field at the root and in nested data', async () => {
   const { sanitizeBookmark } = await import('../../client/common/mcp-bookmark.ts')
-  const { default: dangerousSessionFields } = await import('../../client/common/dangerous-session-fields.js')
+  const { default: dangerousSessionFields } = await import('../../client/common/dangerous-session-fields.ts')
   const fields = Object.fromEntries(dangerousSessionFields.map(key => [key, 'configured']))
   const safe = sanitizeBookmark({
     ...fields,

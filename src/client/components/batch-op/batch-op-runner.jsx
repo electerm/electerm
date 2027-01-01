@@ -1,4 +1,4 @@
-import { inferSshAuthType } from '../../common/ssh-auth-fields.js'
+import { inferSshAuthType } from '../../common/ssh-auth-fields.ts'
 import { Component } from 'react'
 import { refsStatic, getTerminalRef } from '../common/ref'
 import { statusMap } from '../../common/constants'

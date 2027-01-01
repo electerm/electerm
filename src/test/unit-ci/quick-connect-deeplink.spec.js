@@ -393,7 +393,7 @@ describe('the dangerous-field guard is single sourced', function () {
       .replace(/^module\.exports = \[/m, '[')
       .replace(/^export default \[/m, '[')
     assert.strictEqual(
-      normalize(read('src/client/common/dangerous-session-fields.js')),
+      normalize(read('src/client/common/dangerous-session-fields.ts')),
       normalize(read('src/app/common/dangerous-session-fields.js')),
       'the app and client dangerous field lists have drifted'
     )
@@ -402,7 +402,7 @@ describe('the dangerous-field guard is single sourced', function () {
   test('the client and app quick-connect parsers emit identical logic', () => {
     const emit = require('../common/emit-mirrored-module')
     const app = read('src/app/common/parse-quick-connect.js')
-      .replace(/^const DANGEROUS_SESSION_FIELDS = require\('\.\/dangerous-session-fields'\)$/m, "import DANGEROUS_SESSION_FIELDS from './dangerous-session-fields.js'")
+      .replace(/^const DANGEROUS_SESSION_FIELDS = require\('\.\/dangerous-session-fields'\)$/m, "import DANGEROUS_SESSION_FIELDS from './dangerous-session-fields.ts'")
       .replace(/^module\.exports = \{/m, 'export {')
     assert.strictEqual(
       emit(read('src/client/common/parse-quick-connect.ts')),

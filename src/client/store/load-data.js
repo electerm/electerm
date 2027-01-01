@@ -24,7 +24,7 @@ import { scheduleStartupTasks } from './startup-tasks.js'
 import { initWidgetAssets } from '../common/widget-assets.js'
 import { parseQuickConnect } from '../common/parse-quick-connect'
 import { notifyNodePtyUnavailable } from '../common/node-pty-notification'
-import { cliSshAuthFields, mergeSshIdentity, upgradeSshBookmark } from '../common/ssh-auth-fields.js'
+import { cliSshAuthFields, mergeSshIdentity, upgradeSshBookmark } from '../common/ssh-auth-fields.ts'
 
 function getHost (argv, opts) {
   const arr = argv

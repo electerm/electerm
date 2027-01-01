@@ -1,11 +1,49 @@
 import { nanoid } from 'nanoid'
-import { usesSshProfile } from './ssh-auth-fields.js'
+import { usesSshProfile } from './ssh-auth-fields.ts'
 import getProxy from './get-proxy.ts'
 import getSourceBookmark from './get-source-bookmark.ts'
+import type { DataId, Identified } from './bookmark-types'
+import type { Endpoint } from '../models/profile'
+
+interface Connection extends Endpoint {
+  from?: string
+  srcId?: DataId | null
+  passwordEncrypted?: boolean
+  bookmarkPasswordRequest?: string
+}
+
+type Bookmark = Connection & Identified
+interface Login {
+  username: string
+  password: string
+  discoverSshKeysWithPassword?: boolean
+}
+
+export interface BookmarkSessionActions {
+  applyProfile(hop: Endpoint): Endpoint
+  addItem(bookmark: Bookmark, collection: 'bookmarks'): void
+  editItem(id: DataId, answer: Login, collection: 'bookmarks'): void
+  updateTab(id: DataId, patch: Login & { from?: 'bookmarks', srcId?: string }): void
+}
+
+interface Group { id: DataId, bookmarkIds?: DataId[] }
+
+interface BookmarkStore extends BookmarkSessionActions {
+  config: { proxy?: unknown, enableGlobalProxy?: boolean }
+  bookmarks: readonly Bookmark[]
+  tabs: readonly Bookmark[]
+  bookmarkGroups: readonly (string | Group)[]
+}
+
+type Target = { title?: string, username?: string } & (
+  | { kind: 'bookmark' }
+  | { kind: 'new', template: Connection }
+)
+type PasswordRequest = Target & { answers: Map<string, Login> }
 
 // Only checked answers are held, for the lifetime of this create-session call.
 // The SSH worker returns the ID of the prompt that authenticated the account.
-const requests = new Map()
+const requests = new Map<string | undefined, PasswordRequest>()
 
 // A tab carries session state that is not part of a saved connection.
 const runtimeFields = new Set([
@@ -39,18 +77,18 @@ const runtimeFields = new Set([
 
 const defaultBookmarkGroupId = 'default'
 
-export function getBookmarkPasswordRequest (id) {
+export function getBookmarkPasswordRequest (id?: string) {
   return requests.get(id)
 }
 
-function sameAccount (a, b) {
+function sameAccount (a: Endpoint, b: Endpoint) {
   return a.host === b.host && Number(a.port || 22) === Number(b.port || 22) &&
     (a.username || '') === (b.username || '')
 }
 
 // Private hostnames can resolve to different machines behind different proxies
 // or jump hosts. Recheck the route along with the account before writing.
-function sameRoute (item, opts, store) {
+function sameRoute (item: Connection, opts: Connection, store: BookmarkStore) {
   if (getProxy(item, store.config) !== opts.proxy) return false
   const hops = item.connectionHoppings || []
   const connected = opts.connectionHoppings || []
@@ -60,14 +98,14 @@ function sameRoute (item, opts, store) {
     hops.every((hop, i) => sameAccount(store.applyProfile(hop), connected[i]))
 }
 
-function bookmarkTitle (bookmark) {
+function bookmarkTitle (bookmark: Connection) {
   const account = bookmark.username ? `${bookmark.username}@` : ''
   const port = bookmark.port ? `:${bookmark.port}` : ''
   return bookmark.title || `${account}${bookmark.host}${port}`
 }
 
-function bookmarkTemplate (tab) {
-  const bookmark = {}
+function bookmarkTemplate (tab: Bookmark): Connection {
+  const bookmark: Record<string, unknown> = {}
   for (const key of Object.keys(tab)) {
     if (!runtimeFields.has(key)) {
       bookmark[key] = tab[key]
@@ -77,7 +115,7 @@ function bookmarkTemplate (tab) {
   return JSON.parse(JSON.stringify(bookmark))
 }
 
-function newBookmark (template, answer) {
+function newBookmark (template: Connection, answer: Login) {
   const bookmark = {
     ...template,
     ...answer,
@@ -88,7 +126,7 @@ function newBookmark (template, answer) {
   return bookmark
 }
 
-function canCreateFromTab (opts, tab) {
+function canCreateFromTab (opts: Connection, tab?: Bookmark): tab is Bookmark {
   const type = tab?.type || opts.termType
   return !!tab &&
     !opts.shareFrom &&
@@ -100,11 +138,12 @@ function canCreateFromTab (opts, tab) {
     (!type || ['ssh', 'remote'].includes(type))
 }
 
-function saveNewBookmark (store, template, answer, tabId) {
+function saveNewBookmark (store: BookmarkStore, template: Connection, answer: Login, tabId?: DataId) {
   const bookmark = newBookmark(template, answer)
   store.addItem(bookmark, 'bookmarks')
   const groups = store.bookmarkGroups || []
-  const group = groups.find(g => g.id === defaultBookmarkGroupId) || groups[0]
+  const group = groups.find((g): g is Group => typeof g !== 'string' && g.id === defaultBookmarkGroupId) ||
+    groups.find(g => typeof g !== 'string')
   if (group) {
     group.bookmarkIds = [...new Set([bookmark.id, ...(group.bookmarkIds || [])])]
   }
@@ -119,9 +158,11 @@ function saveNewBookmark (store, template, answer, tabId) {
   return bookmark
 }
 
-export async function openBookmarkSession (opts, store, open) {
+export async function openBookmarkSession<Result extends { pid?: string, acceptedPasswordPrompt?: string } | string | null | undefined> (
+  opts: Connection, store: BookmarkStore, open: () => Result | Promise<Result>
+) {
   delete opts.bookmarkPasswordRequest
-  function eligible (item, answer) {
+  function eligible (item?: Bookmark, answer?: Login): item is Bookmark {
     if (!item || item.isMFA || usesSshProfile(item) || (item.type && !['ssh', 'remote'].includes(item.type))) return false
     const alreadySaved = answer && item.username === answer.username && item.password === answer.password
     if (answer && opts.username && opts.username !== answer.username) return false
@@ -132,7 +173,7 @@ export async function openBookmarkSession (opts, store, open) {
   if (!opts.host || opts.shareFrom || opts.isMFA || opts.interactiveValues ||
       opts.authType === 'profiles') return open()
 
-  let target
+  let target: Target
   if (source) {
     if (!eligible(source)) return open()
     target = { kind: 'bookmark', title: source.title || source.host, username: source.username }
@@ -149,12 +190,13 @@ export async function openBookmarkSession (opts, store, open) {
   }
 
   const id = nanoid()
-  const answers = new Map()
+  const answers = new Map<string, Login>()
   requests.set(id, { ...target, answers })
   opts.bookmarkPasswordRequest = id
   try {
     const session = await open()
-    const answer = answers.get(session?.acceptedPasswordPrompt)
+    const prompt = typeof session === 'object' && session?.acceptedPasswordPrompt
+    const answer = prompt && answers.get(prompt)
     if (answer) {
       if (target.kind === 'bookmark') {
         const bookmark = getSourceBookmark(opts, { bookmarks: store.bookmarks })

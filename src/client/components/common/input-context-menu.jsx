@@ -7,7 +7,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { Dropdown } from 'antd'
 import iconsMap from '../sys-menu/icons-map.jsx'
-import { copy, readClipboard, readClipboardAsync } from '../../common/clipboard.js'
+import { copy, readClipboard, readClipboardAsync } from '../../common/clipboard.ts'
 
 const e = window.translate
 

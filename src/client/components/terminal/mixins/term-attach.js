@@ -5,7 +5,7 @@ import { notification } from '../../common/notification'
 import AttachAddon from '../attach-addon-custom.js'
 import { createTriggerManager } from '../automation/index.js'
 import { isWin } from '../../../common/constants.ts'
-import { isUnsafeFilename } from '../../../common/file-drop-utils.js'
+import { isUnsafeFilename } from '../../../common/file-drop-utils.ts'
 import { createCdCommand } from '../ssh-reload-state.js'
 import { serialEncodes, serialEncoding } from '../../bookmark-form/common/encodes.js'
 

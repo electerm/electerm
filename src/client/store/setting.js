@@ -2,7 +2,7 @@
  * setting modal
  */
 
-import { upgradeSshBookmark } from '../common/ssh-auth-fields.js'
+import { upgradeSshBookmark } from '../common/ssh-auth-fields.ts'
 import message from '../components/common/message'
 import copy from 'json-deep-copy'
 import {

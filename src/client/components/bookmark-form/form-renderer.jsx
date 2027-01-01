@@ -2,7 +2,7 @@
  * Generic form renderer driven by config (flattened path)
  */
 import { bookmarkFormValues } from './common/init-values.js'
-import { syncSavedSshIdentity } from '../../common/ssh-auth-fields.js'
+import { syncSavedSshIdentity } from '../../common/ssh-auth-fields.ts'
 import { startTransition, useEffect, useLayoutEffect, useState, useRef } from 'react'
 import { Form, Tabs } from 'antd'
 import message from '../common/message'
