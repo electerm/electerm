@@ -8,12 +8,11 @@ function record (value: unknown): value is Record<string, unknown> {
 
 // Day.js treats undefined as now and normalizes invalid calendar days.
 function releaseDate (timestamp: unknown) {
-  if (typeof timestamp !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(timestamp)) return
-  const date = dayjs(timestamp)
-  if (!date.isValid()) return
+  if (typeof timestamp !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:T(?:[01]\d|2[0-3]):|$)/.test(timestamp)) return
+  if (!Number.isFinite(Date.parse(timestamp))) return
   const day = timestamp.slice(0, 10)
-  if (dayjs(day).format('YYYY-MM-DD') !== day) return
-  return date.format('YYYY-MM-DD')
+  if (new Date(day).toISOString().slice(0, 10) !== day) return
+  return dayjs(timestamp).format('YYYY-MM-DD')
 }
 
 export function readRelease (payload: unknown) {
