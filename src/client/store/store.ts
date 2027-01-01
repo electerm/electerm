@@ -279,9 +279,9 @@ class Store {
       decorations: {
         activeMatchBorder: theme.yellow,
         activeMatchBackground: theme.selectionBackground,
-        activeMatchColorOverviewRuler: theme.selectionBackground,
+        activeMatchColorOverviewRuler: theme.selectionBackground ?? theme.foreground ?? '#bbbbbb',
         matchBackground: theme.background,
-        matchOverviewRuler: theme.yellow,
+        matchOverviewRuler: theme.yellow ?? '#FFB86C',
         matchBorder: getReverseColor(theme.background ?? '')
       }
     }

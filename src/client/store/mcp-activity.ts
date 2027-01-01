@@ -6,7 +6,7 @@ import type { StoreTab } from './init-state'
 
 // Share the move checks and command interface with quick commands.
 export type McpTerminalRef = TerminalMetadata & NonNullable<Parameters<typeof isTerminalMoving>[1]> & {
-  term?: Pick<Terminal, 'buffer' | 'getSelection'>
+  term?: Pick<Terminal, 'buffer' | 'getSelection'> | null
   attachAddon?: { socket?: { readyState: number } | null } | null
   state?: { loading?: boolean, sessionStopped?: boolean }
   isSsh(): boolean

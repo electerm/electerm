@@ -1,7 +1,9 @@
+import type { TerminalHost } from './index'
+import type { ITheme, Terminal } from '@xterm/xterm'
 import message from '../../common/message'
 import { logTerminalRender } from '../terminal-render-diagnostics.mts'
 import { loadWebglAddon } from '../xterm-loader.ts'
-import { rendererTypes } from '../../../common/constants.ts'
+import { rendererTypes, type RendererType } from '../../../common/constants.ts'
 import {
   createRendererThemeConfig,
   handleTerminalColorQuery,
@@ -22,6 +24,22 @@ import {
   isWebglAllowed,
   tripWebglCircuit
 } from '../terminal-webgl-circuit-breaker.mts'
+
+type LifecycleOptions = Parameters<typeof createTerminalRendererLifecycle>[0]
+type SelectionColor = NonNullable<ReturnType<typeof blendSelectionOverBackground>>
+
+// These private services belong to xterm and may be absent outside an open view.
+export interface SelectionTerminal extends Terminal {
+  _core?: {
+    _selectionService?: { _oldSelectionStart?: [number, number], _oldSelectionEnd?: [number, number] }
+    _themeService?: {
+      modifyColors(update: (colors: {
+        selectionBackgroundOpaque: SelectionColor
+        selectionInactiveBackgroundOpaque: SelectionColor
+      }) => void): void
+    }
+  }
+}
 
 // The fallback notice is page-wide and worth showing once only, no matter how
 // many terminals lose their context in the same wave. It stays English on
@@ -52,21 +70,21 @@ function notifyWebglFallback () {
  * `activateVisibleWebglRenderer`, release through `deactivateWebglRenderer`.
  */
 export const themeMixin = {
-  setupRendererLifecycle () {
+  setupRendererLifecycle (): ReturnType<typeof createTerminalRendererLifecycle> {
     if (this.rendererLifecycle) {
       return this.rendererLifecycle
     }
     this.rendererLifecycle = createTerminalRendererLifecycle({
       getTarget: () => getRendererTarget({
         disposed: !!this.onClose,
-        rendererType: this.props.config.rendererType,
+        rendererType: this.props.config.rendererType === rendererTypes.webGL ? rendererTypes.webGL : rendererTypes.dom,
         visible: this.isElementVisible(),
         // An activation failure (dynamic import / addon constructor /
         // loadAddon threw) ranks with the breaker: WebGL has proved unusable
         // on this machine, and every commit's reconcile must not walk
         // "create context -> fail -> release" again. Reset together with the
         // breaker on an explicit DOM -> WebGL config switch, see
-        // mixins/term-config.jsx.
+        // mixins/term-config.tsx.
         webglAllowed: resolveWebglAllowed(
           isWebglAllowed(),
           this.webglActivationFailed
@@ -94,14 +112,15 @@ export const themeMixin = {
     return this.rendererLifecycle
   },
 
-  reconcileRenderer (reason) {
+  reconcileRenderer (reason: string) {
     if (!this.term || !this.rendererLifecycleReady || this.onClose) {
       return Promise.resolve()
     }
     return this.setupRendererLifecycle().reconcile(reason)
   },
 
-  async activateVisibleWebglRenderer ({ reason, generation, isCurrent }) {
+  async activateVisibleWebglRenderer ({ reason, generation, isCurrent }: Parameters<LifecycleOptions['activate']>[0]) {
+    if (!this.term) return false
     logTerminalRender(this, 'webgl-activation-request', { reason })
     // Deliberate deviation from spec 8.1, which wants the WebGL theme applied
     // after the addon is published: here it is applied *before* activation.
@@ -162,7 +181,7 @@ export const themeMixin = {
       return false
     }
     // An intervening theme update sees DOM until the addon is published.
-    if (this.term.options.theme.background !== this.props.themeConfig.background) {
+    if (this.term.options.theme?.background !== this.props.themeConfig.background) {
       this.applyTerminalTheme(rendererTypes.webGL)
     }
     invalidateWebglGlyphTextures(this.webglAddon)
@@ -175,7 +194,7 @@ export const themeMixin = {
    * released, so concurrent or repeated calls (the controller does call this
    * more than once on some paths) are safe.
    */
-  deactivateWebglRenderer ({ reason, releaseContext = true } = {}) {
+  deactivateWebglRenderer ({ reason, releaseContext = true }: Partial<Parameters<LifecycleOptions['deactivate']>[0]> = {}) {
     const webglAddon = this.webglAddon
     const contextLossDisposable = this.webglContextLossDisposable
     this.webglAddon = null
@@ -229,7 +248,7 @@ export const themeMixin = {
         // releaseContext: false, and the order cannot be swapped: tripping is
         // broadcast synchronously, so calling it early would immediately run
         // this instance's own circuit listener (subscribeWebglCircuit in
-        // terminal.jsx) -> reconcileRenderer('circuit tripped') -> target
+        // terminal.tsx) -> reconcileRenderer('circuit tripped') -> target
         // becomes domFallback -> deactivateTo(..., releaseContext: true) ->
         // loseContext() on the context that is *already lost*, which is
         // exactly what releaseContext: false exists to avoid.
@@ -249,7 +268,7 @@ export const themeMixin = {
     this.terminalColorQueryDisposables.length = 0
   },
 
-  registerTerminalColorQueryHandlers (term, themeConfig = {}) {
+  registerTerminalColorQueryHandlers (term: Terminal, themeConfig: ITheme = {}) {
     this.disposeTerminalColorQueryHandlers()
     if (!term?.parser?.registerOscHandler) {
       return
@@ -267,8 +286,9 @@ export const themeMixin = {
     )
   },
 
-  getRendererThemeConfig (rendererType = resolveRendererThemeType(!!this.webglAddon, rendererTypes)) {
-    return createRendererThemeConfig(this.props.themeConfig, rendererType)
+  getRendererThemeConfig (rendererType?: RendererType): ITheme {
+    const active = rendererType ?? resolveRendererThemeType(!!this.webglAddon, rendererTypes)
+    return createRendererThemeConfig(this.props.themeConfig, active)
   },
 
   /**
@@ -281,7 +301,7 @@ export const themeMixin = {
    * fallback paths in `activateVisibleWebglRenderer`/`deactivateWebglRenderer`)
    * must pass it explicitly; the default reads the addon actually held.
    */
-  applyTerminalTheme (rendererType) {
+  applyTerminalTheme (rendererType?: RendererType) {
     const { term } = this
     if (!term || this.onClose) {
       return
@@ -305,7 +325,7 @@ export const themeMixin = {
    * colours down to 0.3 alpha (xterm#2737), which would make every selection
    * translucent even when the user configured an opaque one.
    */
-  fixSelectionColors (term) {
+  fixSelectionColors (term: SelectionTerminal) {
     const themeConfig = this.props.themeConfig || {}
     const themeService = term?._core?._themeService
     if (!themeService?.modifyColors) {
@@ -331,4 +351,4 @@ export const themeMixin = {
       }
     })
   }
-}
+} satisfies ThisType<TerminalHost>

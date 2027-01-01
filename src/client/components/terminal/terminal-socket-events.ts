@@ -30,7 +30,7 @@ interface StatusPane {
 }
 
 interface SocketPane<Term extends Terminal> extends StatusPane {
-  term?: Term
+  term?: Term | null
   onClose?: boolean
   resumingMove?: boolean
   startupQueue: Pick<StartupQueue, 'runInitScript'>
@@ -40,7 +40,8 @@ interface SocketPane<Term extends Terminal> extends StatusPane {
   onerrorSocket(error: Event): void
   initSocketEvents(): void
   trackSessionStatus(socket: TerminalSocket): void
-  setState(state: { reattaching: boolean } | { loading: boolean }, callback?: () => void): void
+  setState(state: { reattaching: boolean }): void
+  setState(state: { loading: boolean }, callback?: () => void): void
   setLocalCwdFollow(enabled?: boolean): void
   initAttachAddon(): Promise<void>
   setKeepalive(enabled: boolean): void

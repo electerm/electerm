@@ -509,6 +509,8 @@ test('a rejected SSH channel stays unknown for startup and never exempts approva
   let attempts = 0
   const refused = () => { throw new Error('SSH channel rejected') }
   window.probe = () => { attempts++; return refused() }
+  assert.equal(await detectRemoteShell(undefined), '')
+  assert.equal(attempts, 0)
   assert.equal(await detectRemoteShell('test'), '')
   assert.equal(await getIdleShellType('test'), '')
   assert.deepEqual(await Promise.all([getIdleShellType('test'), getIdleShellType('test')]), ['', ''])

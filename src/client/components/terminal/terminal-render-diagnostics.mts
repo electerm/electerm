@@ -6,7 +6,7 @@ import type { RendererAddon } from './terminal-render-recovery.mts'
 import type { Terminal } from '@xterm/xterm'
 
 interface RenderOwner {
-  term?: Pick<Terminal, 'rows' | 'cols'> & {
+  term?: null | Pick<Terminal, 'rows' | 'cols'> & {
     _core?: {
       _renderService?: {
         _renderer?: { value?: object }

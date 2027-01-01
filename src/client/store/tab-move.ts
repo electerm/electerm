@@ -17,7 +17,7 @@ import { offeredTabs, transferTabs } from './transfer-list'
 import type { Terminal } from '@xterm/xterm'
 import type { SerializeAddon } from '@xterm/addon-serialize'
 import type createSftp from '../common/sftp'
-import type { FileSession } from '../types/socket'
+import type { FileSession, TerminalSocket } from '../types/socket'
 import type { FtpSnapshot, MoveEndpoint, MoveInput, MovePosition, TabMovePayload, TerminalSnapshot } from '../types/tab-move'
 import type { StoreTab } from './init-state'
 
@@ -32,11 +32,11 @@ interface TransferClient {
   pendingMcpSelection?: { files: string[] } | { saveFolder: string } | null
 }
 
-// Only the fields used for handoff cross the JavaScript component boundary.
+// Only the fields used for handoff belong to the move contract.
 export interface TerminalPane {
   // Registration precedes the lazy xterm import.
-  term?: Terminal
-  serializeAddon?: SerializeAddon
+  term?: Terminal | null
+  serializeAddon?: SerializeAddon | null
   props: { tab: StoreTab, getMovePreferences(): TerminalSnapshot['preferences'] }
   state: TerminalSnapshot['logging'] & {
     loading: boolean
@@ -54,14 +54,14 @@ export interface TerminalPane {
   invalidateImagePaste?: (() => void) | null
   attachAddon?: { getMoveInputState(): MoveInput, canSuspendForMove(): boolean } | null
   triggerManager?: { engine: { getMoveState(): TerminalSnapshot['triggers'] } } | null
-  keywordAddon?: { getMoveState(): TerminalSnapshot['highlights'] }
-  cmdAddon?: TerminalSnapshot['tracker']
+  keywordAddon?: { getMoveState(): TerminalSnapshot['highlights'] } | null
+  cmdAddon?: TerminalSnapshot['tracker'] | null
   startupQueue: TerminalSnapshot['startup'] & { running: boolean, queue: readonly unknown[] }
-  zmodemClient?: TransferClient
-  trzszClient?: TransferClient
-  xmodemClient?: TransferClient
+  zmodemClient?: TransferClient | null
+  trzszClient?: TransferClient | null
+  xmodemClient?: TransferClient | null
   sessionEndpoint?: FileSession
-  socket?: MoveSocket | WebSocket | null
+  socket?: MoveSocket | TerminalSocket | null
   fileSessionLifetime?: AbortController | null
 }
 

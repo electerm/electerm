@@ -12,10 +12,10 @@ global.MouseEvent = global.MouseEvent || class {
 }
 
 const loadMixin = async () => {
-  const { touchMixin } = await import('../../client/components/terminal/mixins/term-touch.js')
+  const { touchMixin } = await import('../../client/components/terminal/mixins/term-touch.ts')
   // onSelectTextMode() reads the buffer through getSelectableBufferText(),
   // which lives in term-content.js — also import-free, so it loads here too
-  const { contentMixin } = await import('../../client/components/terminal/mixins/term-content.js')
+  const { contentMixin } = await import('../../client/components/terminal/mixins/term-content.ts')
   return { ...contentMixin, ...touchMixin }
 }
 

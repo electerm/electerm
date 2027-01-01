@@ -1,3 +1,4 @@
+import type { TerminalHost, TerminalState } from './index'
 import { pick } from 'lodash-es'
 import { notification } from '../../common/notification'
 import ShowItem from '../../common/show-item.tsx'
@@ -7,21 +8,22 @@ import { startTerminalLogFile, toggleTerminalLog } from '../terminal-apis.ts'
 import { getFolderFromFilePath } from '../../sftp/file-read.ts'
 
 const e = window.translate
+const infoFields = ['saveTerminalLogToFile', 'addTimeStampToTermLog', 'logPath', 'logFileName'] as const
 
 /**
  * Session logging / recording: dumping the buffer to disk and keeping the
  * timestamped log file running.
  */
 export const logMixin = {
-  syncTermInfo (stateUpdate) {
+  syncTermInfo<K extends typeof infoFields[number]> (stateUpdate: Pick<TerminalState, K>) {
     this.setState(stateUpdate)
-    const infoUpdate = pick(stateUpdate, ['saveTerminalLogToFile', 'addTimeStampToTermLog', 'logPath', 'logFileName'])
+    const infoUpdate = pick(stateUpdate, infoFields) as typeof stateUpdate
     if (Object.keys(infoUpdate).length) {
       getTerminalInfoRef(this.props.tab.id)?.setState(infoUpdate)
     }
   },
 
-  async openLogSaveDialog (titleKey) {
+  async openLogSaveDialog (titleKey: string) {
     const { logName } = this.props
     const result = await saveDialog({
       title: e(titleKey),
@@ -39,15 +41,26 @@ export const logMixin = {
 
   async onSaveTerminalLog () {
     const filePath = await this.openLogSaveDialog('saveTerminalLogToFile')
-    if (!filePath) {
+    // The session may have ended during the native dialog. A missing buffer
+    // must never truncate the target, but a live empty buffer is a valid log.
+    if (!filePath || this.onClose || !window.fs.writeFile) return
+    const content = this.getTerminalBufferText()
+    if (content === undefined) return
+    try {
+      const written = await window.fs.writeFile(filePath, content)
+      if (!written) throw new Error('Failed to write terminal log')
+    } catch (error) {
+      window.store.onError(error)
       return
     }
-    const content = this.getTerminalBufferText()
-    await window.fs.writeFile(filePath, content).catch(window.store.onError)
-    const { addTimeStampToTermLog } = this.state
-    startTerminalLogFile(this.pid, filePath, addTimeStampToTermLog).catch(window.store.onError)
-    const { path: logPath, name: logFileName } = getFolderFromFilePath(filePath, false)
-    this.syncTermInfo({ saveTerminalLogToFile: true, logPath, logFileName })
+    if (this.onClose) return
+    // Restored scrollback is available even if reconnecting never succeeded.
+    if (this.pid && !this.state.sessionStopped) {
+      const { addTimeStampToTermLog } = this.state
+      startTerminalLogFile(this.pid, filePath, addTimeStampToTermLog).catch(window.store.onError)
+      const { path: logPath, name: logFileName } = getFolderFromFilePath(filePath, false)
+      this.syncTermInfo({ saveTerminalLogToFile: true, logPath, logFileName })
+    }
     notification.success({
       message: e('saveTerminalLogToFile'),
       description: <ShowItem to={filePath}>{filePath}</ShowItem>,
@@ -57,7 +70,7 @@ export const logMixin = {
 
   async onRecord () {
     const filePath = await this.openLogSaveDialog('record')
-    if (!filePath) {
+    if (!filePath || this.onClose || this.state.sessionStopped || !this.pid || !this.term) {
       return
     }
     const { addTimeStampToTermLog } = this.state
@@ -73,6 +86,7 @@ export const logMixin = {
   },
 
   onStopRecord () {
+    if (!this.pid || this.onClose) return
     const { recordingFilePath } = this.state
     toggleTerminalLog(this.pid).catch(window.store.onError)
     this.syncTermInfo({ saveTerminalLogToFile: false })
@@ -94,4 +108,4 @@ export const logMixin = {
     }
     Object.assign(window.store.terminalInfoProps, infoProps)
   }
-}
+} satisfies ThisType<TerminalHost>

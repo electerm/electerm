@@ -5,7 +5,7 @@ const assert = require('node:assert/strict')
 // `window` at module load. Nothing here needs a real DOM.
 globalThis.window = globalThis.window || { store: {} }
 
-const loadMixin = () => import('../../client/components/terminal/mixins/term-suggestions.js')
+const loadMixin = () => import('../../client/components/terminal/mixins/term-suggestions.ts')
 
 const type = (term, text) => {
   for (const ch of text) {

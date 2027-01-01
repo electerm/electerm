@@ -1,3 +1,5 @@
+import type { TerminalHost } from './index'
+import type TerminalCmdSuggestions from '../terminal-command-dropdown'
 import { debounce } from 'lodash-es'
 import { refsStatic } from '../../common/ref.ts'
 import {
@@ -70,7 +72,7 @@ export const suggestionsMixin = {
       ?.closeSuggestions()
   },
 
-  openSuggestions (cursorPos, data) {
+  openSuggestions (cursorPos: Parameters<TerminalCmdSuggestions['openSuggestions']>[0], data: string) {
     refsStatic
       .get('terminal-suggestions')
       ?.openSuggestions(cursorPos, data)
@@ -110,15 +112,14 @@ export const suggestionsMixin = {
     return lineText.slice(commandStart)
   },
 
-  setCurrentInput (value) {
+  setCurrentInput (value: string) {
     this.currentInput = value
   },
 
   /**
    * Arm or clear the "the user ended this session" latch.
-   * @param {boolean} value
    */
-  setUserTypeExit (value) {
+  setUserTypeExit (value: boolean) {
     this.userTypeExit = !!value
     this.userTypeExitAt = value ? Date.now() : 0
   },
@@ -138,7 +139,7 @@ export const suggestionsMixin = {
    * @returns {boolean}
    */
   isUserTypeExit () {
-    return this.userTypeExit === true &&
+    return this.userTypeExit === true && this.userTypeExitAt !== undefined &&
       Date.now() - this.userTypeExitAt <= exitCloseWindow
   },
 
@@ -154,7 +155,7 @@ export const suggestionsMixin = {
    * submitted one ends the session. History still reads the rendered buffer
    * (`getCurrentInput`), which needs a prompt it can recognise.
    */
-  handleInputEvent (d) {
+  handleInputEvent (d: string) {
     // History and completion are rendered by the shell. Pick up their
     // result at the next edit without trusting it as a typed exit command.
     let line = this.typedLine || emptyTypedLine()
@@ -177,7 +178,7 @@ export const suggestionsMixin = {
         window.store.addCmdHistory(currentCmd.trim())
       }
       // The submitted line, taken from the keystrokes themselves: the rendered
-      // row can not be parsed on network gear (see `typed-line.js`), and the
+      // row can not be parsed on network gear (see `typed-line.ts`), and the
       // device's own wording is not evidence either. Recomputed on every
       // submitted line rather than only ever set: an `exit` that did not
       // actually end the session must not silence the next real disconnect.
@@ -200,7 +201,7 @@ export const suggestionsMixin = {
     }
     // A delayed deletion can remove typed input, never the prompt preceding
     // it. Keep only its boundary, so no erased text needs to be retained.
-    if (trackEcho && this.typedLine.erased > (line.erased || 0)) {
+    if (trackEcho && (this.typedLine.erased || 0) > (line.erased || 0)) {
       const shown = inputToCursor(this.term)
       if (!shown) return
       // A forward deletion may start at Home, with the entire input after
@@ -214,7 +215,7 @@ export const suggestionsMixin = {
     }
   },
 
-  onData (d) {
+  onData (d: string) {
     // This listener runs before the attach addon. A key rejected during
     // handoff cannot submit a draft, record history or arm exit detection.
     if (this.sendingBatchInput || this.socket?.moving || this.resumingMove) return
@@ -309,7 +310,7 @@ export const suggestionsMixin = {
   },
 
   getCmd () {
-    return this.cmdAddon.getCurrentCommand()
+    return this.cmdAddon?.getCurrentCommand() ?? ''
   },
 
   getCwd () {
@@ -325,8 +326,8 @@ export const suggestionsMixin = {
     return ''
   },
 
-  setCwd (cwd) {
-    this.props.setCwd(cwd, this.state.id)
+  setCwd (cwd: string) {
+    this.props.setCwd(cwd)
   },
 
   /**
@@ -335,7 +336,7 @@ export const suggestionsMixin = {
    * one prompt late; a relative path the user ctrl+clicks still has to resolve
    * before that, so this is the base until a live cwd exists.
    */
-  setInitialCwd (cwd) {
+  setInitialCwd (cwd: string) {
     this.initialCwd = cwd || ''
   },
 
@@ -355,7 +356,7 @@ export const suggestionsMixin = {
     return !this.cmdAddon || !this.cmdAddon.hasShellIntegration()
   },
 
-  parse (rawText) {
+  parse (rawText: string) {
     let result = ''
     const len = rawText.length
     for (let i = 0; i < len; i++) {
@@ -367,4 +368,4 @@ export const suggestionsMixin = {
     }
     return result
   }
-}
+} satisfies ThisType<TerminalHost>

@@ -23,9 +23,9 @@ interface TransferClient {
 
 export interface TransferTerminal {
   socket?: TransferSocket | null
-  trzszClient?: TransferClient
-  zmodemClient?: TransferClient
-  xmodemClient?: TransferClient
+  trzszClient?: TransferClient | null
+  zmodemClient?: TransferClient | null
+  xmodemClient?: TransferClient | null
   runQuickCommand(command: string): void
 }
 

@@ -135,7 +135,7 @@ const DOM_FALLBACK_MARKER = 'dom-fallback-marker'
  * coincide in a single-pane layout. So no lookup below keys off either class:
  * every "the terminal the user can actually see" read goes through this one
  * predicate, which is the app's own visibility test (clientWidth/clientHeight
- * > 0, mixins/term-resize.js isElementVisible()). A multi-pane layout can then
+ * > 0, mixins/term-resize.ts isElementVisible()). A multi-pane layout can then
  * never make two lookups disagree about which terminal is visible.
  */
 const VISIBLE_WRAP_SRC = "[...document.querySelectorAll('.term-wrap')]" +
@@ -802,7 +802,7 @@ test('keeps WebGL only on visible terminals and releases it when a terminal is h
     // dom-fallback-activated`), which the lifecycle design superseded.
     //
     // Do not "fix" this assertion back to the sketch's order, and do not move
-    // the trip earlier in mixins/term-theme.js to match it. fallback(...,
+    // the trip earlier in mixins/term-theme.ts to match it. fallback(...,
     // { releaseContext: false }) must complete first: the breaker broadcasts
     // synchronously, so tripping earlier triggers this very terminal's own
     // circuit subscription (terminal.jsx subscribeWebglCircuit) ->

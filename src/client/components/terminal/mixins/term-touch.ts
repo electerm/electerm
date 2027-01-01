@@ -47,11 +47,39 @@
  * same menu through openContextMenuAtPoint() below.
  */
 
+import type { TerminalHost } from './index'
+import type { TouchEvent } from 'react'
+import type { DebouncedFunc } from 'lodash-es'
+import type { TypedLine } from '../typed-line'
+import type { TerminalSocket } from '../../../types/socket'
 import {
   getRightClickBehavior,
   rightClickBehaviors,
   shouldOpenContextMenu
 } from '../../../common/right-click-behavior.ts'
+
+export type TouchPoint = Pick<globalThis.Touch, 'clientX' | 'clientY'>
+
+export interface TouchStart extends TouchPoint {
+  target: EventTarget
+}
+
+interface BufferCell {
+  col: number
+  absRow: number
+}
+
+export interface DragSelection extends TouchStart {
+  anchor: BufferCell
+  moved: boolean
+}
+
+export interface InteractionFields {
+  typedLine?: TypedLine
+  _openSuggestionsDebounced?: DebouncedFunc<() => void>
+  invalidateImagePaste?: (() => void) | null
+  dropFileSocket?: TerminalSocket | null
+}
 
 // the select-text overlay; its own native selection must stay out of the
 // terminal gesture layer
@@ -72,9 +100,9 @@ export const touchMixin = {
     return !!(store && store.isTouchDevice)
   },
 
-  // ---- gesture entry points, wired up in terminal.jsx ----
+  // ---- gesture entry points, wired up in terminal.tsx ----
 
-  onTouchStart (e) {
+  onTouchStart (e: TouchEvent) {
     // the one and only touch-mode gate — see the file header
     if (!this.isTouchMode()) {
       return
@@ -102,12 +130,7 @@ export const touchMixin = {
     }, this.longPressThreshold)
   },
 
-  onTouchMove (e) {
-    // nothing in flight → not our gesture (this also covers touch mode being
-    // off, since only a gated onTouchStart can put state in flight)
-    if (!this.dragSelect && !this.touchStartPos) {
-      return
-    }
+  onTouchMove (e: TouchEvent) {
     const touch = e.touches[0]
     if (!touch) {
       return
@@ -124,6 +147,8 @@ export const touchMixin = {
       this.scheduleDragUpdate()
       return
     }
+    // Only a touch start in touch mode can put a gesture in flight.
+    if (!this.touchStartPos) return
     const dx = touch.clientX - this.touchStartPos.clientX
     const dy = touch.clientY - this.touchStartPos.clientY
     if (Math.sqrt(dx * dx + dy * dy) > this.longPressMoveTolerance) {
@@ -132,7 +157,7 @@ export const touchMixin = {
     }
   },
 
-  onTouchEnd (e) {
+  onTouchEnd (e: TouchEvent) {
     const gesture = this.dragSelect
     const startPos = this.touchStartPos
     const longPressed = this.longPressFired
@@ -193,7 +218,7 @@ export const touchMixin = {
    * A tap that never became a drag: single → focus + drop the selection,
    * double → select the word, triple → select the line.
    */
-  handleTap (touch) {
+  handleTap (touch?: TouchPoint) {
     const term = this.getVisibleTerminal()
     if (!touch || !term) {
       return
@@ -265,16 +290,16 @@ export const touchMixin = {
     this.lastDragTouch = { clientX, clientY }
   },
 
-  isInsideSelectText (e) {
-    const target = e.target
-    return !!(target && target.closest && target.closest(SELECT_TEXT_CLASS))
+  isInsideSelectText (e: TouchEvent) {
+    const target: EventTarget & { closest?: globalThis.Element['closest'] } = e.target
+    return !!target?.closest?.(SELECT_TEXT_CLASS)
   },
 
   // ---- select-text overlay ----
   // The full-screen read-only textarea behind the menu's "select text" item.
   // Dragging a selection out on the canvas is only ever an approximation of a
   // native one, so this hands the whole buffer to the platform instead; the
-  // component itself is ./terminal-select-text.jsx.
+  // component itself is ../terminal-select-text.tsx.
 
   onSelectTextMode () {
     const text = this.getSelectableBufferText()
@@ -327,7 +352,7 @@ export const touchMixin = {
    * extends from. The anchor is the word start, so a drag always keeps the
    * whole word. Returns null when there is no usable coordinate mapping.
    */
-  selectWordAt (clientX, clientY) {
+  selectWordAt (clientX: number, clientY: number): BufferCell | null {
     const term = this.getVisibleTerminal()
     if (!term) {
       return null
@@ -353,7 +378,7 @@ export const touchMixin = {
    * Client point → buffer cell. `beyond` is -1/1 while the finger is above or
    * below the screen area, which is what drives edge auto-scrolling.
    */
-  toBufferCoords (clientX, clientY) {
+  toBufferCoords (clientX: number, clientY: number) {
     const term = this.getVisibleTerminal()
     if (!term || !term.element || !term.cols || !term.rows) {
       return null
@@ -394,7 +419,7 @@ export const touchMixin = {
    * inverse in `finalSelectionEnd`, which is why a multi-line drag needs no
    * private API.
    */
-  applySelection (a, b) {
+  applySelection (a: BufferCell, b: BufferCell) {
     const term = this.getVisibleTerminal()
     if (!term || !a || !b) {
       return
@@ -438,7 +463,7 @@ export const touchMixin = {
    * re-extends the selection as the buffer moves under it. The anchor is in
    * absolute coordinates, so it stays put while the viewport scrolls.
    */
-  autoScrollFrom (beyond) {
+  autoScrollFrom (beyond: number) {
     if (!beyond) {
       this.stopAutoScroll()
       return
@@ -452,7 +477,7 @@ export const touchMixin = {
       if (!this.autoScrollDir || !this.dragSelect) {
         return
       }
-      this.getVisibleTerminal().scrollLines(this.autoScrollDir)
+      this.getVisibleTerminal()?.scrollLines(this.autoScrollDir)
       const touch = this.lastDragTouch
       if (touch) {
         const coords = this.toBufferCoords(touch.clientX, touch.clientY)
@@ -467,7 +492,7 @@ export const touchMixin = {
 
   stopAutoScroll () {
     this.autoScrollDir = 0
-    clearTimeout(this.timers.touchAutoScroll)
+    clearTimeout(this.timers.touchAutoScroll ?? undefined)
     this.timers.touchAutoScroll = null
   },
 
@@ -477,7 +502,7 @@ export const touchMixin = {
    * (and its positioning) is handled by antd exactly like a desktop
    * right-click.
    */
-  openContextMenuAt (clientX, clientY, target) {
+  openContextMenuAt (clientX: number, clientY: number, target?: EventTarget | null) {
     if (!target || !shouldOpenContextMenu(this.props.config)) {
       return
     }
@@ -496,7 +521,7 @@ export const touchMixin = {
    * own node and bubbles up to it. The icon's corner is passed in as the point
    * to drop the menu from, rather than the finger that tapped it.
    */
-  openContextMenuAtPoint (clientX, clientY) {
+  openContextMenuAtPoint (clientX: number, clientY: number) {
     this.openContextMenuAt(
       clientX,
       clientY,
@@ -506,7 +531,7 @@ export const touchMixin = {
 
   cancelLongPress () {
     window.removeEventListener('touchstart', this.cancelTouchGesture, { capture: true })
-    clearTimeout(this.longPressTimer)
+    clearTimeout(this.longPressTimer ?? undefined)
     this.longPressTimer = null
     this.touchStartPos = null
     this.longPressFired = false
@@ -520,4 +545,4 @@ export const touchMixin = {
     this.dragSelect = null
     this.lastDragTouch = null
   }
-}
+} satisfies ThisType<TerminalHost>

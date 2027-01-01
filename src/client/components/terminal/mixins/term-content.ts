@@ -1,10 +1,14 @@
+import type { TerminalHost } from './index'
+import type { IBuffer, Terminal } from '@xterm/xterm'
+import type { ISearchOptions, ISearchResultChangeEvent } from '@xterm/addon-search'
+
 /**
  * Reading back what is on screen: search (xterm search addon + the result
  * bar), the normal-buffer overlay used when an app owns the alt buffer, and
  * plain text export of the current buffer.
  */
 export const contentMixin = {
-  getVisibleTerminal () {
+  getVisibleTerminal (): Terminal | null | undefined {
     return this.pausedTerm || this.term
   },
 
@@ -12,7 +16,7 @@ export const contentMixin = {
     window.store.toggleTerminalSearch()
   },
 
-  onSearchResultsChange ({ resultIndex, resultCount }) {
+  onSearchResultsChange ({ resultIndex, resultCount }: ISearchResultChangeEvent) {
     if (!resultCount) this.releaseSearchViewport?.()
     window.store.storeAssign({
       termSearchMatchCount: resultCount,
@@ -22,10 +26,9 @@ export const contentMixin = {
     this.updateSearchResults(resultIndex)
   },
 
-  updateSearchResults (resultIndex) {
-    const matches = this.searchAddon._resultTracker.searchResults.map((result, i) => {
-      return result.row
-    })
+  updateSearchResults (resultIndex: number) {
+    if (!this.term || !this.searchAddon) return
+    const matches = this.searchAddon._resultTracker.searchResults.map(result => result.row)
 
     this.setState({
       searchResults: matches,
@@ -34,16 +37,17 @@ export const contentMixin = {
     })
   },
 
-  searchPrev (searchInput, options) {
-    if (this.searchAddon.findPrevious(searchInput, options)) this.holdSearchViewport()
+  searchPrev (searchInput: string, options?: ISearchOptions) {
+    if (this.searchAddon?.findPrevious(searchInput, options)) this.holdSearchViewport()
   },
 
-  searchNext (searchInput, options) {
-    if (this.searchAddon.findNext(searchInput, options)) this.holdSearchViewport()
+  searchNext (searchInput: string, options?: ISearchOptions) {
+    if (this.searchAddon?.findNext(searchInput, options)) this.holdSearchViewport()
   },
 
   holdSearchViewport () {
     const term = this.term
+    if (!term) return
     const buffer = term.buffer.active
     const match = term.getSelectionPosition()
     if (!match || buffer.type !== 'normal' || buffer.viewportY !== buffer.baseY) return
@@ -57,7 +61,7 @@ export const contentMixin = {
     const viewportTop = () => Math.max(0, marker.line - row)
     const listener = term.onWriteParsed(() => {
       if (marker.isDisposed || term.buffer.active !== buffer || buffer.viewportY !== buffer.baseY) {
-        this.releaseSearchViewport(false)
+        this.releaseSearchViewport?.(false)
       } else if (viewportTop() < buffer.viewportY) {
         listener.dispose()
         term.scrollToLine(viewportTop())
@@ -75,10 +79,10 @@ export const contentMixin = {
   },
 
   openNormalBuffer () {
-    const normal = this.term.buffer.normal
-    const len = normal.length
-    const lines = new Array(len).fill('').map((x, i) => {
-      return normal.getLine(i).translateToString(false)
+    const normal = this.term?.buffer.normal
+    if (!normal) return
+    const lines = Array.from({ length: normal.length }, (_, i) => {
+      return normal.getLine(i)?.translateToString(false) ?? ''
     })
     this.setState({
       lines
@@ -89,16 +93,17 @@ export const contentMixin = {
     this.setState({
       lines: []
     })
-    this.term.focus()
+    this.term?.focus()
   },
 
-  onBufferChange (buf) {
+  onBufferChange (buf: IBuffer) {
     this.bufferMode = buf.type
   },
 
   getTerminalBufferText () {
     const { addTimeStampToTermLog } = this.state
-    const buffer = this.term.buffer.active
+    const buffer = this.term?.buffer.active
+    if (!buffer) return
     const len = buffer.length
     const rawLines = []
     for (let i = 0; i < len; i++) {
@@ -131,7 +136,8 @@ export const contentMixin = {
    * dropped so the panel opens on real output.
    */
   getSelectableBufferText () {
-    const buffer = this.getVisibleTerminal().buffer.active
+    const buffer = this.getVisibleTerminal()?.buffer.active
+    if (!buffer) return ''
     const len = buffer.length
     const lines = []
     for (let i = 0; i < len; i++) {
@@ -156,4 +162,4 @@ export const contentMixin = {
     }
     return lines.slice(start, end).join('\n')
   }
-}
+} satisfies ThisType<TerminalHost>

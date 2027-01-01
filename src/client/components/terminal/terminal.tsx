@@ -27,7 +27,11 @@ import TerminalSelectText from './terminal-select-text.tsx'
 import { StartupQueue } from './startup-queue.ts'
 import { detectRemoteShell } from './shell-detect.ts'
 import { hasStartupPrompt } from './idle-shell.ts'
-import { TerminalComponent } from './mixins/index.js'
+import type { RendererState, createTerminalRendererLifecycle } from './terminal-render-lifecycle.mts'
+import type { WebglCircuitState } from './terminal-webgl-circuit-breaker.mts'
+import type { IDisposable } from '@xterm/xterm'
+import type { TouchPoint, TouchStart, DragSelection } from './mixins/term-touch'
+import { TerminalComponent, type TerminalProps, type TerminalState } from './mixins/index.ts'
 import { clearNeedsInteractiveInput } from './interactive-prompt-state.ts'
 import { shouldOpenContextMenu } from '../../common/right-click-behavior.ts'
 import { logTerminalRender } from './terminal-render-diagnostics.mts'
@@ -39,9 +43,14 @@ import {
 const e = window.translate
 
 class Term extends TerminalComponent {
-  constructor (props) {
+  declare id: `term-${string}`
+  declare currentInput: string
+  declare startupQueue: StartupQueue
+
+  constructor (props: TerminalProps) {
     super(props)
-    const snapshot = pendingTabMoves.get(props.tab)?.snapshot
+    const moved = pendingTabMoves.get(props.tab)?.snapshot
+    const snapshot = moved && 'logging' in moved ? moved : undefined
     this.state = {
       loading: true,
       reattaching: false,
@@ -84,41 +93,16 @@ class Term extends TerminalComponent {
     this.startupQueue = new StartupQueue(this, { detectRemoteShell, hasStartupPrompt, warn: message.warning })
   }
 
-  domRef = createRef()
+  domRef = createRef<globalThis.HTMLDivElement>()
 
-  timers = {}
+  timers: Record<string, ReturnType<typeof setTimeout> | number | null | undefined> = {}
 
-  // Config keys that cannot be applied by a re-render - they are pushed into
-  // the live xterm options instead.
-  terminalConfigProps = [
-    {
-      name: 'scrollOnEraseInDisplay',
-      type: 'glob'
-    },
-    {
-      name: 'rightClickSelectsWord',
-      type: 'glob'
-    },
-    {
-      name: 'mouseEventsRequireAlt',
-      type: 'glob'
-    },
-    {
-      name: 'fontSize',
-      type: 'glob_local'
-    },
-    {
-      name: 'fontFamily',
-      type: 'glob_local'
-    }
-  ]
-
-  // ---- Mobile touch support (behaviour lives in mixins/term-touch.js) ----
+  // ---- Mobile touch support (behaviour lives in mixins/term-touch.ts) ----
   // Only used while store.isTouchDevice is true, so a mouse-driven desktop
   // never touches any of it. Per-instance state has to stay a class field
-  // here — a mixin may only export functions, see ./mixins/index.js.
-  longPressTimer = null
-  touchStartPos = null
+  // here — a mixin may only export functions, see ./mixins/index.ts.
+  longPressTimer: ReturnType<typeof setTimeout> | null = null
+  touchStartPos: TouchStart | null = null
   longPressFired = false
   longPressThreshold = 500 // ms
   // a finger drifts further than a mouse while holding still, so the tolerance
@@ -126,28 +110,28 @@ class Term extends TerminalComponent {
   longPressMoveTolerance = 12 // px
   // { anchor: {col, absRow}, moved, clientX, clientY, target } while a
   // long-press selection is being dragged out
-  dragSelect = null
-  lastDragTouch = null
+  dragSelect: DragSelection | null = null
+  lastDragTouch: TouchPoint | null = null
   autoScrollDir = 0
   dragFrame = 0
   tapCount = 0
   lastTapTime = 0
-  lastTapPos = null
+  lastTapPos: TouchPoint | null = null
   // the read-only textarea of the select-text overlay
-  selectTextRef = createRef()
+  selectTextRef = createRef<globalThis.HTMLTextAreaElement>()
 
-  terminalColorQueryDisposables = []
+  terminalColorQueryDisposables: IDisposable[] = []
 
   // ---- Renderer (DOM / WebGL) lifecycle (behaviour lives in
-  // mixins/term-theme.js). The controller instance owns renderer selection; the
+  // mixins/term-theme.ts). The controller instance owns renderer selection; the
   // plain fields below are the owner-side mirror the diagnostics module reads,
   // so they must stay in sync through setupRendererLifecycle().
-  rendererLifecycle = null
-  rendererState = 'DOM'
+  rendererLifecycle: ReturnType<typeof createTerminalRendererLifecycle> | null = null
+  rendererState: RendererState = 'DOM'
   rendererGeneration = 0
   rendererLifecycleReady = false
-  webglCircuitDisposable = null
-  webglCircuitState = 'HEALTHY'
+  webglCircuitDisposable: IDisposable | null = null
+  webglCircuitState: WebglCircuitState = 'HEALTHY'
   // Set to true when activation fails (dynamic import / addon constructor /
   // loadAddon threw). Blocks later WebGL target selection together with the
   // breaker; reset only on an explicit DOM -> WebGL config switch.
@@ -164,7 +148,7 @@ class Term extends TerminalComponent {
       // user switching DOM -> WebGL in the settings, a successful action, and
       // recording it as 'circuit tripped' would pollute the very log this
       // feature is read from. Both strings are in the diagnostics allow list
-      // (allowedReasons in terminal-render-diagnostics.mjs); anything outside
+      // (allowedReasons in terminal-render-diagnostics.mts); anything outside
       // it is dropped silently by the fail-closed check.
       const reason = event.type === 'tripped' ? 'circuit tripped' : 'circuit reset'
       if (event.type === 'tripped') {
@@ -177,7 +161,7 @@ class Term extends TerminalComponent {
     })
     // Attached before the terminal exists: the guard bails out on a missing
     // `term`, and a right click during the (async) xterm bootstrap has nothing
-    // to report to yet either. See mixins/term-context-menu.jsx.
+    // to report to yet either. See mixins/term-context-menu.tsx.
     this.attachRightClickGuard()
     // xterm and every addon are dynamic imports: a failed chunk fetch would
     // otherwise end as a silent unhandled rejection with a permanently blank
@@ -189,7 +173,7 @@ class Term extends TerminalComponent {
     })
   }
 
-  componentDidUpdate (prevProps, prevState) {
+  componentDidUpdate (prevProps: TerminalProps, prevState: TerminalState) {
     if (prevState.viewPaused !== this.state.viewPaused) {
       this.onViewPausedChange?.()
     }
@@ -265,13 +249,10 @@ class Term extends TerminalComponent {
     this.detachRightClickGuard()
     // this tab id will never be connected again (reload mints a new one)
     clearNeedsInteractiveInput(this.props.tab.id)
-    window.cancelAnimationFrame(this.timers.focusRefreshRaf)
+    if (this.timers.focusRefreshRaf != null) window.cancelAnimationFrame(this.timers.focusRefreshRaf)
     this.timers.focusRefreshRaf = null
     this.cancelTouchGesture()
     this.lastTapPos = null
-    if (window.store.activeTerminalId === this.props.tab.id) {
-      window.store.activeTerminalId = ''
-    }
     if (this.term) {
       this.term.parent = null
     }
@@ -282,11 +263,12 @@ class Term extends TerminalComponent {
     } catch (_) {}
     this._notifyOnDataDebounced = null
     Object.keys(this.timers).forEach(k => {
-      clearTimeout(this.timers[k])
-      clearInterval(this.timers[k])
+      const timer = this.timers[k]
+      if (timer == null) return
+      clearTimeout(timer)
+      clearInterval(timer)
       this.timers[k] = null
     })
-    this.onClose = true
     if (this.socket) {
       this.socket.close()
       this.socket = null
@@ -307,7 +289,6 @@ class Term extends TerminalComponent {
     this.trzszClient = null
     this.xmodemClient = null
     this.searchAddon = null
-    this.fitAddon = null
     this.cmdAddon = null
     this.keywordAddon = null
     this.serializeAddon = null
@@ -333,7 +314,7 @@ class Term extends TerminalComponent {
 
   isSsh () {
     const { host, type } = this.props.tab
-    return host && (type === 'ssh' || type === undefined)
+    return !!host && (type === 'ssh' || type === undefined)
   }
 
   isLocal () {
@@ -363,7 +344,7 @@ class Term extends TerminalComponent {
     )
   }
 
-  setStatus = status => {
+  setStatus = (status: string) => {
     const id = this.props.tab?.id
     this.props.editTab(id, {
       status
@@ -434,13 +415,13 @@ class Term extends TerminalComponent {
         bottom: 0
       }
     }
-    const dropdownProps = {
+    const dropdownProps: import('antd').DropdownProps = {
       menu: {
         items: this.renderContextMenu(),
         onClick: this.onContextMenu
       },
       // only 'context' opens the menu; 'paste' and 'passthrough' are handled
-      // by onContextMenuInner (see term-context-menu.jsx)
+      // by onContextMenuInner (see term-context-menu.tsx)
       trigger: shouldOpenContextMenu(this.props.config) ? ['contextMenu'] : []
     }
     const barProps = {

@@ -1,9 +1,10 @@
+import type { TerminalHost } from './index'
 import { refsStatic } from '../../common/ref.ts'
 import { rendererTypes } from '../../../common/constants.ts'
 import { getKeyCombo, matchesShortcut } from '../../shortcuts/terminal-key-combo.ts'
 
 export const viewPauseMixin = {
-  subscribeViewPaused (notify) {
+  subscribeViewPaused (notify: () => void) {
     this.onViewPausedChange = notify
     return () => { delete this.onViewPausedChange }
   },
@@ -22,7 +23,7 @@ export const viewPauseMixin = {
     view?.dispose()
   },
 
-  setViewPaused (viewPaused) {
+  setViewPaused (viewPaused: boolean) {
     if (!this.term || this.onClose || this.socket?.moving) return
     if (viewPaused && window.store.termSearchOpen) {
       // Freeze the current search result before closing search can resume output.
@@ -42,11 +43,12 @@ export const viewPauseMixin = {
 
   // A second, read-only xterm owns only the frozen buffer. The attached
   // terminal keeps parsing the live session, including while this tab is hidden.
-  mountPausedView (element) {
+  mountPausedView (element: globalThis.HTMLDivElement | null) {
     this.disposePausedView()
     const live = this.term
     if (!element || !live || !this.serializeAddon || this.onClose) return
     const { Terminal, Unicode11Addon } = window.xtermAddons
+    if (!Terminal || !Unicode11Addon) return
     const view = new Terminal({
       cols: live.cols,
       rows: live.rows,
@@ -88,4 +90,4 @@ export const viewPauseMixin = {
       return true
     })
   }
-}
+} satisfies ThisType<TerminalHost>

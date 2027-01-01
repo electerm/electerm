@@ -4,7 +4,7 @@
 import { createRef, lazy, Suspense } from 'react'
 import { Component } from 'manate/react/class-components'
 import { dropTab } from '../tabs/on-tab-drop.ts'
-import Term from '../terminal/terminal.jsx'
+import Term from '../terminal/terminal.tsx'
 import TermSearch from '../terminal/term-search'
 import Sftp from '../sftp/sftp-entry'
 import { minSftpHeight } from '../sftp/list-table-ui'

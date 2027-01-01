@@ -12,7 +12,7 @@ interface StartupDirectoryOptions {
 /**
  * The directory a terminal session should start in.
  *
- * Both the session request (`mixins/term-socket.js`, where a local pty is
+ * Both the session request (`mixins/term-socket.ts`, where a local pty is
  * spawned) and the startup queue (`startup-queue.ts`, which types a `cd` when
  * the shell cannot be spawned in that directory) must answer this the same
  * way. A second, slightly different fallback order is how a restored session
