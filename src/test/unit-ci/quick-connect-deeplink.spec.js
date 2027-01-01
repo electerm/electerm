@@ -399,16 +399,24 @@ describe('the dangerous-field guard is single sourced', function () {
     )
   })
 
-  test('the two parse-quick-connect copies are identical except for module syntax', () => {
-    const normalize = src => src
-      .replace(/^const DANGEROUS_SESSION_FIELDS = require\('\.\/dangerous-session-fields'\)$/m, '')
-      .replace(/^import DANGEROUS_SESSION_FIELDS from '\.\/dangerous-session-fields\.js'$/m, '')
-      .replace(/^module\.exports = \{/m, '')
-      .replace(/^export \{/m, '')
+  test('the client and app quick-connect parsers emit identical logic', () => {
+    const ts = require('typescript')
+    // Compare both modules through the same printer, preserving imports and exports.
+    const emit = src => ts.transpileModule(src, {
+      compilerOptions: {
+        target: ts.ScriptTarget.ESNext,
+        module: ts.ModuleKind.ESNext,
+        verbatimModuleSyntax: true,
+        removeComments: true
+      }
+    }).outputText
+    const app = read('src/app/common/parse-quick-connect.js')
+      .replace(/^const DANGEROUS_SESSION_FIELDS = require\('\.\/dangerous-session-fields'\)$/m, "import DANGEROUS_SESSION_FIELDS from './dangerous-session-fields.js'")
+      .replace(/^module\.exports = \{/m, 'export {')
     assert.strictEqual(
-      normalize(read('src/client/common/parse-quick-connect.js')),
-      normalize(read('src/app/common/parse-quick-connect.js')),
-      'src/app/common and src/client/common parse-quick-connect.js have drifted'
+      emit(read('src/client/common/parse-quick-connect.ts')),
+      emit(app),
+      'the client and app quick-connect parsers have drifted'
     )
   })
 
@@ -441,8 +449,21 @@ describe('the dangerous-field guard is single sourced', function () {
   })
 })
 
+test('both parsers reject non-string input and preserve custom options without defaulting auth', async () => {
+  const client = await import('../../client/common/parse-quick-connect.ts')
+  for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
+    for (const input of [null, 22, ['example.com'], { host: 'example.com' }]) {
+      assert.equal(parse(input), null)
+    }
+    const extra = { nested: ['one', 2] }
+    const parsed = parse(withOpts({ extra }), { defaultAuthType: false })
+    assert.deepEqual(parsed.extra, extra)
+    assert.equal(Object.hasOwn(parsed, 'authType'), false)
+  }
+})
+
 test('copying a quick-connect URL preserves an empty identity allowlist and explicit auth mode', async () => {
-  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
   for (const authType of ['privateKey', 'password']) {
     const link = stringifyQuickConnect({ type: 'ssh', host: 'example.test', identityFiles: [], authType })
     const parsed = parseQuickConnect(link)
@@ -452,7 +473,7 @@ test('copying a quick-connect URL preserves an empty identity allowlist and expl
 })
 
 test('SSH URLs decode user info once and leave shortcut notation literal', async () => {
-  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
   const bookmark = { type: 'ssh', host: 'example.test', username: 'dev+name', password: 'p%2F@ss:word/?' }
   const parsed = parseQuickConnect(stringifyQuickConnect(bookmark))
   assert.equal(parsed.username, bookmark.username)
@@ -468,7 +489,7 @@ test('SSH URLs decode user info once and leave shortcut notation literal', async
 })
 
 test('the last @ separates the user info from the host', async () => {
-  const parsers = [parseQuickConnect, (await import('../../client/common/parse-quick-connect.js')).parseQuickConnect]
+  const parsers = [parseQuickConnect, (await import('../../client/common/parse-quick-connect.ts')).parseQuickConnect]
   const cases = [
     ['ssh://user:p@ss@example.com:2222', { username: 'user', password: 'p@ss', host: 'example.com', port: 2222 }],
     ['user:p@@example.com', { username: 'user', password: 'p@', host: 'example.com', port: 22 }],
@@ -490,14 +511,14 @@ test('the last @ separates the user info from the host', async () => {
 })
 
 test('a copied VNC bookmark keeps an @ in its password', async () => {
-  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
   const link = stringifyQuickConnect({ type: 'vnc', host: 'example.com', port: 5901, username: 'user', password: 'p@ss' })
   const { username, password, host, port } = parseQuickConnect(link)
   assert.deepEqual({ username, password, host, port }, { username: 'user', password: 'p@ss', host: 'example.com', port: 5901 })
 })
 
 test('a web URL keeps an @ in its path', async () => {
-  const client = await import('../../client/common/parse-quick-connect.js')
+  const client = await import('../../client/common/parse-quick-connect.ts')
   for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
     for (const url of ['https://example.com/@user', 'http://example.com:8080/@user/post?id=1', 'https://example.com/#/@user', 'https://example.com/@me/']) {
       const { type, url: parsed } = parse(url)
@@ -510,7 +531,7 @@ test('a web URL keeps an @ in its path', async () => {
 })
 
 test('electerm web links keep paths and fragments separate from credentials', async () => {
-  const client = await import('../../client/common/parse-quick-connect.js')
+  const client = await import('../../client/common/parse-quick-connect.ts')
   for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
     const cases = [
       ['electerm://alice@example.com/@me?type=https', 'https://example.com/@me'],
@@ -535,8 +556,8 @@ test('electerm web links keep paths and fragments separate from credentials', as
 })
 
 test('fragments leave link options and encoded FTP credentials intact', async () => {
-  const client = await import('../../client/common/parse-quick-connect.js')
-  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const client = await import('../../client/common/parse-quick-connect.ts')
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
   const bookmark = { type: 'web', url: 'https://example.com/@me?lang=en#@user', title: 'Page #1' }
   for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
     assert.deepEqual(parse(stringifyQuickConnect(bookmark)), bookmark)
@@ -561,7 +582,7 @@ test('fragments leave link options and encoded FTP credentials intact', async ()
 })
 
 test('FTP paths and fragments cannot change the server or credentials', async () => {
-  const client = await import('../../client/common/parse-quick-connect.js')
+  const client = await import('../../client/common/parse-quick-connect.ts')
   for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
     for (const [link, server] of [
       ['ftp://alice@ftp.example.com:2121/reports/@archive', 'ftp://alice@ftp.example.com:2121'],
@@ -581,8 +602,8 @@ test('FTP paths and fragments cannot change the server or credentials', async ()
 })
 
 test('FTP quick links omit default passive options and preserve each opt-in', async () => {
-  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
-  const client = await import('../../client/common/parse-quick-connect.js')
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
+  const client = await import('../../client/common/parse-quick-connect.ts')
   const defaults = { type: 'ftp', host: 'ftp.example.com', ignorePasvIp: false, disableEpsv: false }
   assert.equal(stringifyQuickConnect(defaults), 'ftp://ftp.example.com')
   for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
@@ -594,8 +615,8 @@ test('FTP quick links omit default passive options and preserve each opt-in', as
 })
 
 test('copied FTP bookmarks preserve URL delimiters and literal percent escapes in credentials', async () => {
-  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
-  const client = await import('../../client/common/parse-quick-connect.js')
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
+  const client = await import('../../client/common/parse-quick-connect.ts')
   const bookmark = { type: 'ftp', user: 'me@site', password: 'p@ss/#?%2F', host: 'ftp.example.com', port: 2121, title: 'Files' }
   for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
     assert.deepEqual(parse(stringifyQuickConnect(bookmark)), { ...bookmark, encode: 'utf-8', secure: false, ignorePasvIp: false, disableEpsv: false })
@@ -621,7 +642,7 @@ test('copied FTP bookmarks preserve URL delimiters and literal percent escapes i
 })
 
 test('SSH URLs pass bare IPv6 addresses to the connection and keep brackets in URLs', async () => {
-  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
   for (const port of [22, 22225]) {
     const link = `ssh://user:pass@[::1]${port === 22 ? '' : ':' + port}`
     const parsed = parseQuickConnect(link)
@@ -634,8 +655,8 @@ test('SSH URLs pass bare IPv6 addresses to the connection and keep brackets in U
 })
 
 test('telnet, VNC, RDP, SPICE and FTP links carry IPv6 addresses like SSH ones', async () => {
-  const client = await import('../../client/common/parse-quick-connect.js')
-  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const client = await import('../../client/common/parse-quick-connect.ts')
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
   for (const type of ['telnet', 'vnc', 'rdp', 'spice', 'ftp']) {
     for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
       for (const auth of ['', 'user:pass@']) {
@@ -655,8 +676,8 @@ test('telnet, VNC, RDP, SPICE and FTP links carry IPv6 addresses like SSH ones',
 })
 
 test('a copied bookmark keeps a password without a user name', async () => {
-  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
-  const client = await import('../../client/common/parse-quick-connect.js')
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
+  const client = await import('../../client/common/parse-quick-connect.ts')
   for (const type of ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'ftp']) {
     for (const password of ['secret', 'p@:ss', 'p?ss', 'p%3Fss', '100%', 'a/b#c']) {
       const link = stringifyQuickConnect({ type, host: 'example.com', port: 5930, password })
@@ -680,8 +701,8 @@ test('a copied bookmark keeps a password without a user name', async () => {
 })
 
 test('Electerm Remote Quick Connect strings preserve passwords and validate LAN endpoints', async () => {
-  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
-  const client = await import('../../client/common/parse-quick-connect.js')
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
+  const client = await import('../../client/common/parse-quick-connect.ts')
   const remote = { type: 'electerm-remote', host: '192.168.1.2', port: 7443 }
   assert.equal(stringifyQuickConnect({ ...remote, password: 'temp-test' }), 'electerm-remote://:temp-test@192.168.1.2:7443')
   for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
@@ -700,7 +721,7 @@ test('Electerm Remote Quick Connect strings preserve passwords and validate LAN 
 })
 
 test('copying an SSH bookmark preserves its remote locale choice', async () => {
-  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
   const bookmark = { type: 'ssh', host: 'example.test' }
   const url = stringifyQuickConnect({ ...bookmark, envLang: '' })
   assert.equal(parseQuickConnect(url).envLang, '')

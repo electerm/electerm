@@ -39,7 +39,43 @@ const FIELD_MAP = {
   proxy: 'proxy',
   ca: 'ca',
   'host-subject': 'hostSubject'
+} as const
+
+type VvGroup = Partial<Record<string, string>>
+type VvGroups = Partial<Record<string, VvGroup>>
+type Field = typeof FIELD_MAP[keyof typeof FIELD_MAP]
+type VvFields = Partial<Record<Field, string>> & {
+  port?: number
+  tls?: boolean
 }
+
+interface Entry {
+  key: string
+  value: string
+}
+
+interface VvData {
+  fields: VvFields
+  applied: (Entry & { field: Field | 'port' })[]
+  ignored: (Entry & { reason: string })[]
+  unknown: Entry[]
+  warnings: string[]
+  deleteThisFile: boolean
+  groups: VvGroups
+}
+
+export type VvSession = VvData & {
+  ok: true
+  type: 'spice'
+  error: null
+  fields: VvFields & { host: string }
+}
+
+export type ParsedVv = VvSession | (VvData & {
+  ok: false
+  type: string | null
+  error: string
+})
 
 /**
  * Keys parseVv() consumes itself, so the "not supported" pass must not report
@@ -95,11 +131,11 @@ const PROXMOX_TICKET = /^pvespiceproxy:/i
 
 const BOOL_TRUE = new Set(['1', 'true', 'yes', 'on'])
 
-function stripBom (text) {
+function stripBom (text: string) {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
 }
 
-function isComment (line) {
+function isComment (line: string) {
   return line.startsWith('#') || line.startsWith(';')
 }
 
@@ -112,12 +148,9 @@ function isComment (line) {
  * Proxmox relies on this: it writes the whole CA on a single line with literal
  * "\\n" separators (`$cacert =~ s/\n/\\n/g`), which no PEM parser accepts
  * unexpanded.
- *
- * @param {string} value
- * @returns {string}
  */
-function unescapeValue (value) {
-  return value.replace(/\\(.)/g, (match, char) => {
+function unescapeValue (value: string) {
+  return value.replace(/\\(.)/g, (match, char: string) => {
     switch (char) {
       case 'n': return '\n'
       case 't': return '\t'
@@ -131,13 +164,12 @@ function unescapeValue (value) {
 
 /**
  * Read and range-check one of the two port keys.
- * @returns {number|null}
  */
-function readPort (main, key, result) {
+function readPort (main: VvGroup, key: 'port' | 'tls-port', result: VvData) {
   if (!(key in main)) {
     return null
   }
-  const raw = main[key].trim()
+  const raw = main[key]!.trim()
   const port = parseInt(raw, 10)
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     result.warnings.push('ignoring invalid ' + key + ' "' + raw + '"')
@@ -155,12 +187,9 @@ function readPort (main, key, result) {
  * sets `Host=`.
  *
  * A trailing backslash continues the value on the next line (GKeyFile rule).
- *
- * @param {string} text
- * @returns {Object} groups
  */
-function parseIni (text) {
-  const groups = {}
+function parseIni (text: string) {
+  const groups: VvGroups = {}
   let group = null
   const lines = stripBom(text).split(/\r\n|\r|\n/)
 
@@ -195,7 +224,7 @@ function parseIni (text) {
     // for values such as passwords, so it is preserved.
     const value = line.slice(eq + 1).replace(/^[ \t]+/, '')
     if (key) {
-      groups[group][key] = value
+      groups[group]![key] = value
     }
   }
 
@@ -204,17 +233,13 @@ function parseIni (text) {
 
 /**
  * Parse the contents of a .vv file.
- *
- * @param {string} text - raw contents of a .vv file
- * @returns {{
- *   ok: boolean, error: string|null, type: string|null,
- *   fields: Object, applied: Array, ignored: Array,
- *   unknown: Array, warnings: string[], deleteThisFile: boolean,
- *   groups: Object
- * }}
  */
-function parseVv (text) {
-  const result = {
+function parseVv (text: unknown): ParsedVv
+// eslint-disable-next-line no-redeclare -- Implementation of the TypeScript overload above.
+function parseVv (text: unknown) {
+  // Fill one object as we parse. Every early return sets an error, and
+  // success requires both a supported protocol and a nonempty host.
+  const result: VvData & { ok: boolean, error: string | null, type: string | null } = {
     ok: false,
     error: null,
     type: null,
@@ -236,7 +261,7 @@ function parseVv (text) {
   try {
     groups = parseIni(text)
   } catch (e) {
-    result.error = 'cannot parse file: ' + e.message
+    result.error = 'cannot parse file: ' + (e as Error).message
     return result
   }
   result.groups = groups
@@ -271,13 +296,13 @@ function parseVv (text) {
   if (plainPort) {
     result.fields.port = plainPort
     result.fields.tls = false
-    result.applied.push({ key: 'port', value: main.port, field: 'port' })
+    result.applied.push({ key: 'port', value: main.port!, field: 'port' })
   } else if (tlsPort) {
     result.fields.port = tlsPort
     result.fields.tls = true
     result.applied.push({
       key: 'tls-port',
-      value: main['tls-port'],
+      value: main['tls-port']!,
       field: 'port'
     })
   }
@@ -286,8 +311,8 @@ function parseVv (text) {
     if (!(key in main)) {
       return
     }
-    const raw = main[key]
-    const field = FIELD_MAP[key]
+    const raw = main[key]!
+    const field = FIELD_MAP[key as keyof typeof FIELD_MAP]
 
     if (key === 'password') {
       result.fields.password = raw
@@ -321,7 +346,7 @@ function parseVv (text) {
   // surface it instead so the caller can decide.
   if ('delete-this-file' in main) {
     result.deleteThisFile = BOOL_TRUE.has(
-      main['delete-this-file'].trim().toLowerCase()
+      main['delete-this-file']!.trim().toLowerCase()
     )
     if (result.deleteThisFile) {
       result.warnings.push(
@@ -334,9 +359,9 @@ function parseVv (text) {
     if (HANDLED.has(key)) {
       return
     }
-    const value = main[key]
+    const value = main[key]!
     if (key in UNSUPPORTED) {
-      result.ignored.push({ key, value, reason: UNSUPPORTED[key] })
+      result.ignored.push({ key, value, reason: UNSUPPORTED[key as keyof typeof UNSUPPORTED] })
     } else {
       result.unknown.push({ key, value })
     }
@@ -347,7 +372,7 @@ function parseVv (text) {
   if (plainPort && tlsPort) {
     result.ignored.push({
       key: 'tls-port',
-      value: main['tls-port'],
+      value: main['tls-port']!,
       reason:
         'this file also offers a plain port, which is the one remote-viewer uses'
     })
@@ -374,11 +399,8 @@ function parseVv (text) {
 
 /**
  * Turn a parse result into a one-line summary for a UI hint.
- *
- * @param {Object} parsed - result of parseVv
- * @returns {string}
  */
-function describeVv (parsed) {
+function describeVv (parsed?: ParsedVv | null) {
   if (!parsed || !parsed.ok) {
     return (parsed && parsed.error) || 'invalid .vv file'
   }

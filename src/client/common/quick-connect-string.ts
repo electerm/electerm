@@ -1,7 +1,7 @@
 /**
  * Quick Connect String Serializer
  *
- * The inverse of ./parse-quick-connect.js: turn a bookmark (session config)
+ * The inverse of ./parse-quick-connect.ts: turn a bookmark (session config)
  * into the string form the quick connect box and the electerm:// deep link
  * accept, so the two stay round-trippable.
  *
@@ -14,7 +14,21 @@
  * `encodedUserInfo=1` marks percent-encoded usernames and passwords.
  */
 import DANGEROUS_SESSION_FIELDS from './dangerous-session-fields.js'
-import { DEFAULT_PORTS, TYPE_DEFAULT_VALUES, hasSshIdentity, isRemoteFingerprint } from './parse-quick-connect.js'
+import { DEFAULT_PORTS, TYPE_DEFAULT_VALUES, hasSshIdentity, isRemoteFingerprint, type DefaultsByType } from './parse-quick-connect.ts'
+
+interface QuickConnectBookmark extends Record<string, unknown> {
+  type?: string
+  host?: string
+  port?: string | number
+  username?: string
+  user?: string
+  password?: string
+  url?: string
+  path?: string
+  baudRate?: string | number
+  remoteRoom?: string
+  remoteFingerprint?: string
+}
 
 // the protocols a bookmark type can actually be expressed as
 const STRINGIFY_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', 'ftp', 'electerm-remote']
@@ -37,7 +51,7 @@ const SKIP_FIELDS = [
   ...DANGEROUS_SESSION_FIELDS
 ]
 
-const isBlank = v =>
+const isBlank = (v: unknown) =>
   v === undefined ||
   v === null ||
   v === '' ||
@@ -50,9 +64,9 @@ const isBlank = v =>
  * defaults) and minus the empty ones a form leaves behind. A bookmark that is
  * all defaults serializes to just the URL.
  */
-function buildOpts (bookmark, type) {
-  const defaults = TYPE_DEFAULT_VALUES[type] || {}
-  const opts = {}
+function buildOpts (bookmark: QuickConnectBookmark, type: string) {
+  const defaults = (TYPE_DEFAULT_VALUES as DefaultsByType)[type] || {}
+  const opts: Record<string, unknown> = {}
   Object.keys(bookmark).forEach(key => {
     if (SKIP_FIELDS.includes(key)) {
       return
@@ -76,7 +90,7 @@ function buildOpts (bookmark, type) {
   return Object.keys(opts).length ? opts : null
 }
 
-function appendOpts (str, bookmark, type) {
+function appendOpts (str: string, bookmark: QuickConnectBookmark, type: string) {
   const opts = buildOpts(bookmark, type)
   return opts
     ? str + (str.includes('?') ? '&' : '?') + 'opts=' + JSON.stringify(opts)
@@ -88,7 +102,7 @@ function appendOpts (str, bookmark, type) {
  * @param {object} bookmark - bookmark / session config
  * @returns {string} quick connect string, '' when the type has no string form
  */
-export function stringifyQuickConnect (bookmark = {}) {
+export function stringifyQuickConnect (bookmark: QuickConnectBookmark = {}) {
   const {
     type = 'ssh',
     host,
@@ -129,13 +143,13 @@ export function stringifyQuickConnect (bookmark = {}) {
   }
   const name = type === 'electerm-remote' ? '' : username || user
   // SPICE has no user name and VNC often none, so a password can stand alone
-  const secret = isBlank(password) ? '' : `:${encodeURIComponent(password)}`
+  const secret = isBlank(password) ? '' : `:${encodeURIComponent(password!)}`
   const auth = name || secret
     ? encodeURIComponent(name || '') + secret + '@'
     : ''
 
   // Show the listening port in Remote invitations, even when it is the default.
-  const portStr = !isBlank(port) && (type === 'electerm-remote' || Number(port) !== DEFAULT_PORTS[type])
+  const portStr = !isBlank(port) && (type === 'electerm-remote' || Number(port) !== DEFAULT_PORTS[type as keyof typeof DEFAULT_PORTS])
     ? `:${port}`
     : ''
 

@@ -120,7 +120,7 @@ describe('second instance .vv dispatch', () => {
     t.after(() => { global.window = prev })
     const { cliSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
     const { resolveLaunchFile } = await import('../../client/common/resolve.js')
-    const { parseQuickConnect } = await import('../../client/common/parse-quick-connect.js')
+    const { parseQuickConnect } = await import('../../client/common/parse-quick-connect.ts')
     const files = ({ options, cwd }) => ({
       batchOp: resolveLaunchFile(options.batchOp, cwd),
       privateKeyPath: cliSshAuthFields({}, options.privateKeyPath, cwd).privateKeyPath,

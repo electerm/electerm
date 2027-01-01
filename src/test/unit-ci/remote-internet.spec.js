@@ -13,8 +13,8 @@ const offer = 'v=0\r\ns=viewer\r\n'
 const answer = 'v=0\r\ns=host\r\n'
 
 test('Internet URLs cannot carry credentials or options', async () => {
-  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
-  const client = await import('../../client/common/parse-quick-connect.js')
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
+  const client = await import('../../client/common/parse-quick-connect.ts')
   const url = 'electerm-remote://remote.example.org:443/join/' + room
   const opts = { type: 'electerm-remote', host: 'remote.example.org', port: 443, remoteRoom: room }
   for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
@@ -29,7 +29,7 @@ test('Internet URLs cannot carry credentials or options', async () => {
 })
 
 test('custom servers and Internet links keep the same host in the WebSocket URL', async () => {
-  const client = await import('../../client/common/parse-quick-connect.js')
+  const client = await import('../../client/common/parse-quick-connect.ts')
   for (const parser of [require('../../app/common/parse-quick-connect'), client]) {
     for (const host of ['256.1.1.1', '192.168.010.1', '127.1', '0x7f000001']) {
       assert.equal(parser.parseRemoteServer(host), null)
@@ -233,8 +233,8 @@ function mockProfile (t) {
 }
 
 test('pinned invitations and bookmarks preserve only valid custom WSS fingerprints', async () => {
-  const client = await import('../../client/common/parse-quick-connect.js')
-  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const client = await import('../../client/common/parse-quick-connect.ts')
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
   const { remoteFormValues } = await import('../../client/components/electerm-remote/bookmark.js')
   const pin = createHash('sha256').update('test key').digest('base64url')
   const base = 'electerm-remote://203.0.113.10:8443/'
@@ -488,7 +488,7 @@ test('static links are scoped to the normalized server and retired on deletion',
 
 test('static bookmarks round trip and reject temporary or malformed links', async () => {
   const { remoteFormValues, staticEndpoint } = await import('../../client/components/electerm-remote/bookmark.js')
-  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
   const url = 'electerm-remote://example.org:8443/host/' + room.repeat(2)
   const values = remoteFormValues({ host: url, password: 'private', port: 7443 })
   assert.deepEqual(values, { ...parseQuickConnect(url), password: 'private' })

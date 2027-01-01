@@ -5,7 +5,7 @@ const path = require('node:path')
 // "is this a .vv file?" exists twice, once per half of the app:
 //
 //   src/app/common/vv-file.js        CJS, main process (command line, open-file)
-//   src/client/common/vv-to-tab.js   ESM, renderer (isVvFile)
+//   src/client/common/vv-to-tab.ts   ESM, renderer (isVvFile)
 //
 // A module cannot be shared across the two (different module systems, and the
 // renderer one must stay import-free so node can load it), so the duplication
@@ -117,7 +117,7 @@ describe('vv-file — src/app/common/vv-file.js (CJS, main process)', () => {
 
   before(async () => {
     mainMod = require('../../../src/app/common/vv-file.js')
-    rendererMod = await import('../../../src/client/common/vv-to-tab.js')
+    rendererMod = await import('../../../src/client/common/vv-to-tab.ts')
   })
 
   runMainTests(() => mainMod)

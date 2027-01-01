@@ -1,4 +1,4 @@
-import { inferSshAuthType } from '../common/parse-quick-connect.js'
+import { inferSshAuthType } from '../common/parse-quick-connect.ts'
 
 // Defaults for bookmark input only. Opening a stored bookmark must preserve
 // its saved protocol options, including omitted fields in older records.

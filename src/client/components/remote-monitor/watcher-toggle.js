@@ -5,7 +5,7 @@
  * when the session started, so both have to be written: the bookmark for the
  * next connection (and the bookmark form), the tab for what is on screen now.
  */
-import { normalizeWatcher, toggleWatcher } from '../../common/custom-watcher.js'
+import { normalizeWatcher, toggleWatcher } from '../../common/custom-watcher.ts'
 
 export function setWatcherEnabled (tab, id) {
   if (!tab) {

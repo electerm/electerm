@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 
 // Client-side (ESM) only. .vv files are loaded by the bookmark form
 // (src/client/components/bookmark-form/common/vv-file-field.jsx), so
-// src/client/common/parse-vv.js is the sole implementation -- there is no
+// src/client/common/parse-vv.ts is the sole implementation -- there is no
 // server-side (CJS) twin to keep in sync with.
 
 function runTests (getMod) {
@@ -305,10 +305,10 @@ function runTests (getMod) {
   })
 }
 
-describe('parse-vv — src/client/common/parse-vv.js (ESM)', () => {
+describe('parse-vv — src/client/common/parse-vv.ts (ESM)', () => {
   let parseMod
   before(async () => {
-    parseMod = await import('../../../src/client/common/parse-vv.js')
+    parseMod = await import('../../../src/client/common/parse-vv.ts')
   })
 
   runTests(() => parseMod)

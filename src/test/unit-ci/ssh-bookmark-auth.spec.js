@@ -185,7 +185,7 @@ test('CLI, MCP and quick-connect preserve standalone SSH identity and certificat
   const { cliSshAuthFields, resolveSshAuth } = await import('../../client/common/ssh-auth-fields.js')
   const { fixBookmarkData } = await import('../../client/components/bookmark-form/fix-bookmark-default.js')
   const { parseQuickConnect } = require('../../app/common/parse-quick-connect')
-  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.ts')
   const pin = { agentIdentity: 'SHA256:' + 'A'.repeat(43) }
   const { fixBookmarks } = await import('../../client/common/db-fix.js')
   const [imported] = fixBookmarks([{ type: 'ssh', host: 'example.test', ...pin }])
