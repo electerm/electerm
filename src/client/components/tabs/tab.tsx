@@ -373,7 +373,7 @@ class Tab extends Component<TabProps> {
       },
       status
     )
-    const title = createName(tab)
+    const title = createName(tab, true, config)
     const oscTitle = getOscTitle(tab, config?.useTerminalControlledTitle, config?.hideIP)
     const tooltipLabel = oscTitle
       ? <><div className='tab-osc-tooltip'><bdi>{oscTitle}</bdi></div>{title}</>
