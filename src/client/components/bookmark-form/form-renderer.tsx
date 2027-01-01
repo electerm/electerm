@@ -5,6 +5,7 @@ import { bookmarkFormValues } from './common/init-values.ts'
 import { syncSavedSshIdentity } from '../../common/ssh-auth-fields.ts'
 import { startTransition, useEffect, useLayoutEffect, useState, useRef } from 'react'
 import type { ReactNode } from 'react'
+import type { StoredBookmarkGroup } from '../../store/init-state'
 import type { DataId } from '../../common/bookmark-types'
 import type {
   BookmarkConfig,
@@ -156,10 +157,9 @@ export default function FormRenderer ({ config, props, onForm }: Props) {
     config.key
   ])
 
-  const updateBookmarkGroups = manateAction((bid: DataId, categoryId?: DataId) => {
-    if (assignBookmarkGroup(window.store.bookmarkGroups, bid, categoryId)) {
-      message.success('OK', 3)
-    }
+  const updateBookmarkGroups = manateAction((groups: StoredBookmarkGroup[], bid: DataId, categoryId?: DataId) => {
+    assignBookmarkGroup(groups, bid, categoryId, props.store.createDefaultBookmarkGroup)
+    message.success('OK', 3)
   })
 
   const setNewItem = (settingItem: BookmarkFormValues = getInitItem([], settingMap.bookmarks)) => {
@@ -167,7 +167,7 @@ export default function FormRenderer ({ config, props, onForm }: Props) {
     store.setSettingItem(settingItem)
   }
 
-  const submit = (evt: FormAction, item: BookmarkFormValues) => {
+  const submit = (evt: FormAction, item: BookmarkFormValues, groups: StoredBookmarkGroup[]) => {
     const obj = normalizeBookmark(item)
     const { addItem, editItem } = props.store
     const categoryId = obj.category
@@ -177,14 +177,14 @@ export default function FormRenderer ({ config, props, onForm }: Props) {
       const changes = bookmarkEditFields(lastSaved.current ?? initialValues, current, window.pre.profileConnectionKeys || [])
       editItem(obj.id, changes, settingMap.bookmarks)
       lastSaved.current = current
-      updateBookmarkGroups(obj.id, categoryId)
+      updateBookmarkGroups(groups, obj.id, categoryId)
       if (evt === 'saveAndCreateNew') {
         setNewItem()
       }
     } else {
       const created = Object.assign(obj, { id: generate() })
       addItem(created, settingMap.bookmarks)
-      updateBookmarkGroups(created.id, categoryId)
+      updateBookmarkGroups(groups, created.id, categoryId)
       setNewItem(evt === 'saveAndCreateNew'
         ? getInitItem([], settingMap.bookmarks)
         : obj
@@ -231,8 +231,14 @@ export default function FormRenderer ({ config, props, onForm }: Props) {
       return test(obj)
     }
     if (evt !== 'connect') {
+      const groups = props.store.bookmarkGroups
+      // Wait for the serialized placeholder to be replaced. Keep this draft
+      // open, including when the user requested save-and-connect.
+      if (props.store.initLoadingData || !groups.every(group => typeof group !== 'string')) {
+        return message.warning(window.translate('loading'))
+      }
       if (config.key === 'ssh') syncSavedSshIdentity(form, obj)
-      submit(evt, obj)
+      submit(evt, obj, groups)
     }
     if (evt !== 'save' && evt !== 'saveAndCreateNew') {
       window.store.currentLayoutBatch = window.openTabBatch || 0

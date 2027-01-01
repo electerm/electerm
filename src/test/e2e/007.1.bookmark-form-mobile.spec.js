@@ -281,7 +281,12 @@ test('the history dialog saves a snapshot and falls back when its selected group
     await row.locator('.list-item-bookmark').click()
     const modal = page.locator('.bookmark-from-history-modal')
     await modal.locator('.ant-select').click()
-    await page.locator('.ant-select-dropdown:visible').getByText('Transient group').click()
+    const option = page.locator('.ant-select-dropdown:visible').getByText('Transient group')
+    await expect(option).toBeVisible()
+    // A delayed terminal startup must not dismiss the picker mid-selection.
+    await page.locator('.xterm-helper-textarea').first().evaluate(input => input.focus())
+    await expect(modal.getByRole('combobox')).toBeFocused()
+    await option.click()
     await expect(modal).toContainText('Transient group')
     await page.evaluate(() => {
       const { store } = window

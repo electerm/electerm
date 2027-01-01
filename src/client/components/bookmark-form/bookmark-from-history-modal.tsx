@@ -110,6 +110,9 @@ export default class BookmarkFromHistoryModal extends React.PureComponent<object
 
     const modalProps = {
       open: visible,
+      // Terminal startup and window activation can both request focus while
+      // the category picker is open. Keep the background terminal inert.
+      nativeDialog: true,
       title: (
         <span>
           <PlusOutlined className='mg1r' />

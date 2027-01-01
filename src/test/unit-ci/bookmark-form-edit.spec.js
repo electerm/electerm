@@ -122,16 +122,20 @@ test('saving a bookmark updates only changed group memberships and preserves ID 
   const previous = { id: '7', bookmarkIds: ['1', 1, '1'] }
   const untouched = { id: 'default', bookmarkIds: [2] }
   const originalIds = untouched.bookmarkIds
-  const rows = ['{}', previous, selected, untouched]
-  assert.equal(assignBookmarkGroup(rows, '1', 7), true)
+  const rows = [previous, selected, untouched]
+  const createDefault = () => ({ id: 'default', bookmarkIds: [] })
+  assignBookmarkGroup(rows, '1', 7, createDefault)
   assert.deepEqual(selected.bookmarkIds, ['1', 1])
   assert.deepEqual(previous.bookmarkIds, [1])
   assert.equal(untouched.bookmarkIds, originalIds)
   const saved = selected.bookmarkIds
-  assert.equal(assignBookmarkGroup(rows, '1', 7), true)
+  assignBookmarkGroup(rows, '1', 7, createDefault)
   assert.equal(selected.bookmarkIds, saved)
-  assert.equal(assignBookmarkGroup(rows, '1', 'removed'), true)
+  assignBookmarkGroup(rows, '1', 'removed', createDefault)
   assert.deepEqual(untouched.bookmarkIds, ['1', 2])
   assert.deepEqual(selected.bookmarkIds, [1])
-  assert.equal(assignBookmarkGroup(['{}'], '1', 7), false)
+  const empty = []
+  assignBookmarkGroup(empty, '1', 7, createDefault)
+  assignBookmarkGroup(empty, 1, 7, createDefault)
+  assert.deepEqual(empty, [{ id: 'default', bookmarkIds: [1, '1'] }])
 })

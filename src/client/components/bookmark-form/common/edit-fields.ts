@@ -62,17 +62,19 @@ export function bookmarkEditFields (
 // Only replace membership arrays that change. Replacing every array makes
 // unrelated tree rows and profile watchers process the same bookmark edit.
 export function assignBookmarkGroup (
-  groups: readonly (StoredBookmarkGroup | string)[],
+  groups: StoredBookmarkGroup[],
   bookmarkId: DataId,
-  categoryId?: DataId
+  categoryId: DataId | undefined,
+  createDefault: () => StoredBookmarkGroup
 ) {
-  const target = groups.findIndex(group => typeof group !== 'string' && group.id === categoryId)
+  const target = groups.findIndex(group => group.id === categoryId)
   const index = target < 0
-    ? groups.findIndex(group => typeof group !== 'string' && group.id === defaultBookmarkGroupId)
+    ? groups.findIndex(group => group.id === defaultBookmarkGroupId)
     : target
-  const selected = groups[index]
-  if (!selected || typeof selected === 'string') return false
 
+  // A peer may have cleared all folders before the editor opened. Populate
+  // the new default before publishing it so observers see the membership.
+  const selected = index < 0 ? createDefault() : groups[index]
   const ids = uniq(selected.bookmarkIds)
   const added = !ids.includes(bookmarkId)
   if (added) ids.unshift(bookmarkId)
@@ -80,8 +82,8 @@ export function assignBookmarkGroup (
     selected.bookmarkIds = ids
   }
   groups.forEach((group, i) => {
-    if (i === index || typeof group === 'string' || !group.bookmarkIds.includes(bookmarkId)) return
+    if (i === index || !group.bookmarkIds.includes(bookmarkId)) return
     group.bookmarkIds = group.bookmarkIds.filter(id => id !== bookmarkId)
   })
-  return true
+  if (index < 0) groups.push(selected)
 }

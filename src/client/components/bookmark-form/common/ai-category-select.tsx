@@ -31,6 +31,7 @@ export default function AICategorySelect ({
       <TreeSelect<DataId, GroupNode>
         value={value}
         treeData={tree}
+        getPopupContainer={trigger => trigger.closest('dialog') || document.body}
         treeDefaultExpandAll
         showSearch
         disabled={disabled}
