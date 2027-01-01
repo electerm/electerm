@@ -1,5 +1,6 @@
 import { Tooltip } from 'antd'
 import {
+  type AIContextInfo,
   formatTokens,
   formatPercent,
   getUsageLevel,
@@ -9,7 +10,7 @@ import {
 // How full the context window is, as a small bar + count, with the breakdown
 // in the tooltip. The number is what the next request will carry, so it is
 // the one to watch before pressing Compress.
-export default function AiContextIndicator ({ info }) {
+export default function AiContextIndicator ({ info }: { info: AIContextInfo | null }) {
   if (!info || !info.tokens) {
     return null
   }
@@ -52,7 +53,7 @@ export default function AiContextIndicator ({ info }) {
         <span>total</span>
         <span>~{formatTokens(tokens)} ({formatPercent(percent)})</span>
       </div>
-      {measuredTokens > 0 && (
+      {measuredTokens !== null && measuredTokens > 0 && (
         <div className='ai-context-tip-row'>
           <span>last request, measured</span>
           <span>{measuredTokens.toLocaleString()}</span>

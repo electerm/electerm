@@ -203,6 +203,14 @@ interface AsyncCommands {
   callWidgetFunc(id: string, method: string, ...args: unknown[]): unknown
   importWidgetFromRegistry(record: RegistryRecord, overwrite: boolean): InstallReply
   loadInitData(names: readonly DbName[]): StartupTables | undefined
+  AIlistModels(baseURL: string, apiKey?: string, authHeaderName?: string, proxy?: string):
+    { models: string[], error?: never } | { error: string, models?: never }
+  getStreamContent(sessionId: string):
+    { error: string, content?: never, hasMore?: never, isStream?: never } |
+    { content: string, hasMore: boolean, error?: string, isStream: true }
+  stopStream(sessionId: string): { stopped: true } | { error: string }
+  stageChatImage(imageType: string, bytes: ArrayBuffer): string | undefined
+  discardChatImage(tempImage: string): void
   AIchat(prompt: string, model?: string, role?: string, baseURL?: string, path?: string, apiKey?: string,
     proxy?: string, stream?: boolean, authHeaderName?: string, messages?: readonly AIMessage[] | null, format?: string): AIReply
   AIchatWithTools(messages: readonly AIMessage[], model?: string, baseURL?: string, path?: string, apiKey?: string,

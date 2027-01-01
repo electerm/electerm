@@ -16,6 +16,7 @@ const action: typeof writeEmitter.action = manateAction
 
 export interface ChatPanel {
   mode: string
+  setPrompt(prompt: string): void
   submitExplanation(prompt: string): Promise<void>
 }
 
@@ -48,7 +49,7 @@ export interface ChatEntry extends AIHistoryTurn {
   toolCalls?: AgentToolCall[]
 }
 
-interface ChatSession {
+export interface ChatSession {
   sessionId: string
   firstPrompt: string
   timestamp: number

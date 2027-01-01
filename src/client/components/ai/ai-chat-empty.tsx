@@ -1,5 +1,8 @@
+import type { CSSProperties } from 'react'
 import { logoPath3 } from '../../common/constants'
 import { refsStatic } from '../common/ref'
+
+const watermark: CSSProperties & { '--ai-watermark': string } = { '--ai-watermark': `url(${logoPath3})` }
 
 const examples = [
   'Explain current terminal output',
@@ -14,21 +17,21 @@ const agentExamples = [
   'Create a quick command to show disk usage'
 ]
 
-function useExample (text) {
+function useExample (text: string) {
   const inst = refsStatic.get('AIChat')
   if (inst) {
     inst.setPrompt(text)
   }
 }
 
-export default function AiChatEmpty ({ isAgent }) {
+export default function AiChatEmpty ({ isAgent }: { isAgent: boolean }) {
   const list = isAgent ? [...examples, ...agentExamples] : examples
   return (
     <div className='ai-chat-empty'>
       <div className='ai-chat-empty-inner'>
         <div
           className='ai-chat-watermark'
-          style={{ '--ai-watermark': `url(${logoPath3})` }}
+          style={watermark}
         />
         <div className='ai-chat-empty-title'>Ask AI about your terminal</div>
         <div className='ai-chat-empty-hint'>

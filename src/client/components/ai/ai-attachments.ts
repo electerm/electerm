@@ -1,4 +1,12 @@
-const imageTypes = {
+import type { Attachment } from '../../types/database'
+
+export interface DraftAttachment extends Attachment {
+  id: string
+  loading: boolean
+  content?: string
+}
+
+const imageTypes: Record<string, string> = {
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
@@ -6,10 +14,10 @@ const imageTypes = {
   gif: 'image/gif'
 }
 
-export function attachmentImageType (file) {
+export function attachmentImageType (file: Pick<File, 'type' | 'name'>) {
   if (file.type.startsWith('image/')) return file.type
   const extension = /\.([a-z]+)$/i.exec(file.name)?.[1].toLowerCase()
-  return Object.hasOwn(imageTypes, extension) ? imageTypes[extension] : ''
+  return extension && Object.hasOwn(imageTypes, extension) ? imageTypes[extension] : ''
 }
 
 export const MAX_IMAGE_TOTAL_SIZE = 5 * 1024 * 1024
@@ -20,7 +28,7 @@ const BINARY_SNIFF_LEN = 8 * 1024
 const decoder = new TextDecoder('utf-8')
 
 // binary check: null byte anywhere, or too many control chars
-function looksLikeText (buf) {
+function looksLikeText (buf: ArrayBuffer) {
   const len = Math.min(buf.byteLength, BINARY_SNIFF_LEN)
   if (!len) {
     return false
@@ -39,7 +47,7 @@ function looksLikeText (buf) {
 }
 
 // trailing U+FFFD means a multi-byte char got cut at the size boundary
-function stripTrailingBadChars (str) {
+function stripTrailingBadChars (str: string) {
   let end = str.length
   while (end > 0 && str[end - 1] === '\uFFFD') {
     end--
@@ -47,7 +55,7 @@ function stripTrailingBadChars (str) {
   return str.slice(0, end)
 }
 
-export async function readAttachment (file, imageType, pasted = false) {
+export async function readAttachment (file: File, imageType: string, pasted = false) {
   if (imageType) {
     if (!Object.values(imageTypes).includes(imageType)) {
       throw new Error('Supported image formats are PNG, JPEG, WebP and GIF.')
@@ -57,9 +65,12 @@ export async function readAttachment (file, imageType, pasted = false) {
       if (!tempImage) throw new Error('Could not save pasted image')
       return { tempImage }
     }
-    const dataUrl = await new Promise((resolve, reject) => {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader()
-      reader.onload = () => resolve(reader.result)
+      reader.onload = () => {
+        if (typeof reader.result === 'string') resolve(reader.result)
+        else reject(new Error('Could not read image'))
+      }
       reader.onerror = () => reject(reader.error)
       reader.readAsDataURL(file.slice(0, file.size, imageType))
     })
@@ -77,7 +88,7 @@ export async function readAttachment (file, imageType, pasted = false) {
   return { content, truncated }
 }
 
-export function formatSize (n) {
+export function formatSize (n: number) {
   if (n < 1024) {
     return n + ' B'
   }
@@ -88,7 +99,7 @@ export function formatSize (n) {
   return (n / 1024 / 1024).toFixed(1) + ' MB'
 }
 
-export function buildAttachmentsBlock (attachments) {
+export function buildAttachmentsBlock (attachments: readonly DraftAttachment[]) {
   if (!attachments || !attachments.length) {
     return ''
   }

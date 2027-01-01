@@ -1,8 +1,15 @@
 import { Button, Popconfirm } from 'antd'
 import { HistoryOutlined } from '@ant-design/icons'
-import AiChatSession from './ai-chat-session'
+import AiChatSession, { type SessionActions } from './ai-chat-session'
+import type { ChatSession } from '../../store/ai-chat'
 
 const e = window.translate
+
+interface Props extends SessionActions {
+  sessions: readonly ChatSession[]
+  currentChatSessionId: string
+  onClearAll: () => void
+}
 
 export default function AiChatSessions ({
   sessions,
@@ -10,7 +17,7 @@ export default function AiChatSessions ({
   onLoadSession,
   onDeleteSession,
   onClearAll
-}) {
+}: Props) {
   if (!sessions?.length) {
     return (
       <div className='ai-chat-sessions-empty'>

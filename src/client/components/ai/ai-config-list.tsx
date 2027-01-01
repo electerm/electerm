@@ -1,5 +1,7 @@
 import { CheckCircleFilled, CheckCircleOutlined, CopyOutlined, PlusOutlined } from '@ant-design/icons'
 import classnames from 'classnames'
+import type { MouseEvent } from 'react'
+import type { Identified } from '../../common/bookmark-types'
 import { getAIConfigName } from '../../common/ai-feature'
 import highlight from '../common/highlight'
 import ListItemActions from '../common/list-item-actions'
@@ -7,8 +9,10 @@ import List from '../setting-panel/list'
 
 const e = window.translate
 
-export default class AIConfigList extends List {
-  duplicateItem = item => {
+type ConfigRow = Parameters<List<'aiConfigs'>['renderItem']>[0]
+
+export default class AIConfigList extends List<'aiConfigs'> {
+  duplicateItem = (item: ConfigRow) => {
     const { store, onClickItem } = this.props
     const copy = store.saveAIConfig({
       ...item,
@@ -18,19 +22,19 @@ export default class AIConfigList extends List {
     onClickItem(copy)
   }
 
-  del = (item, evt) => {
-    evt.stopPropagation()
+  del = (item: Identified, evt?: MouseEvent) => {
+    evt?.stopPropagation()
     const { store, activeItemId, setSelection } = this.props
     store.deleteAIConfig(item.id)
-    if (item.id === activeItemId) setSelection(store.newAIConfig())
+    if (item.id === activeItemId) setSelection?.(store.newAIConfig())
   }
 
-  filter = list => {
+  filter = (list: readonly ConfigRow[]) => {
     const query = this.state.keyword.trim().toLowerCase()
     return list.filter(item => getAIConfigName(item).toLowerCase().includes(query))
   }
 
-  renderItem = item => {
+  renderItem = (item: ConfigRow) => {
     const { appliedId, activeItemId, onClickItem, onApply } = this.props
     const { id } = item
     const applied = !!id && id === appliedId
@@ -44,7 +48,7 @@ export default class AIConfigList extends List {
         </button>
         <ListItemActions>
           {id && !applied && (
-            <button type='button' title={e('apply')} onClick={() => onApply(id)}>
+            <button type='button' title={e('apply')} onClick={() => onApply?.(id)}>
               <CheckCircleOutlined aria-hidden />
             </button>
           )}

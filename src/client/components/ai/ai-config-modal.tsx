@@ -4,11 +4,13 @@ import { auto } from 'manate/react'
 import { getAIConfigsLabel, isAIDisabled } from '../../common/ai-feature'
 import { settingMap } from '../../common/constants'
 import { requireTermOfUse } from '../../common/term-of-use'
+import type { ClientStore, NewAIConfig } from '../../types/platform'
+import type { AIConfig } from './ai-config-props'
 import TabAIConfigs from '../setting-panel/tab-ai-configs'
 
 // Load setup with the generator so a later network failure cannot strand a
 // draft. Quick commands launched outside Settings keep their normal navigation.
-export function useAIConfig (onMissing) {
+export function useAIConfig (onMissing?: () => void) {
   const [show, setShow] = useState(false)
 
   function ensureAIConfig () {
@@ -25,13 +27,18 @@ export function useAIConfig (onMissing) {
   }
 }
 
+interface AIConfigModalProps {
+  store: ClientStore
+  afterClose: () => void
+}
+
 // Keep the caller mounted. Only the saved profiles and active provider are
 // shared with Settings, not the selection or the narrow-screen navigation.
-const AIConfigModal = auto(function AIConfigModal ({ store, afterClose }) {
+const AIConfigModal = auto(function AIConfigModal ({ store, afterClose }: AIConfigModalProps) {
   useLayoutEffect(() => window.et.deferProfileRefresh?.(settingMap.aiConfigs), [])
   const [open, setOpen] = useState(true)
   const [selected, setSelected] = useState(() => store.activeAIConfig || store.newAIConfig())
-  const [mobileView, setMobileView] = useState('content')
+  const [mobileView, setMobileView] = useState<'menu' | 'content'>('content')
 
   const close = () => setOpen(false)
 
@@ -40,7 +47,7 @@ const AIConfigModal = auto(function AIConfigModal ({ store, afterClose }) {
     type: settingMap.aiConfigs,
     list: store.getSidebarList(settingMap.aiConfigs),
     shouldConfirmDel: true,
-    onClickItem: item => {
+    onClickItem: (item: AIConfig | NewAIConfig) => {
       setSelected(item)
       setMobileView('content')
     }

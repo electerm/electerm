@@ -1,14 +1,25 @@
 import { Button, Popconfirm } from 'antd'
 import { DeleteOutlined, MessageOutlined } from '@ant-design/icons'
+import type { ChatSession } from '../../store/ai-chat'
 
 const e = window.translate
+
+export interface SessionActions {
+  onLoadSession: (sessionId: string) => void
+  onDeleteSession: (sessionId: string) => void
+}
+
+interface Props extends SessionActions {
+  session: ChatSession
+  isActive: boolean
+}
 
 export default function AiChatSession ({
   session,
   isActive,
   onLoadSession,
   onDeleteSession
-}) {
+}: Props) {
   const { sessionId, firstPrompt, timestamp, messageCount } = session
   const preview = firstPrompt || session.entries?.[0]?.attachments?.[0]?.name || 'Untitled chat'
   return (

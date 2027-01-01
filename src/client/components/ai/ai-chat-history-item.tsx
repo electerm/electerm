@@ -1,3 +1,4 @@
+import type { ChatEntry } from '../../store/ai-chat'
 import { useState, memo } from 'react'
 import { Button, Popover } from 'antd'
 import {
@@ -15,11 +16,17 @@ import { isChatRequestStreaming, retryImageRequest, stopChatRequest } from './ai
 import { copy } from '../../common/clipboard'
 import { formatSize } from './ai-attachments'
 
+interface Props {
+  item: ChatEntry
+  isAgent: boolean
+  retryDisabled: boolean
+}
+
 const e = window.translate
 
 // Draft changes re-render the panel. Entries are updated immutably, so memo
 // keeps typing from re-parsing the markdown of every answer in the transcript.
-export default memo(function AIChatHistoryItem ({ item, isAgent, retryDisabled }) {
+export default memo(function AIChatHistoryItem ({ item, isAgent, retryDisabled }: Props) {
   const [showOutput, setShowOutput] = useState(true)
   const isStreaming = isChatRequestStreaming(item)
   const { prompt, attachments, autoCompressCount, finalResponseStart = 0 } = item
@@ -76,7 +83,7 @@ export default memo(function AIChatHistoryItem ({ item, isAgent, retryDisabled }
         </Popover>
         <div className='ai-user-message-body'>
           {prompt?.trim() && <div className='ai-prompt-bubble ai-prompt-text'>{prompt}</div>}
-          {attachments?.length > 0 && (
+          {!!attachments?.length && (
             <ul className='ai-chat-item-attachments' aria-label='Attachments'>
               {attachments.map(a => (
                 <li key={a.name + a.size} title={`${a.name} (${formatSize(a.size)})`}>

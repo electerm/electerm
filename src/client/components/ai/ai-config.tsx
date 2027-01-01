@@ -17,32 +17,46 @@ import {
 } from '../../common/constants'
 import Password from '../common/password'
 import message from '../common/message'
+import type { Identified } from '../../common/bookmark-types'
+import type { AIConfigValues } from './ai-config-props'
+import type { AIPreset } from './ai-presets'
 import { formatAIPresetLinkLabel, getAIPresets, getAIModelOptions, findAIPreset, getPresetBaseURLs, normalizeAIBaseURL, requiresAIKey } from './ai-presets'
 import { appendMandatoryGuardrails } from './ai-guardrails'
 import './ai-config.styl'
 
 const STORAGE_KEY_MODELS = 'ai_models_cache'
 
-function readModelsCache () {
+interface AIConfigFormProps {
+  initialValues: Partial<AIConfigValues & Identified>
+  onSubmit: (values: Partial<AIConfigValues>, apply: boolean) => void
+  onApply: () => void
+  applied: boolean
+}
+
+function isModelsCache (value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function readModelsCache (): Record<string, unknown> {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY_MODELS)
-    const parsed = raw ? JSON.parse(raw) : null
-    return parsed && typeof parsed === 'object' ? parsed : {}
+    const parsed: unknown = raw ? JSON.parse(raw) : null
+    return isModelsCache(parsed) ? parsed : {}
   } catch (e) {
     return {}
   }
 }
 
-function getCachedModels (baseURL) {
+function getCachedModels (baseURL?: string): string[] {
   const key = normalizeAIBaseURL(baseURL)
   if (!key) {
     return []
   }
   const models = readModelsCache()[key]
-  return Array.isArray(models) ? models : []
+  return Array.isArray(models) ? models.filter((model: unknown) => typeof model === 'string') : []
 }
 
-function saveModelsToCache (baseURL, models) {
+function saveModelsToCache (baseURL: string, models: readonly string[]) {
   const key = normalizeAIBaseURL(baseURL)
   if (!key) {
     return
@@ -89,13 +103,19 @@ const authHeaderOptions = [
   { value: 'Authorization' }
 ]
 
-export default function AIConfigForm ({ initialValues, onSubmit, onApply, applied }) {
-  const [form] = Form.useForm()
+function showError (error: unknown) {
+  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' && error.message) {
+    message.error(error.message)
+  }
+}
+
+export default function AIConfigForm ({ initialValues, onSubmit, onApply, applied }: AIConfigFormProps) {
+  const [form] = Form.useForm<AIConfigValues>()
   const previousValues = useRef(initialValues)
   const applyOnSave = useRef(true)
   const [testing, setTesting] = useState(false)
   const [loadingModels, setLoadingModels] = useState(false)
-  const [cachedModels, setCachedModels] = useState([])
+  const [cachedModels, setCachedModels] = useState<string[]>([])
   // True while the list came from an explicit fetch rather than from the cache
   const [modelsFetched, setModelsFetched] = useState(false)
   const baseURLAI = Form.useWatch('baseURLAI', form)
@@ -124,7 +144,7 @@ export default function AIConfigForm ({ initialValues, onSubmit, onApply, applie
     return true
   }
 
-  function handleSubmit (values) {
+  function handleSubmit (values: Partial<AIConfigValues>) {
     onSubmit(values, applyOnSave.current)
     applyOnSave.current = true
   }
@@ -153,9 +173,7 @@ export default function AIConfigForm ({ initialValues, onSubmit, onApply, applie
         message.error('Unexpected response from AI API')
       }
     } catch (e) {
-      if (e.message) {
-        message.error(e.message)
-      }
+      showError(e)
     } finally {
       setTesting(false)
     }
@@ -193,17 +211,16 @@ export default function AIConfigForm ({ initialValues, onSubmit, onApply, applie
         message.error('No models found in response')
       }
     } catch (e) {
-      if (e.message) {
-        message.error(e.message)
-      }
+      showError(e)
     } finally {
       setLoadingModels(false)
     }
   }
 
-  function handleSelectPreset (preset) {
-    const fields = ['nameAI', 'baseURLAI', 'apiPathAI', 'modelAI', 'authHeaderNameAI', 'apiKeyAI']
-    const values = currentPreset?.id === preset.id ? {} : { apiKeyAI: '' }
+  function handleSelectPreset (preset: AIPreset | undefined) {
+    if (!preset) return
+    const fields = ['nameAI', 'baseURLAI', 'apiPathAI', 'modelAI', 'authHeaderNameAI', 'apiKeyAI'] as const
+    const values: Partial<AIConfigValues> = currentPreset?.id === preset.id ? {} : { apiKeyAI: '' }
     fields.forEach(f => {
       if (preset[f] !== undefined) {
         values[f] = preset[f]
