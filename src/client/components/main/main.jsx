@@ -84,7 +84,7 @@ const MoveItemModal = lazyModal(() => import('../tree-list/move-item-modal'))
 const WorkspaceSaveModal = lazyModal(() => import('../tabs/workspace-save-modal'))
 const ExportBookmarksModal = lazyModal(() => import('../bookmark-export/export-bookmarks-modal'))
 const Resolutions = lazy(() => import('../rdp/resolution-edit'))
-const InfoModal = lazy(() => import('../sidebar/info-modal.jsx'))
+const InfoModal = lazy(() => import('../sidebar/info-modal'))
 // window opacity is electron-only: lazy so the web app never loads the chunk
 const Opacity = lazy(() => import('../common/opacity'))
 
@@ -211,7 +211,7 @@ export default auto(function Index (props) {
     'is-mac': isMac,
     'not-mac': !isMac,
     'is-win': isWin,
-    // The left sidebar dock is desktop-only (see sidebar/index.jsx). This
+    // The left sidebar dock is desktop-only (see sidebar/index.tsx). This
     // class drives the docked-layout CSS, so it has to follow the same gate as the
     // layout maths in layout.jsx, or a pin persisted from a desktop session
     // would restyle the mobile layout.
@@ -438,7 +438,7 @@ export default auto(function Index (props) {
             <TerminalInfo key={store.activeTabId} store={store} {...deepCopy(store.terminalInfoProps)} />
           )}
           {/* the cmd history panel has two homes; the footer popover is the
-              other one, and both are the same component (see cmd-history.jsx) */}
+              other one, and both are the same component (see cmd-history.tsx) */}
           <CmdHistory store={store} inline />
           {/* same for the quick command panel: the footer box is the other home
               (see quick-commands-box.jsx) */}

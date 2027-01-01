@@ -8,10 +8,7 @@
  */
 
 const { _electron: electron, test, expect } = require('@playwright/test')
-const assert = require('node:assert/strict')
 const appOptions = require('./common/app-options')
-const extendClient = require('./common/client-extend')
-const delay = require('./common/wait')
 const e = require('./common/lang')
 
 test.setTimeout(120000)
@@ -23,8 +20,7 @@ test('system menu dismisses itself after an entry runs', async () => {
   const app = await electron.launch(appOptions)
   try {
     const page = await app.firstWindow()
-    extendClient(page, app)
-    await delay(4000)
+    await page.waitForFunction(() => window.store && !window.store.initLoadingData)
     const menu = page.locator(MENU).first()
     const trigger = page.locator(TRIGGER).first()
 
@@ -53,18 +49,10 @@ test('system menu dismisses itself after an entry runs', async () => {
       .first()
       .click()
     await menu.waitFor({ state: 'hidden', timeout: 10000 })
-    assert.equal(
-      await page.locator('.setting-wrap').isVisible(),
-      true,
-      'settings panel opened'
-    )
-    // the settings panel is full screen; close it before touching the menu
-    await page.locator('.setting-wrap .ant-btn:has-text("' + e('close') + '")')
-      .first()
-      .click()
-      .catch(() => {})
-    await page.keyboard.press('Escape').catch(() => {})
-    await delay(1000)
+    const settings = page.locator('.setting-wrap')
+    await expect(settings).toBeVisible()
+    await settings.locator('.close-setting-wrap:visible').first().click()
+    await expect(settings).toBeHidden()
 
     await trigger.click()
     await menu.waitFor({ state: 'visible', timeout: 10000 })
@@ -74,8 +62,20 @@ test('system menu dismisses itself after an entry runs', async () => {
     await layoutItem.hover()
     const leaf = page.locator('.sub-context-menu-item:visible').first()
     await leaf.waitFor({ state: 'visible', timeout: 10000 })
+    await expect(page.locator('.sub-context-menu-item:visible')).toHaveCount(8)
     await leaf.click()
     await menu.waitFor({ state: 'hidden', timeout: 10000 })
+
+    // The About panel and its detail tabs are loaded on demand.
+    await trigger.click()
+    await menu.locator('.context-item').filter({ hasText: e('about') }).first().click()
+    await expect(menu).toBeHidden()
+    const about = page.locator('.info-modal')
+    await expect(about.locator('.info-hero')).toBeVisible()
+    for (const label of ['dependencies', 'env']) {
+      await about.getByRole('tab', { name: e(label), exact: true }).click()
+      await expect(about.locator('.info-details:visible dt').first()).toBeVisible()
+    }
   } finally {
     await app.close().catch(() => {})
   }

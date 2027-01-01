@@ -22,11 +22,11 @@ async function compile (name) {
 let terminal, control, tab, menu
 before(async () => {
   [terminal, control, tab, menu] = await Promise.all([
-    'terminal/terminal.jsx', 'shortcuts/shortcut-control.tsx', 'tabs/tab.jsx', 'sys-menu/menu-btn.jsx'
+    'terminal/terminal.jsx', 'shortcuts/shortcut-control.tsx', 'tabs/tab.jsx', 'sys-menu/menu-btn.tsx'
   ].map(compile))
 })
 
-function load (code, store = {}) {
+function load (code, store = {}, et = {}) {
   const module = {}
   const refs = new Map()
   const stubs = {
@@ -44,7 +44,7 @@ function load (code, store = {}) {
   }
   runInNewContext(code, {
     module,
-    window: { translate: key => key, store, cancelAnimationFrame () {}, removeEventListener () {} },
+    window: { translate: key => key, store, et, cancelAnimationFrame () {}, removeEventListener () {} },
     document: {},
     navigator,
     clearTimeout,
@@ -143,4 +143,17 @@ test('terminal, global shortcuts and shortcut labels follow the current props', 
     viewer.props = updated
     assert.equal(viewer.getShortcut('app_closeCurrentTab'), 'alt+j')
   }
+})
+
+test('the system menu respects platform, local terminal availability and host overrides', () => {
+  const keys = (et, hasNodePty) => {
+    const { Component } = load(menu, { hasNodePty }, et)
+    const entries = new Component(props('a')).renderContext()
+    return Array.from(entries, entry => entry.key)
+  }
+  const sysMenus = ['newWindow', 'remoteHost', 'addTab', 'layout', 'zoom', 'other']
+  assert.deepEqual(keys({ sysMenus }, true), ['remoteHost', 'addTab', 'newWindow', 'layout', 'zoom'])
+  assert.deepEqual(keys({ sysMenus, isWebApp: true }, false), ['layout', 'zoom'])
+  assert.deepEqual(keys({ sysMenus: [] }, true), [])
+  assert.ok(keys({}, false).includes('openSetting'))
 })

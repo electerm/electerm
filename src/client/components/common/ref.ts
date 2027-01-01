@@ -11,11 +11,13 @@ import type { InfoTerminal } from '../../store/panels'
 import type { FilePane, TerminalPane } from '../../store/tab-move'
 import type { PendingTabMove, TerminalSnapshot } from '../../types/tab-move'
 import type BookmarkFromHistoryModal from '../bookmark-form/bookmark-from-history-modal'
+import type { TerminalViewPane } from '../footer/terminal-view-button'
 import type { ConfirmTransfer } from '../setting-sync/transfer-confirmation'
 
 // The store only needs the public actions on a mounted component. Keep these
 // dependencies type-only so looking up a ref never loads a lazy screen.
-type TerminalRef = TerminalPane & McpTerminalRef & TransferTerminal & InfoTerminal & {
+type TerminalRef = TerminalPane & McpTerminalRef & TransferTerminal & InfoTerminal & TerminalViewPane & {
+  switchEncoding(encode: string): void
   sshShareToken?: string | null
   getReloadState?(): StoreTab['_reloadState']
   refreshTriggers?(): void
@@ -71,6 +73,9 @@ interface StaticRefs {
   AIChat: ChatPanel
   CmdHistory: { openPopover(): void }
   upgrade: { appUpdateCheck(manual?: boolean): void }
+  'transfer-queue': {
+    addToQueue(...args: ['moveTop' | 'delete', DataId] | ['update', DataId, Partial<FileTransfer>]): void
+  }
   'import-progress': ImportProgressModal
   'term-search': { clearSearch(): void, toggleSearch(): void }
   'batch-op-runner': {

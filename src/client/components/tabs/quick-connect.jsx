@@ -32,6 +32,7 @@ function connectWithOptions (opts, batch) {
   store.addTab(tabOptions)
 }
 
+/** @param {{batch?: number, inputOnly?: boolean}} props */
 export default function QuickConnect ({ batch, inputOnly }) {
   const [showInput, setShowInput] = useState(false)
   const [{ value: inputValue, encoded }, setInput] = useState({ value: '' })
