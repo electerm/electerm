@@ -6,9 +6,9 @@ import { settingMap } from '../common/constants/settings.js'
 import {
   fixBookmarkData,
   validateBookmarkData
-} from '../models/bookmark.js'
+} from '../models/bookmark.ts'
 import generateTabId from '../common/id-with-stamp.js'
-import { tabFromConnection } from '../models/tab.js'
+import { tabFromConnection } from '../models/tab.ts'
 import dangerousSessionFields from '../common/dangerous-session-fields.js'
 import {
   describeBookmarkExportFilter,

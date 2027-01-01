@@ -1,4 +1,4 @@
-import { transferRefId } from '../../models/transfer.js'
+import { transferRefId } from '../../models/transfer.ts'
 
 // components instance reference holder
 window.refs = new Map()

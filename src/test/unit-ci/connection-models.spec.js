@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 test('bookmark defaults fill missing values only and preserve the legacy form API', async () => {
-  const { fixBookmarkData, validateBookmarkData } = await import('../../client/models/bookmark.js')
+  const { fixBookmarkData, validateBookmarkData } = await import('../../client/models/bookmark.ts')
   const legacy = await import('../../client/components/bookmark-form/fix-bookmark-default.js')
   assert.equal(legacy.default.fixBookmarkData, fixBookmarkData)
   const input = {
@@ -31,7 +31,7 @@ test('bookmark defaults fill missing values only and preserve the legacy form AP
 })
 
 test('live tabs preserve bookmark IDs and options without normalizing stored input', async () => {
-  const { tabFromBookmark, reopenTab } = await import('../../client/models/tab.js')
+  const { tabFromBookmark, reopenTab } = await import('../../client/models/tab.ts')
   const bookmark = {
     id: 7,
     host: 'target',
@@ -101,7 +101,7 @@ test('MCP validates and filters its input before a new tab receives defaults and
 })
 
 test('a connection resolves the current SSH profile on every attempt and isolates jump hosts', async () => {
-  const { resolveConnection } = await import('../../client/models/connection.js')
+  const { resolveConnection } = await import('../../client/models/connection.ts')
   const tab = {
     id: 'live',
     type: 'ssh',
@@ -125,7 +125,7 @@ test('a connection resolves the current SSH profile on every attempt and isolate
 })
 
 test('protocol profiles keep zero and false, inherit blanks and leave native RDP to the bookmark', async () => {
-  const { applyProfile } = await import('../../client/models/profile.js')
+  const { applyProfile } = await import('../../client/models/profile.ts')
   const profiles = [{
     id: 'p',
     name: 'shared',
@@ -141,7 +141,7 @@ test('protocol profiles keep zero and false, inherit blanks and leave native RDP
 })
 
 test('terminal and graphics sessions retain their own transport, timeout and shell precedence', async () => {
-  const { terminalSessionOptions, graphicsSessionOptions } = await import('../../client/models/session.js')
+  const { terminalSessionOptions, graphicsSessionOptions } = await import('../../client/models/session.ts')
   const config = {
     execWindows: 'cmd',
     execWindowsArgs: ['/k'],
@@ -192,7 +192,7 @@ test('terminal and graphics sessions retain their own transport, timeout and she
 })
 
 test('transfer dependencies, conflict references and history use the same queue item', async () => {
-  const { transferTabs, transferRefId, transferHistoryEntry } = await import('../../client/models/transfer.js')
+  const { transferTabs, transferRefId, transferHistoryEntry } = await import('../../client/models/transfer.ts')
   const item = {
     id: 'job',
     transferBatch: 'batch',
@@ -212,4 +212,40 @@ test('transfer dependencies, conflict references and history use the same queue 
   item.fromFile.size = 42
   assert.equal(success.fromFile.size, 7)
   assert.equal(failed.fromFile.size, 7)
+})
+
+test('draft tabs replace stale identity without keeping runtime state on reopen', async () => {
+  const { tabFromBookmark, reopenTab } = await import('../../client/models/tab.ts')
+  const source = { title: 'draft', srcId: 'old', provider: { region: '1' }, pane: 'sftp', batch: 4 }
+  const draft = tabFromBookmark(source, 'draft-tab', { batch: 0, saved: false })
+  assert.equal(draft.srcId, undefined)
+  assert.equal(draft.from, undefined)
+  assert.equal(draft.batch, 0)
+  assert.equal(draft.pane, 'terminal')
+  assert.notEqual(draft.provider, source.provider)
+  const next = reopenTab(draft, { id: 4, oscTitle: 'expired', _reloadState: { cwd: 'old' } }, false)
+  assert.equal(next.id, 4)
+  assert.equal(next.provider, draft.provider)
+  assert.equal('_reloadState' in next, false)
+  assert.equal('oscTitle' in next, false)
+})
+
+test('transfer history keeps a failed job pending and detaches its nested data', async () => {
+  const { transferHistoryEntry, transferRefId, transferTabs } = await import('../../client/models/transfer.ts')
+  const job = { id: 1, transferBatch: 0, tabId: '1', localTabId: null, targetTabId: 1, next: { id: 'copy' } }
+  assert.deepEqual(transferTabs(job), ['1', 1])
+  assert.equal(transferRefId(job), 'tr-0-1')
+  const failure = transferHistoryEntry(job, 100, { error: 'cancelled' })
+  assert.notEqual(job.next, failure.next)
+  assert.equal(failure.next.id, 'copy')
+  assert.equal(failure.finishTime, 100)
+  assert.equal(job.finishTime, undefined)
+})
+
+test('an error takes precedence over transfer statistics', async () => {
+  const { transferHistoryEntry } = await import('../../client/models/transfer.ts')
+  const job = { id: 'retry', next: { id: 'pending' } }
+  const result = { startTime: 1, size: 0, speed: 'none', error: 'failed' }
+  const history = transferHistoryEntry(job, 14, result)
+  assert.deepEqual(history, { ...job, error: 'failed', finishTime: 14 })
 })

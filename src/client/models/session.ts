@@ -2,9 +2,38 @@ import { pick } from 'lodash-es'
 import { typeMap } from '../common/constants/transfer.js'
 import getProxy from '../common/get-proxy.ts'
 import clone from '../common/to-simple-obj.ts'
+import type { DataId } from '../common/bookmark-types'
+import type { Endpoint } from './profile.ts'
+import type { Executables, ExecKey, SessionSettings } from './session-types'
+
+interface SessionConfig extends SessionSettings, Record<string, unknown> {
+  terminalType: string
+  sshReadyTimeout: number
+}
+
+interface TerminalParams {
+  cols: number
+  rows: number
+  execKey: ExecKey
+  logName?: string
+  sessionLogPath?: string
+  extra?: Endpoint | null
+}
+
+// Tab and extra can override the initial defaults, even with undefined.
+interface SessionOptions extends Endpoint {
+  readyTimeout: number
+  proxy: string
+}
+
+interface TerminalOptions extends SessionOptions {
+  type: 'remote' | 'local'
+  logName?: string
+  sessionLogPath?: string
+}
 
 // Graphics sessions retain the protocol type and allow a per-tab timeout.
-export function graphicsSessionOptions (tab, config, tabId) {
+export function graphicsSessionOptions (tab: Endpoint, config: SessionConfig, tabId: DataId): SessionOptions {
   return clone({
     term: tab.term || config.terminalType,
     tabId,
@@ -19,15 +48,19 @@ export function graphicsSessionOptions (tab, config, tabId) {
 
 // The terminal service uses type for the transport and termType for the
 // protocol. Keep the executable and its arguments from the same source.
-export function terminalSessionOptions (tab, config, { cols, rows, logName, sessionLogPath, extra, execKey }) {
+export function terminalSessionOptions (
+  tab: Endpoint,
+  config: SessionConfig,
+  { cols, rows, logName, sessionLogPath, extra, execKey }: TerminalParams
+) {
   const shell = tab[execKey] ? tab : config
-  const exec = {}
+  const exec: Executables = {}
   if (!tab.host && shell[execKey]) {
-    const argsKey = execKey + 'Args'
+    const argsKey = (execKey + 'Args') as `${ExecKey}Args`
     exec[execKey] = shell[execKey]
     exec[argsKey] = shell[argsKey] || []
   }
-  const options = {
+  const options: TerminalOptions = {
     cols,
     rows,
     term: tab.term || config.terminalType,

@@ -5,7 +5,7 @@ import { statusMap } from '../common/constants/connection.js'
 import * as ls from '../common/safe-local-storage'
 import { distributeTabsEvenly } from '../common/distribute-tabs'
 import generate from '../common/id-with-stamp'
-import { reopenTab } from '../models/tab.js'
+import { reopenTab } from '../models/tab.ts'
 import { captureSshSessionState } from './tab.js'
 
 export default {

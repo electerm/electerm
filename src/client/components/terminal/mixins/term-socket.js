@@ -5,7 +5,7 @@ import {
   terminalSerialType,
   paneMap
 } from '../../../common/constants.js'
-import { terminalSessionOptions } from '../../../models/session.js'
+import { terminalSessionOptions } from '../../../models/session.ts'
 import { credentialsFromProvider, connectedToProvider } from '../../../common/credential-provider.jsx'
 import { credentialOptions } from '../../../common/credential-provider-utils.ts'
 import { refs, sharedSshRequests, pendingTabMoves, getSftpRef } from '../../common/ref.js'

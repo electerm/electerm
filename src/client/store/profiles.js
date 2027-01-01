@@ -1,6 +1,6 @@
 import deepCopy from 'json-deep-copy'
-import { applyProfile } from '../models/profile.js'
-import { resolveConnection } from '../models/connection.js'
+import { applyProfile } from '../models/profile.ts'
+import { resolveConnection } from '../models/connection.ts'
 
 export default {
   applyProfile (tab) {

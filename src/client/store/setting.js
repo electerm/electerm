@@ -14,7 +14,7 @@ import {
 } from '../common/constants'
 import getInitItem from '../common/init-setting-item'
 import generate from '../common/id-with-stamp.js'
-import { tabFromBookmark, tabFromConnection } from '../models/tab.js'
+import { tabFromBookmark, tabFromConnection } from '../models/tab.ts'
 import settingList from '../common/setting-list'
 import { requireTermOfUse } from '../common/term-of-use'
 

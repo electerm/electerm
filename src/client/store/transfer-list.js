@@ -4,7 +4,7 @@
 
 import uid from '../common/uid'
 import message from '../components/common/message'
-import { transferTabs } from '../models/transfer.js'
+import { transferTabs } from '../models/transfer.ts'
 
 export { transferTabs }
 

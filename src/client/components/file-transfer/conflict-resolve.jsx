@@ -12,7 +12,7 @@ import { FolderOutlined, FileOutlined } from '@ant-design/icons'
 import {
   fileActions
 } from '../../common/constants'
-import { transferBatchPrefix, transferRefId } from '../../models/transfer.js'
+import { transferBatchPrefix, transferRefId } from '../../models/transfer.ts'
 import { refsStatic, refsTransfers, getTransferRef } from '../common/ref'
 
 const e = window.translate
