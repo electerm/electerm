@@ -6,8 +6,8 @@ global.document = { hidden: true }
 const tick = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 async function session (t) {
-  const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
-  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+  const { StartupQueue } = await import('../../client/components/terminal/startup-queue.ts')
+  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.ts')
   const sent = []
   const broadcast = []
   const term = { write (data, done) { done?.() } }
@@ -57,7 +57,7 @@ test('an echoed username response can be entered character by character', async 
 })
 
 test('buffered keyboard input preserves its original broadcast targets after the source loses focus', async t => {
-  const { captureBroadcastTargets, broadcastToTargets } = await import('../../client/components/terminal/startup-broadcast.js')
+  const { captureBroadcastTargets, broadcastToTargets } = await import('../../client/components/terminal/startup-broadcast.ts')
   const { queue, addon, host, sent } = await session(t)
   const received = []
   const lateReceived = []
@@ -78,7 +78,7 @@ test('buffered keyboard input preserves its original broadcast targets after the
 })
 
 test('snapshot delivery to an active ready target never rebroadcasts to the source', async t => {
-  const { captureBroadcastTargets, broadcastToTargets } = await import('../../client/components/terminal/startup-broadcast.js')
+  const { captureBroadcastTargets, broadcastToTargets } = await import('../../client/components/terminal/startup-broadcast.ts')
   const source = await session(t)
   const target = await session(t)
   source.host.id = 'term-source'
@@ -99,7 +99,7 @@ test('snapshot delivery to an active ready target never rebroadcasts to the sour
 })
 
 test('broadcast authentication input retains the entire echoed username line', async t => {
-  const { sendBroadcastToTarget } = await import('../../client/components/terminal/startup-broadcast.js')
+  const { sendBroadcastToTarget } = await import('../../client/components/terminal/startup-broadcast.ts')
   const { queue, addon, host, sent } = await session(t)
   queue.inputGate.begin(addon)
   queue.pausedForPassword = addon
@@ -140,7 +140,7 @@ test('authentication timeout never submits buffered commands or startup scripts 
 })
 
 test('broadcast input replay cannot broadcast back when its target becomes active', async t => {
-  const { sendBroadcastToTarget } = await import('../../client/components/terminal/startup-broadcast.js')
+  const { sendBroadcastToTarget } = await import('../../client/components/terminal/startup-broadcast.ts')
   const { queue, addon, host, sent, broadcast } = await session(t)
   host.isActiveTerminal = () => false
   queue.inputGate.begin(addon)
@@ -381,7 +381,7 @@ for (const chunks of [
 }
 
 test('a trigger can answer before a trailing color sequence is complete', async t => {
-  const { createTriggerManager } = await import('../../client/components/terminal/automation/index.js')
+  const { createTriggerManager } = await import('../../client/components/terminal/automation/index.ts')
   const { queue, host, addon, sent } = await session(t)
   host.props.config.showCmdSuggestions = false
   host.props.tab.startDirectory = '/srv'
@@ -410,7 +410,7 @@ test('a trigger can answer before a trailing color sequence is complete', async 
 })
 
 test('a broadcast focus change cannot begin a response to an out-of-band challenge', async t => {
-  const { sendBroadcastToTarget } = await import('../../client/components/terminal/startup-broadcast.js')
+  const { sendBroadcastToTarget } = await import('../../client/components/terminal/startup-broadcast.ts')
   const { queue, host, addon, sent } = await session(t)
   host.props.config.showCmdSuggestions = false
   host.props.tab.startDirectory = '/srv'

@@ -6,7 +6,7 @@ async function keyboard (t, swapCtrlCmd = false, platform = 'win32') {
   global.window = Object.assign(new EventTarget(), {
     et: { isMac: true }, AbortController, cancelAnimationFrame () {}
   })
-  const { bindViewerInput } = await import('../../client/components/electerm-remote/viewer-input.js')
+  const { bindViewerInput } = await import('../../client/components/electerm-remote/viewer-input.ts')
   const calls = []
   const robot = {
     setMouseDelay () {},
@@ -74,7 +74,7 @@ test('pointer cancellation releases held input but keeps keyboard focus until bl
     et: { isMac: true }, AbortController, cancelAnimationFrame () {}
   })
   t.after(() => { delete global.window })
-  const { bindViewerInput } = await import('../../client/components/electerm-remote/viewer-input.js')
+  const { bindViewerInput } = await import('../../client/components/electerm-remote/viewer-input.ts')
   const video = window
   const sent = []
   const focus = []
@@ -96,7 +96,7 @@ test('Command keyup recovers missing keyups without breaking Shift or a drag', a
     et: { isMac: true }, AbortController, cancelAnimationFrame () {}
   })
   t.after(() => { delete global.window })
-  const { bindViewerInput } = await import('../../client/components/electerm-remote/viewer-input.js')
+  const { bindViewerInput } = await import('../../client/components/electerm-remote/viewer-input.ts')
   const video = Object.assign(window, {
     videoWidth: 100,
     videoHeight: 100,

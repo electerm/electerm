@@ -1,9 +1,9 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { posix } = require('node:path')
-const actions = import('../../client/components/sftp/file-actions.js')
-const editor = import('../../client/components/sftp/file-editor.js')
-const transfers = import('../../client/components/sftp/file-transfers.js')
+const actions = import('../../client/components/sftp/file-actions.ts')
+const editor = import('../../client/components/sftp/file-editor.ts')
+const transfers = import('../../client/components/sftp/file-transfers.ts')
 
 test('only a confirmed remote rename forgets the old name before refreshing', async t => {
   const { renameEntry } = await actions
@@ -19,6 +19,15 @@ test('only a confirmed remote rename forgets the old name before refreshing', as
   client.rename = async () => { throw new Error('rename failed') }
   await renameEntry('remote', '/srv', client, 'name', 'new', refresh, removed)
   assert.deepEqual(calls, ['rename failed', 'refresh'])
+})
+
+test('local custom editors work without an active remote connection', async t => {
+  const { openCustomEditor } = await editor
+  global.window = { pre: { resolve: posix.resolve, runGlobalAsync: async (...args) => args } }
+  t.after(() => { delete global.window })
+  const file = { type: 'local', path: '/srv', name: 'file' }
+  assert.deepEqual(await openCustomEditor(file, 'edit', null), ['openFileWithEditor', '/srv/file', 'edit'])
+  assert.throws(() => openCustomEditor({ ...file, type: 'remote' }, 'edit', null), /Remote editor unavailable/)
 })
 
 test('manual editors open originals directly and wait for validated remote copies', async t => {

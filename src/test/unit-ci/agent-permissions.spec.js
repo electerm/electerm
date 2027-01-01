@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const permissions = import('../../client/components/ai/agent-permissions.js')
+const permissions = import('../../client/components/ai/agent-permissions.ts')
 
 test('missing or unrecognized approval settings require manual approval', async () => {
   const { normalizeAgentApprovalMode, normalizeAgentCommandAllowlist } = await permissions

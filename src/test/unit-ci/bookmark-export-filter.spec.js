@@ -84,6 +84,19 @@ describe('filterBookmarksForExport', () => {
     assert.deepStrictEqual(ids, ['password', 'web'])
   })
 
+  test('filtering imported records only reads text and numeric port values', async () => {
+    const { default: parse } = await import('../../client/common/parse-bookmark-import.ts')
+    const bad = { toString: 'not callable' }
+    const { bookmarks } = parse([
+      { id: 1, title: bad, port: bad, host: 'ops.example' },
+      { id: 2, title: 'second', port: '2222', host: 'ssh.example' }
+    ])
+    assert.deepStrictEqual(filterBookmarksForExport(bookmarks, [], { keyword: 'ops', port: 22 }).ids, [1])
+    assert.deepStrictEqual(filterBookmarksForExport(bookmarks, [], { port: '2222' }).ids, [2])
+    assert.equal(normalizeBookmarkExportFilter({ port: bad }).port, null)
+    assert.equal(getBookmarkPort({ type: 'constructor' }), null)
+  })
+
   test('port matches the effective port', () => {
     const { ids } = filterBookmarksForExport(bookmarks, [], { port: 22 })
     assert.deepStrictEqual(ids, ['key', 'keypath', 'password'])

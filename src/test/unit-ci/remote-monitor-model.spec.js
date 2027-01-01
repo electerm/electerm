@@ -4,7 +4,7 @@ const assert = require('node:assert/strict')
 let model
 
 before(async () => {
-  model = await import('../../client/components/remote-monitor/monitor-model.js')
+  model = await import('../../client/components/remote-monitor/monitor-model.ts')
 })
 
 describe('remote monitor item configuration', () => {

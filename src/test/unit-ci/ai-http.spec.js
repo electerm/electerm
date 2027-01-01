@@ -235,8 +235,8 @@ async function collectStream (sessionId) {
 
 describe('AIchatWithTools - non streaming', () => {
   it('resumes a compressed thinking conversation and preserves reasoning through a tool round trip', async () => {
-    const { applySummary } = await import('../../../src/client/components/ai/ai-auto-compress.js')
-    const { buildSessionMessages } = await import('../../../src/client/components/ai/ai-context.js')
+    const { applySummary } = await import('../../../src/client/components/ai/ai-auto-compress.ts')
+    const { buildSessionMessages } = await import('../../../src/client/components/ai/ai-context.ts')
     const live = [
       { role: 'system', content: 'agent instructions' },
       { role: 'user', content: 'check the directory' },

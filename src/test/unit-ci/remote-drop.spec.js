@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 async function fixture (t, accept = true) {
-  const { default: Handler } = await import('../../client/components/file-transfer/remote2remote-handler.js')
+  const { default: Handler } = await import('../../client/components/file-transfer/remote2remote-handler.ts')
   const jobs = []
   const removed = []
   const done = []

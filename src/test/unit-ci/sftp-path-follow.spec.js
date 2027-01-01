@@ -1,7 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const load = () => import('../../client/components/sftp/sftp-path-follow.js')
+const load = () => import('../../client/components/sftp/sftp-path-follow.ts')
 
 test('enabling follow jumps to a cwd that is already known', async () => {
   const { getFollowCwdUpdate } = await load()

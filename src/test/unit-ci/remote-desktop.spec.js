@@ -83,7 +83,7 @@ function loadHost (t, remoteHost, pre) {
     hook.deregister()
     delete global.window
   })
-  return import('../../client/components/electerm-remote/host.js')
+  return import('../../client/components/electerm-remote/host.ts')
 }
 
 test('startup restores legacy LAN and Internet preferences and passes the startup flag to the desktop', async t => {

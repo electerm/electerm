@@ -12,7 +12,9 @@ async function setup (t, interval = 0) {
     '../common/constants': `export const packInfo = {}, settingMap = { setting: 'setting' }, modals = { setting: 'setting' }, settingPasswordsId = '',
       syncDataMaps = { bookmarks: ['bookmarks'], settings: [] }, syncTypes = { cloud: 'cloud' }`,
     '../components/common/message': 'export default { warning () {} }',
-    '../components/common/ref': 'export const refsStatic = { get: () => [{ id: "saved" }], add () {} }',
+    '../components/common/ref': `export const refsStatic = {
+      get: key => window.baselines.get(key), add: (key, rows) => window.baselines.set(key, rows)
+    }`,
     '../common/fetch-from-server': 'export default request => window.upload(request)',
     '../common/db': 'export const update = null, dbNamesForSync = [\'bookmarks\'], getData = key => window.getData(key)',
     '../common/download': 'export default null',
@@ -21,7 +23,7 @@ async function setup (t, interval = 0) {
   }
   const hook = registerHooks({
     resolve (name, context, next) {
-      if (/\/client\/store\/(profile-)?sync(-settings)?\.js$/.test(context.parentURL)) {
+      if (/\/client\/store\/(profile-sync\.ts|sync(-settings)?\.ts)$/.test(context.parentURL)) {
         if (stubs[name]) return { url: 'data:text/javascript,' + encodeURIComponent(stubs[name]), shortCircuit: true }
         if (name.startsWith('../common/')) return resolveClientImport(name, context, next)
       }
@@ -37,6 +39,7 @@ async function setup (t, interval = 0) {
   })
   global.window = {
     et: {},
+    baselines: new Map([['oldState-bookmarks', [{ id: 'saved' }]]]),
     translate: k => k,
     pre: { osInfo: () => [], ipcOnEvent: (_, fn) => { notify = fn }, runGlobalAsync: ipc },
     upload: t.mock.fn(async () => 'ok'),
@@ -52,8 +55,8 @@ async function setup (t, interval = 0) {
     delete navigator.locks
     delete global.window
   })
-  const { default: createSyncMethods } = await import('../../client/store/sync.js')
-  const { observeProfile } = await import('../../client/store/profile-sync.js')
+  const { default: createSyncMethods } = await import('../../client/store/sync.ts')
+  const { observeProfile } = await import('../../client/store/profile-sync.ts')
   const store = window.store = createSyncMethods()
   store.config = { fontSize: 12, syncSetting: { autoSync: true, autoSyncInterval: interval, cloudGistId: 'id' } }
   store.setConfig = patch => { store.config = { ...store.config, ...patch } }
@@ -62,8 +65,51 @@ async function setup (t, interval = 0) {
   store.onError = t.mock.fn()
   const profile = observeProfile(store)
   profile.start()
-  return { store, profile, locks, ipc, snapshot, changeConfig: () => notify(null, 'config') }
+  const changeProfile = name => notify(null, name)
+  return { store, profile, locks, ipc, snapshot, changeProfile, changeConfig: () => changeProfile('config') }
 }
+
+test('a deferred preference update follows the new restore setting while preserving the editor', async t => {
+  const { store, snapshot, changeConfig, ipc } = await setup(t)
+  const close = window.et.deferProfileRefresh('config')
+  changeConfig()
+  snapshot.resolve({ fontSize: 18, restoreSessionOnStart: false })
+  await settle()
+  assert.equal(store.restoreSessionOverride, false)
+  assert.equal(store.config.fontSize, 12)
+  assert.equal(window.et.profileBusy(), true)
+  assert.equal(ipc.mock.callCount(), 1)
+  close()
+  await settle()
+  assert.equal(store.config.fontSize, 18)
+  assert.equal(store.config.restoreSessionOnStart, false)
+  assert.equal(store.restoreSessionOverride, undefined)
+  assert.equal(window.et.profileBusy(), false)
+})
+
+test('a peer bookmark refresh keeps sorted disk rows separate from SSH upgrades and later edits', async t => {
+  const { store, snapshot, changeProfile } = await setup(t)
+  changeProfile('bookmarks')
+  snapshot.resolve({
+    tables: {
+      bookmarks: {
+        rows: [{ _id: '1', title: 'peer' }, { _id: 1, privateKeyPath: 'id_ed25519' }],
+        order: [1, '1']
+      }
+    },
+    lastDataUpdateTime: 123
+  })
+  await settle()
+  assert.equal(store.onError.mock.callCount(), 0)
+  assert.equal(store.lastDataUpdateTime, 123)
+  assert.equal(store.bookmarks[0].authType, 'privateKey')
+  assert.equal(store.bookmarksMap.get(1), store.bookmarks[0])
+  assert.equal(store.bookmarksMap.get('1'), store.bookmarks[1])
+  store.bookmarks[1].title = 'local'
+  assert.deepEqual(window.baselines.get('oldState-bookmarks'), [
+    { id: 1, privateKeyPath: 'id_ed25519' }, { id: '1', title: 'peer' }
+  ])
+})
 
 test('replacement imports exclude manual and interval transfers through the final settings write', async t => {
   const { store, locks, ipc } = await setup(t, 5)
@@ -174,7 +220,7 @@ test('editing a shortcut sends only the binding changed in this window', async t
 
 test('a second shortcut editor cannot bind a key already saved for a different action', async t => {
   const { createProfileData } = require('../../app/lib/profile-data')
-  const { shortcutPlatform } = await import('../../client/components/shortcuts/shortcut-utils.js')
+  const { shortcutPlatform } = await import('../../client/components/shortcuts/shortcut-utils.ts')
   const { store, profile, ipc } = await setup(t)
   const close = 'app_closeCurrentTab_' + shortcutPlatform
   const open = 'app_newTab_' + shortcutPlatform
@@ -411,4 +457,48 @@ test('a failed profile refresh waits for another notification before retrying th
   await settle()
   assert.equal(store.config.fontSize, 18)
   assert.equal(window.upload.mock.callCount(), 1)
+})
+
+test('empty or malformed selections cannot transfer a status file alone or consume an interval', async t => {
+  const { store, ipc, locks } = await setup(t, 5)
+  for (const dataSyncSelected of [null, [], '', 'unknown']) {
+    locks.mock.resetCalls()
+    store.setConfig({ dataSyncSelected })
+    await store.runAutoSync(5)
+    await store.uploadSettingAction('cloud')
+    await store.downloadSettingAction('cloud')
+    assert.equal(window.upload.mock.callCount(), 0)
+    assert.equal(store.config.syncSetting.cloudLastSyncTime, undefined)
+    assert.ok(!ipc.mock.calls.some(call => call.arguments[0] === 'recordAutoSync'))
+  }
+  store.setConfig({ dataSyncSelected: 'settings' })
+  assert.equal(await store.uploadSettingAction('cloud', true), true)
+  assert.equal(window.upload.mock.callCount(), 1)
+  const { files } = window.upload.mock.calls[0].arguments[0].args[1]
+  assert.ok(files['userConfig.json'])
+})
+
+test('changing selected tables cancels downloads without consuming the auto-sync interval', async t => {
+  const { store, snapshot, changeConfig, ipc } = await setup(t, 5)
+  store.config.syncSetting.autoSyncDirection = 'download'
+  store.setItems = t.mock.fn()
+  const response = Promise.withResolvers()
+  window.upload.mock.mockImplementationOnce(() => response.promise)
+  const run = store.runAutoSync(5)
+  await settle()
+  changeConfig()
+  snapshot.resolve({ dataSyncSelected: 'settings' })
+  await settle()
+  const files = { 'bookmarks.json': { content: '[]' } }
+  response.resolve({ files })
+  assert.equal(await run, false)
+  assert.ok(!ipc.mock.calls.some(call => call.arguments[0] === 'recordAutoSync'))
+  assert.equal(store.onError.mock.callCount(), 0)
+
+  window.upload.mock.mockImplementationOnce(async () => {
+    store.setConfig({ dataSyncSelected: 'bookmarks' })
+    return { files }
+  })
+  await assert.rejects(store.downloadSettingAction('cloud'), /Local data changed/)
+  assert.equal(store.setItems.mock.callCount(), 0)
 })

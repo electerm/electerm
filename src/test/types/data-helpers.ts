@@ -23,6 +23,6 @@ sanitized.tags[0].toUpperCase()
 declare const policy: unknown
 normalizeConflictPolicy(policy) satisfies 'renameAll' | 'mergeOrOverwriteAll' | null
 const approval = decideTransferApproval({ direction: 'upload', strict: true })
-approval.reasons[0].code satisfies 'sensitive-read' | 'sensitive-write' | 'strict-mode'
+approval.reasons[0].code satisfies 'sensitive-read' | 'sensitive-write' | 'strict-mode' | 'directory'
 // @ts-expect-error Unsupported transfer direction.
 decideTransferApproval({ direction: 'uploadAll' })

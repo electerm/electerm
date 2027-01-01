@@ -8,7 +8,7 @@ function fire (type, init = {}) {
 }
 
 beforeEach(async () => {
-  ({ VncClipboardSync } = await import('../../client/components/vnc/clipboard-sync.js'))
+  ({ VncClipboardSync } = await import('../../client/components/vnc/clipboard-sync.ts'))
   local = 'from local'
   reads = 0
   sent = []

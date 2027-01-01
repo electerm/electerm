@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 
 global.window = { et: { isWin: false, isMac: true } }
 
-const load = () => import('../../client/components/terminal/startup-directory.js')
+const load = () => import('../../client/components/terminal/startup-directory.ts')
 
 test('a saved reload cwd wins over every configured directory', async () => {
   const { getStartupDirectory } = await load()

@@ -1,6 +1,7 @@
 const { _electron: electron, test, expect } = require('@playwright/test')
 const { mkdtempSync, mkdirSync, realpathSync, writeFileSync, rmSync } = require('node:fs')
 const { join } = require('node:path')
+const { tmpdir } = require('node:os')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
 
 test.skip(process.platform !== 'darwin', 'requires macOS local zsh prompt')
@@ -9,7 +10,15 @@ async function terminalText (page, id) {
   return page.evaluate(id => {
     const buffer = window.refs.get('term-' + id)?.term?.buffer?.active
     if (!buffer) return ''
-    return Array.from({ length: buffer.length }, (_, y) => buffer.getLine(y)?.translateToString(true) || '').join('\n')
+    // A longer temp root can wrap the command or pwd output across rows.
+    // Keep trailing spaces inside the line and trim only at a hard break.
+    let text = ''
+    for (let y = 0; y < buffer.length; y++) {
+      const row = buffer.getLine(y)
+      if (y && !row?.isWrapped) text += '\n'
+      text += row?.translateToString(!buffer.getLine(y + 1)?.isWrapped) || ''
+    }
+    return text
   }, id)
 }
 
@@ -50,7 +59,7 @@ async function traceStartupWrites (page, id) {
 }
 
 async function launchInDirectory ({ config = {}, profileChangesCwd = false } = {}) {
-  const root = mkdtempSync('/tmp/electerm-cwd-ui-')
+  const root = mkdtempSync(join(tmpdir(), 'electerm-cwd-ui-'))
   const options = isolatedAppOptions(root)
   const downloads = join(root, 'home', 'Downloads')
   mkdirSync(downloads)

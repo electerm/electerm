@@ -13,7 +13,7 @@
  *
  * `encodedUserInfo=1` marks percent-encoded usernames and passwords.
  */
-import DANGEROUS_SESSION_FIELDS from './dangerous-session-fields.js'
+import DANGEROUS_SESSION_FIELDS from './dangerous-session-fields.ts'
 import { DEFAULT_PORTS, TYPE_DEFAULT_VALUES, hasSshIdentity, isRemoteFingerprint, type DefaultsByType } from './parse-quick-connect.ts'
 
 interface QuickConnectBookmark extends Record<string, unknown> {

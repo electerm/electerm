@@ -6,7 +6,7 @@ function setup (t, bookmarks) {
   t.after(() => {
     delete global.window
   })
-  return import('../../client/components/remote-monitor/watcher-toggle.js')
+  return import('../../client/components/remote-monitor/watcher-toggle.ts')
 }
 
 const cpu = { id: 'cpu', name: 'CPU', command: 'uptime', interval: 5, enabled: true }

@@ -12,7 +12,10 @@
 const { _electron: electron, test } = require('@playwright/test')
 const assert = require('node:assert/strict')
 require('./common/env')
-const appOptions = require('./common/app-options')
+const { isolatedAppOptions } = require('./common/isolated-app-options')
+const {
+  startTestSshServer, stopTestSshServer, ensureKnownHostsEntry, TEST_USERNAME, TEST_PASSWORD
+} = require('../integration/lib/ssh-test-server')
 const extendClient = require('./common/client-extend')
 const { setupSshConnection } = require('./common/common')
 
@@ -68,8 +71,13 @@ const closeMenu = async (page) => {
 }
 
 test('touch terminal menu icon opens the terminal context menu', async () => {
-  const app = await electron.launch(appOptions)
+  const options = isolatedAppOptions(test.info().outputPath('app'))
+  const server = await startTestSshServer({ port: 0, rootDir: options.env.TEMP })
+  let app
   try {
+    const { port } = server.address()
+    ensureKnownHostsEntry(port, () => {}, options.env.HOME)
+    app = await electron.launch(options)
     let page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded').catch(() => {})
     const windows = app.windows()
@@ -82,7 +90,13 @@ test('touch terminal menu icon opens the terminal context menu', async () => {
     await page.waitForFunction(() => window.store.width === 1200)
 
     // a terminal session is what the menu belongs to
-    await setupSshConnection(page, { waitAfterConnect: 1500 })
+    await setupSshConnection(page, {
+      host: '127.0.0.1',
+      username: TEST_USERNAME,
+      password: TEST_PASSWORD,
+      port: String(port),
+      waitAfterConnect: 1500
+    })
     await page.waitForFunction(() => window.store.currentTab?.status === 'success')
     await page.waitForSelector('.session-current .fullscreen-control-icon')
 
@@ -156,6 +170,7 @@ test('touch terminal menu icon opens the terminal context menu', async () => {
     })
     await page.waitForSelector(MOBILE_ICON)
   } finally {
-    await app.close()
+    await app?.close()
+    await stopTestSshServer(server)
   }
 })

@@ -1,6 +1,12 @@
-import type { CommonSocket, FileSession, FileSocket, SocketConfig } from './socket'
+import type { RemoteDesktopEvent } from './remote-desktop'
+import type { DesktopStartup, StartupGlobals } from './startup'
+import type { DbName } from '../common/db-names'
+import type { ProfileConfigChange, ProfileName } from './profile-sync'
+import type { SyncType } from '../common/constants/sync'
+import type { WebdavSettings } from '../common/webdav-origin'
+import type { DataId } from '../common/bookmark-types'
+import type { CommonSocket, DesktopSession, FileSocket, GraphicsRoute, GraphicsSize, GraphicsTarget, SessionSocket, SocketConfig } from './socket'
 import type { IpcBridge, PackageInfo, PlatformConstants, StartupTheme, SyncHelpers } from './ipc'
-import type { StoreTab, BookmarkGroup, BookmarkId, StoreRecord } from '../store/init-state.js'
 
 interface DialogOptions {
   title?: string
@@ -31,14 +37,10 @@ export interface SaveDialogResult {
   filePath: string
 }
 
-export interface RemoteDesktopEvent {
-  type: string
-  id?: string
-  value?: unknown
-  stopped?: boolean
-}
+export type { RemoteDesktopEvent } from './remote-desktop'
 
-interface WebviewAuthRequest {
+export interface WebviewAuthRequest {
+  realm?: string
   id: number
   url: string
   host: string
@@ -67,16 +69,36 @@ export interface HostApi extends Partial<IpcBridge> {
   sendMcpResponse?(response: { requestId: string } & ({ result: unknown } | { error: string })): void
 }
 
-export interface Preload extends IpcBridge, PlatformConstants, SyncHelpers {
+interface IconPaths {
+  iconServePath?: string
+  iconDir?: string
+}
+
+export interface Preload extends IpcBridge, PlatformConstants, SyncHelpers, IconPaths {
+  readClipboardSync?(): string | null | Promise<string | null>
   versions: Partial<Record<string, string>>
   requireAuth: boolean
 }
 
-export interface ClientEnvironment {
+export interface ClientEnvironment extends IconPaths {
+  downloadUpgradeFromBrowser?: boolean
+  downloadFromBrowser?(path: string): void | Promise<void>
+  handleUploadFromBrowser?(path: string, refresh: () => void): unknown
   version: string
   siteName: string
   isDev: boolean
   isWebApp?: boolean
+  AITermOfUse?: string
+  AIDisclamer?: string
+  enableAIFlag?: boolean
+  mandatoryGuardrails?: string
+  defaultAIPreset?: import('../components/ai/ai-presets').AIPreset
+  SyncTermOfUse?: string
+  hideLocalTerminal?: boolean
+  sysMenus?: readonly string[]
+  saveTextNative?(filename: string, text: string): unknown
+  saveBlobNative?(filename: string, blob: Blob): unknown
+  hasNodePty?: boolean
   isMobileApp?: boolean
   isWin?: boolean
   isMac?: boolean
@@ -86,6 +108,7 @@ export interface ClientEnvironment {
   sessionLogPath?: string
   tabCount: number
   basePath?: string
+  buildWsUrl?(host: string | undefined, port: number | undefined, token: string | undefined, id: string, type?: string, extra?: string): string
   url?(path: string): string
   syncTypes?: readonly string[]
   disableUpgradeCheck?: boolean
@@ -94,39 +117,63 @@ export interface ClientEnvironment {
   langs?: { id: string, name: string }[]
   fonts?: string[]
   profileRevision?: number
+  flushConfig?(): Promise<boolean> | undefined
+  restoreProfile?(names: readonly DbName[], patch: ProfileConfigChange['patch']): Promise<boolean>
+  deferProfileRefresh?(name: ProfileName): () => void
+  profileBusy?(): boolean
+  waitForProfileSaves?(): Promise<void>
   restoreWindow?: boolean
+  globs?: StartupGlobals
+  desktopStartup?: DesktopStartup
+  menuAccelerators?: string[]
   versionFile?: string
+  widgetRegistryUrl?: string
+  openBookmarkWithAIMode?: boolean
+  supportSessionTypes?: readonly string[]
   commonWs?: CommonSocket
   wsOpened?: boolean
-  openFileSocket?(session: FileSession, channel: SessionChannel): Promise<FileSocket>
+  openFileSocket?(session: DesktopSession, channel: SessionChannel): Promise<FileSocket>
   openCommonChannel?(token: string): Promise<CommonSocket>
-  openSessionSocket?(session: { pid: string, attachToken: string }, channel: SessionChannel, url?: string): unknown
+  openSessionSocket?(session: DesktopSession, channel: SessionChannel, url?: string): SessionSocket
+  releaseSession?(session: DesktopSession): Promise<unknown>
+  graphicsTarget?<Route extends GraphicsRoute>(session: DesktopSession, route: Route, query: GraphicsSize): GraphicsTarget<Route>
 }
 
-// Reuse the store's record types. Loading the whole method registry
-// would make inference depend on window.store itself.
-export interface ClientStore {
-  tabs: StoreTab[]
-  activeTabId: string
-  bookmarks: (StoreRecord & { id: BookmarkId })[]
-  bookmarkGroups: (string | BookmarkGroup)[]
-  innerWidth: number
-  height: number
-  isMobile: boolean
-  isTouchDevice: boolean
-  appPath: string
-  wsInited: boolean
-  readonly currentTab: StoreTab | null
-  _config: { language?: string }
-  loadTime: number
-  installSrc: string
-  getProxySetting(): string
-  readonly config: SocketConfig & {
-    language?: string
-    agentCompletionNotification?: boolean
-    syncSetting?: { githubGistId?: string, giteeGistId?: string }
-  }
-  onError(error: unknown): void
-  triggerResize(): void
-  zoom(level?: number, plus?: boolean, zoomOnly?: boolean): void
+export type NewAIConfig = Omit<typeof import('../components/ai/ai-config-props.ts').aiConfigDefaults, 'languageAI'> & { languageAI: string | undefined }
+
+type Defaults = typeof import('../common/default-setting').default
+
+type Settings = typeof import('../common/setting-options')
+type Toggle = Settings['commonSettingToggles'][number] | Settings['terminalSettingToggles'][number]
+
+type SyncField = 'AccessToken' | 'ApiUrl' | 'GistId' | 'Proxy' | 'SyncPassword' | 'Url'
+export interface SyncSettings extends WebdavSettings,
+  Partial<Record<`${SyncType}${SyncField}`, string>>,
+  Partial<Record<`${SyncType}LastSyncTime`, number>> {
+  lastUpdateTime?: number
+  autoSync?: boolean
+  autoSyncInterval?: number
+  autoSyncDirection?: 'upload' | 'download'
+  syncEncrypt?: boolean
+  webdavSkipVerify?: boolean
 }
+
+export interface StoreConfig extends SocketConfig, Partial<Defaults>, Partial<Record<Toggle, boolean>> {
+  rightClickBehavior?: keyof typeof import('../common/right-click-behavior').rightClickBehaviors
+  customCss?: string
+  disableKeywordHighlight?: boolean
+  disableSshHistory?: boolean
+  terminalTimeout?: number
+  zoom?: number
+  theme?: DataId
+  favoriteThemeIds?: DataId[]
+  shortcuts?: Record<string, string>
+  keywords?: import('../common/keyword-presets').Keyword[]
+  skipVersion?: string
+  activeAIConfigId?: string | number
+  proxy?: unknown
+  language?: string
+  syncSetting?: SyncSettings
+}
+
+export type ClientStore = import('../store/store').ClientStore

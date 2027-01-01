@@ -125,7 +125,7 @@ describe('buildRequest - openai chat', () => {
 
 describe('buildRequest - openai responses', () => {
   it('keeps web search alongside local tools only on the Perplexity Sonar endpoint', async () => {
-    const { defaultAIPresets } = await import('../../client/components/ai/ai-presets.js')
+    const { defaultAIPresets } = await import('../../client/components/ai/ai-presets.ts')
     const preset = defaultAIPresets.find(p => p.id === 'perplexity')
     const format = detectFormat(preset.apiPathAI)
     const request = { baseURL: preset.baseURLAI, model: preset.modelAI }

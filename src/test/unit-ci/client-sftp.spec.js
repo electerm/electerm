@@ -101,3 +101,35 @@ test('resuming FTP restores the account and moving blocks RPCs and transfers', a
     transfer.destroy()
   }
 })
+
+test('a failed asynchronous reply subscription rejects the waiting file operation', async t => {
+  const { ws } = socket(t)
+  const client = await createSftp('term', 'sftp', 22, session)
+  ws.once = async () => { throw new Error('subscription failed') }
+  await assert.rejects(client.list('/dir'), /subscription failed/)
+  assert.equal(ws.close.mock.callCount(), 0)
+  const { ws: resume } = socket(t)
+  resume.once = ws.once
+  resume.s = () => {}
+  await assert.rejects(createSftp('term', 'ftp', 22, session, 'move'), /subscription failed/)
+  assert.equal(resume.close.mock.callCount(), 1)
+})
+
+test('a failed transfer subscription closes once and reports the lost connection', async t => {
+  const { ws } = socket(t)
+  const client = await createSftp('term', 'sftp', 22, session)
+  ws.once = async () => { throw new Error('subscription failed') }
+  const onError = t.mock.fn()
+  const transfer = await client.download({ onError })
+  await new Promise(resolve => setImmediate(resolve))
+  transfer.destroy()
+  assert.equal(onError.mock.callCount(), 1)
+  assert.equal(ws.close.mock.callCount(), 1)
+})
+
+test('a failed initial file channel send closes the unclaimed socket', async t => {
+  const { ws } = socket(t)
+  ws.s = () => { throw new Error('send failed') }
+  await assert.rejects(createSftp('term', 'sftp', 22, session), /send failed/)
+  assert.equal(ws.close.mock.callCount(), 1)
+})

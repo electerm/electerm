@@ -21,8 +21,8 @@ interface TerminalParams {
 }
 
 // Tab and extra can override the initial defaults, even with undefined.
-interface SessionOptions extends Endpoint {
-  readyTimeout: number
+interface SessionOptions<Timeout extends number | undefined = number> extends Endpoint {
+  readyTimeout: Timeout
   proxy: string
 }
 
@@ -33,7 +33,11 @@ interface TerminalOptions extends SessionOptions {
 }
 
 // Graphics sessions retain the protocol type and allow a per-tab timeout.
-export function graphicsSessionOptions (tab: Endpoint, config: SessionConfig, tabId: DataId): SessionOptions {
+export function graphicsSessionOptions<C extends Partial<SessionConfig>> (
+  tab: Endpoint,
+  config: C,
+  tabId?: DataId
+): SessionOptions<number | C['sshReadyTimeout']> {
   return clone({
     term: tab.term || config.terminalType,
     tabId,

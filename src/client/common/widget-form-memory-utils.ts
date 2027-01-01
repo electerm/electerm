@@ -1,7 +1,7 @@
 /**
  * The pure half of what a widget form remembers between visits — no storage, no
  * window, so `node --test` can load it (see test/unit-ci/widget-form-memory.spec.js).
- * The local-storage glue is in ./widget-form-memory.js.
+ * The local-storage glue is in ./widget-form-memory.ts.
  *
  * Two forms ask for widget configs — the generated form of a config-mode user
  * widget (components/widgets/custom-widget-form.jsx) and the run form of a
@@ -13,7 +13,7 @@
  *
  * Never remembered, and never restored: a `password` field and a generated
  * secret (`showGenerator` — the API-key fields that already have their own store
- * in common/widget-api-key.js). A credential belongs in one place, not two, and
+ * in common/widget-api-key.ts). A credential belongs in one place, not two, and
  * a field that used to be a plain string but is now a password must not come
  * back with its old value.
  *
@@ -21,14 +21,14 @@
  * versions, and a stale row must not become a ghost form value.
  */
 
-interface WidgetField {
+export interface WidgetField {
   name: string
   type?: string
   showGenerator?: boolean
 }
 
-type WidgetFields = readonly WidgetField[] | null | undefined
-type WidgetValues = Record<string, unknown>
+export type WidgetFields = readonly WidgetField[] | null | undefined
+export type WidgetValues = Record<string, unknown>
 
 // The one key a widget's config lives under: the form memory writes it, and a
 // UI widget reads the same object through getConfig

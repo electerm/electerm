@@ -11,6 +11,8 @@
  * at that step (it is not a variable later steps can use).
  */
 
+import type { DataId } from './bookmark-types'
+
 export const maxStepNameLength = 100
 export const defaultStepDelay = 100
 export const defaultWaitTimeout = 10
@@ -30,7 +32,7 @@ interface SavedStep {
 }
 
 interface QuickCommand {
-  id?: string
+  id?: DataId
   name?: string
   labels?: readonly string[]
   command?: string

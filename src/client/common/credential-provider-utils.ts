@@ -1,5 +1,5 @@
 /**
- * The plain parts of credential-provider.jsx, kept apart for the unit tests.
+ * The plain parts of credential-provider.tsx, kept apart for the unit tests.
  */
 
 // bookmark types that authenticate with a password, so a password manager
@@ -10,7 +10,7 @@ export const PASSWORD_TYPES = ['ssh', 'telnet', 'rdp', 'vnc', 'spice', 'ftp']
 // prompt can be kept afterwards; the others get a session without any prompt
 export const CREATE_ENTRY_TYPES = ['ssh', 'rdp']
 
-interface ProviderTab {
+export interface ProviderTab {
   type?: string
   usePasswordManager?: boolean
   host?: string
@@ -26,7 +26,7 @@ interface ProviderMethods {
   save?: string
 }
 
-interface ProviderWidget {
+export interface ProviderWidget {
   id: string
   state: string
   info?: {
@@ -39,12 +39,12 @@ type AvailableWidget = ProviderWidget & {
   info: { credentialProvider: ProviderMethods }
 }
 
-interface Credentials {
+export interface Credentials {
   username?: string
   password?: string
 }
 
-interface PromptOptions {
+export interface PromptOptions {
   mode?: string
   name?: string
   prompts?: readonly { prompt?: string, echo?: boolean }[]
@@ -81,7 +81,7 @@ export function canCreateEntry<T extends object> (tab?: T & ProviderTab | null) 
  */
 export function providerOf (widgets?: readonly (ProviderWidget | null | undefined)[] | null) {
   const available = (widgets || [])
-    .filter(w => w && w.state === 'ok' && w.info?.credentialProvider?.get) as AvailableWidget[]
+    .filter((w): w is AvailableWidget => w?.state === 'ok' && !!w.info?.credentialProvider?.get)
   const w = available.sort((a, b) => String(a.id).localeCompare(String(b.id)))[0]
   if (!w) {
     return null

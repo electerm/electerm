@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 global.window = {}
-const registry = import('../../client/components/common/ref.js')
+const registry = import('../../client/components/common/ref.ts')
 
 test('component lookups follow remounts and the current window map', async () => {
   const {

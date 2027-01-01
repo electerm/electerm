@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 test('Remote limits capture and sender settings to known video quality presets', async t => {
-  const { captureConstraints, videoQualityControl } = await import('../../client/components/electerm-remote/video-quality.js')
+  const { captureConstraints, videoQualityControl } = await import('../../client/components/electerm-remote/video-quality.ts')
   const track = { applyConstraints: t.mock.fn(async () => {}) }
   const sender = {
     getParameters: () => ({ transactionId: 'id', encodings: [{ active: true }] }),
@@ -32,7 +32,7 @@ test('Remote limits capture and sender settings to known video quality presets',
 })
 
 test('Remote coalesces quality changes, reports the last working capture and stops on disconnect', async () => {
-  const { videoQualityControl } = await import('../../client/components/electerm-remote/video-quality.js')
+  const { videoQualityControl } = await import('../../client/components/electerm-remote/video-quality.ts')
   const heights = []
   const track = {
     async applyConstraints ({ height }) {
@@ -63,7 +63,7 @@ test('Remote translates known close events and preserves diagnostic text', async
     translate: key => lang[key]
   }
   t.after(() => { delete global.window })
-  const { remotePeer } = await import('../../client/components/electerm-remote/peer.js')
+  const { remotePeer } = await import('../../client/components/electerm-remote/peer.ts')
   for (const [value, expected] of [
     [{ messageKey: 'remoteTimedOut' }, 'Electerm Remote 连接超时。'],
     [{ messageKey: 'remoteAuthenticationFailed' }, '身份验证失败，请检查远程连接密码后重试。'],
@@ -105,7 +105,7 @@ test('Remote allows ICE to recover during setup but stops immediately once input
     }
   }
   t.after(() => { delete global.window })
-  const { remotePeer } = await import('../../client/components/electerm-remote/peer.js')
+  const { remotePeer } = await import('../../client/components/electerm-remote/peer.ts')
   const closed = []
   async function start () {
     const peer = remotePeer((step, value) => {
@@ -157,7 +157,7 @@ test('TURN allocation notices only explain failed setup, while speed notices rea
     }
   }
   t.after(() => { delete global.window })
-  const { remotePeer } = await import('../../client/components/electerm-remote/peer.js')
+  const { remotePeer } = await import('../../client/components/electerm-remote/peer.ts')
   const event = (type, limit) => notify({ id: 'viewer', type, value: { limit } })
   async function start () {
     const peer = remotePeer((step, value) => events.push([step, value?.limit]), {})
@@ -213,7 +213,7 @@ test('the Remote list counts open channels once and disconnects only the selecte
     }
   }
   t.after(() => { delete global.window })
-  const { remotePeer, disconnectSession } = await import('../../client/components/electerm-remote/peer.js')
+  const { remotePeer, disconnectSession } = await import('../../client/components/electerm-remote/peer.ts')
   const closed = []
   const peers = Array.from({ length: 3 }, (_, i) => remotePeer((step, value) => {
     if (step === 'closed') closed.push([i, value])
@@ -275,7 +275,7 @@ test('the host refreshes printable key labels and stops watching when sharing en
     delete navigator.keyboard
     delete navigator.mediaDevices
   })
-  const { remotePeer } = await import('../../client/components/electerm-remote/peer.js')
+  const { remotePeer } = await import('../../client/components/electerm-remote/peer.ts')
   const peer = remotePeer(() => {})
   t.after(() => peer.close())
   await notify({ id, type: 'authenticated', value: { viewer: '127.0.0.1', sdp: 'offer' } })
@@ -288,4 +288,33 @@ test('the host refreshes printable key labels and stops watching when sharing en
   keyboard.dispatchEvent(new Event('layoutchange'))
   window.dispatchEvent(new Event('focus'))
   assert.equal(keyboard.getLayoutMap.mock.callCount(), 2)
+})
+
+test('a text port remains part of a server address and is never coerced into a LAN destination', async t => {
+  const requests = []
+  const closes = []
+  global.window = {
+    store: { remoteSessions: [] },
+    crypto: { randomUUID: () => 'viewer' },
+    api: { onRemoteDesktop: () => () => {} },
+    pre: { runGlobalAsync: async (...args) => requests.push(args) },
+    RTCPeerConnection: class {
+      addTransceiver () {}
+      createDataChannel () { return {} }
+      close () {}
+    }
+  }
+  t.after(() => { delete global.window })
+  const { remotePeer } = await import('../../client/components/electerm-remote/peer.ts')
+  const viewer = () => remotePeer((step, value) => {
+    if (step === 'closed') closes.push(value)
+  }, {})
+  await viewer().connect('127.0.0.1', '7443', 'test')
+  assert.match(closes[0], /port between 1 and 65535/)
+  const internet = viewer()
+  await internet.connect('relay.test', '0443', 'test', 'ab'.repeat(16))
+  internet.close()
+  const connects = requests.filter(args => args.includes('connect'))
+  assert.equal(connects.length, 1)
+  assert.equal(connects[0].at(-1).server, 'relay.test:0443')
 })

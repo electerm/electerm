@@ -5,6 +5,7 @@ const { randomInt } = require('node:crypto')
 const { once } = require('node:events')
 const fs = require('node:fs')
 const http = require('node:http')
+const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
@@ -247,6 +248,25 @@ test('desktop control, shells, SFTP and downloads work with network WebSockets b
     await expect(page.locator('.file-edit-form textarea')).toHaveValue('draft')
     expect(await page.evaluate(id => window.store.moveTabToNewWindow(id), shared)).toBe(false)
     await expect(page.locator('.file-edit-form textarea')).toHaveValue('draft')
+    // Search treats punctuation literally. A shorter edit must not leave
+    // the selection past the last match or steal focus from the editor.
+    const editorText = page.locator('.file-edit-form textarea')
+    const search = page.locator('.file-edit-form .simple-editor-search')
+    const counter = search.locator('b')
+    await editorText.fill('Draft. draft! DRAFT.')
+    await search.locator('input').fill('draft.')
+    await expect(counter).toHaveText('1/2')
+    await search.locator('.anticon-arrow-down').click()
+    await expect(counter).toHaveText('2/2')
+    await expect.poll(() => editorText.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe('DRAFT.')
+    await editorText.fill('draft.')
+    await expect(counter).toHaveText('1/1')
+    await expect(editorText).toBeFocused()
+    await search.locator('.anticon-arrow-up').click()
+    await expect.poll(() => editorText.evaluate(el => el.selectionStart)).toBe(0)
+    await editorText.fill('draft')
+    await expect(counter).toHaveText('0/0')
+
     // Closing the dialog doesn't complete a pending save. Open also
     // downloads outside the transfer queue. Hold each operation in turn.
     for (const method of ['writeFile', 'openWithDefaultApp']) {
@@ -612,6 +632,46 @@ test('VNC exchanges the RFB greeting through the global proxy', async () => {
     await app?.close()
     for (const socket of sockets) socket.destroy()
     proxy.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('SPICE sends a link header on demand and the remote viewer waits for input', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-graphics-'))
+  const sockets = new Set()
+  let header = ''
+  const server = net.createServer(socket => {
+    sockets.add(socket)
+    socket.on('error', () => {})
+    socket.on('data', bytes => {
+      header = (header + bytes.toString('ascii', 0, 4)).slice(0, 4)
+    })
+  })
+  let app
+  try {
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    app = await electron.launch(isolatedAppOptions(root))
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
+    await page.evaluate(() => {
+      window.store.addTab({ type: 'electerm-remote', host: '127.0.0.1' })
+    })
+    await expect(page.locator('.session-current .remote-wait input')).toBeVisible()
+    expect(await page.evaluate(() => !!(window.novnc || window.spiceHtml5))).toBe(false)
+    await page.evaluate(port => {
+      window.store.addTab({ type: 'spice', host: '127.0.0.1', port })
+    }, server.address().port)
+    // This listener reads only the link header. The mount has no size until
+    // a server supplies a display surface.
+    await expect(page.locator('.session-current .spice-session-wrap')).toBeVisible()
+    await expect(page.locator('.session-current .spice-session-mount')).toBeAttached()
+    await expect.poll(() => header, { timeout: 15000 }).toBe('REDQ')
+    expect(await page.evaluate(() => !!window.novnc)).toBe(false)
+  } finally {
+    await app?.close()
+    for (const socket of sockets) socket.destroy()
+    server.close()
     fs.rmSync(root, { recursive: true, force: true })
   }
 })

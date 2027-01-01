@@ -15,7 +15,7 @@ module.exports = function rendererAssets (manifest) {
     for (const file of chunk.css || []) styles.add(file)
   }
 
-  visit('src/client/entry/basic.js')
-  visit('src/client/entry/electerm.jsx')
+  visit('src/client/entry/basic.ts')
+  visit('src/client/entry/electerm.tsx')
   return { preloadChunks, styles: [...styles] }
 }

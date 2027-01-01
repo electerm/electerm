@@ -96,7 +96,7 @@ describe('serial event', () => {
   })
 
   test('serial options support both terminal decoding and server encoding', async () => {
-    const { serialEncodes, serialEncoding } = await import('../../client/components/bookmark-form/common/encodes.js')
+    const { serialEncodes, serialEncoding } = await import('../../client/components/bookmark-form/common/encodes.ts')
     const iconv = require('iconv-lite')
     for (const label of serialEncodes) {
       assert.ok(iconv.encodingExists(label), label)
@@ -110,6 +110,10 @@ describe('serial event', () => {
     assert.equal(serialEncoding('gb18030'), 'gb18030')
     assert.equal(serialEncoding(), 'utf-8')
     assert.equal(serialEncoding('unsupported'), 'utf-8')
+    assert.equal(serialEncoding('unsupported', null), null)
+    assert.equal(serialEncoding('utf-16le', null), null)
+    assert.equal(serialEncoding(' shift_jis ', null), 'shift-jis')
+    assert.equal(serialEncoding(12, 'gbk'), 'gbk')
   })
 
   test('serial logs decode split text and reset the decoder on a live encoding change', async t => {

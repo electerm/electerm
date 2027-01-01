@@ -97,6 +97,7 @@ const STEP = {
  * this list in step with the waits in the tests.
  */
 const STEP_SEQUENCE = [
+  STEP.boot, // opt in to diagnostics and reload within one boot budget
   STEP.boot, STEP.terminal, // waitForTerminal
   STEP.activation, // visible terminal settles on WEBGL_ACTIVE
   STEP.state, // the WEBGL_ACTIVE record is observed
@@ -134,14 +135,19 @@ const DOM_FALLBACK_MARKER = 'dom-fallback-marker'
  * coincide in a single-pane layout. So no lookup below keys off either class:
  * every "the terminal the user can actually see" read goes through this one
  * predicate, which is the app's own visibility test (clientWidth/clientHeight
- * > 0, mixins/term-resize.js isElementVisible()). A multi-pane layout can then
+ * > 0, mixins/term-resize.ts isElementVisible()). A multi-pane layout can then
  * never make two lookups disagree about which terminal is visible.
  */
 const VISIBLE_WRAP_SRC = "[...document.querySelectorAll('.term-wrap')]" +
   '.find(el => el.clientWidth > 0 && el.clientHeight > 0) || null'
 
 /** Collect every `[terminal-render] {json}` line the renderer logs. */
-function collectRenderRecords (page) {
+async function collectRenderRecords (page) {
+  // Production reads the opt-in once when the renderer module loads. Enable
+  // it only in this launch's disposable profile, before the observed reload.
+  const deadline = Date.now() + STEP.boot
+  await page.waitForFunction(() => !!window.store, null, { timeout: STEP.boot })
+  await page.evaluate(() => window.localStorage.setItem('electermRenderDebug', '1'))
   const records = []
   page.on('console', msg => {
     const text = msg.text()
@@ -155,6 +161,8 @@ function collectRenderRecords (page) {
       records.push({ seq: -1, event: 'unparsable-log-line', raw: text.slice(at) })
     }
   })
+  // Playwright treats a zero timeout as unlimited.
+  await page.reload({ timeout: Math.max(1, deadline - Date.now()) })
   return records
 }
 
@@ -539,7 +547,7 @@ test('keeps WebGL only on visible terminals and releases it when a terminal is h
   let originalRendererType = null
   try {
     page = await app.firstWindow()
-    const records = collectRenderRecords(page)
+    const records = await collectRenderRecords(page)
     await waitForTerminal(page)
 
     originalRendererType = (await probe(page)).rendererType
@@ -794,7 +802,7 @@ test('keeps WebGL only on visible terminals and releases it when a terminal is h
     // dom-fallback-activated`), which the lifecycle design superseded.
     //
     // Do not "fix" this assertion back to the sketch's order, and do not move
-    // the trip earlier in mixins/term-theme.js to match it. fallback(...,
+    // the trip earlier in mixins/term-theme.ts to match it. fallback(...,
     // { releaseContext: false }) must complete first: the breaker broadcasts
     // synchronously, so tripping earlier triggers this very terminal's own
     // circuit subscription (terminal.jsx subscribeWebglCircuit) ->
@@ -909,7 +917,7 @@ test('falls back to DOM when the webgl addon can not be loaded, without tripping
   let originalRendererType = null
   try {
     page = await app.firstWindow()
-    const records = collectRenderRecords(page)
+    const records = await collectRenderRecords(page)
 
     // The addon is a lazily imported chunk served over http from the app's own
     // local server, so aborting the request makes the dynamic import reject —

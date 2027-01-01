@@ -1,8 +1,8 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const loadRunner = () => import('../../client/components/terminal/automation/step-runner.js')
-const loadWatch = () => import('../../client/components/terminal/automation/output-watch.js')
+const loadRunner = () => import('../../client/components/terminal/automation/step-runner.ts')
+const loadWatch = () => import('../../client/components/terminal/automation/output-watch.ts')
 const loadSteps = () => import('../../client/common/quick-command-steps.ts')
 
 const tick = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms))

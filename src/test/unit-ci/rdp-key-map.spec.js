@@ -4,7 +4,7 @@ const assert = require('node:assert/strict')
 let getScancode
 
 before(async () => {
-  const mod = await import('../../client/components/rdp/code-scan.js')
+  const mod = await import('../../client/components/rdp/code-scan.ts')
   getScancode = mod.getScancode
 })
 

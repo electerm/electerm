@@ -381,7 +381,7 @@ describe('declarative widget (styles only, no server script)', () => {
   })
 })
 
-// What the widgets panel mirrors into the renderer (store/widgets.js). It used
+// What the widgets panel mirrors into the renderer (store/widgets.ts). It used
 // to build that list by hand from each run result, so a reloaded window showed
 // nothing as running while the instances were still alive.
 describe('listWidgetInstances', () => {

@@ -259,3 +259,52 @@ test('mobile panels mount on demand and preserve unvisited fields and drafts', a
     await app.close()
   }
 })
+
+test('the history dialog saves a snapshot and falls back when its selected group disappears', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && !window.store.initLoadingData)
+    await page.evaluate(() => {
+      const { store } = window
+      store.bookmarkGroups.push({ id: 71, title: 'Transient group', bookmarkIds: [] })
+      store.history.unshift({
+        id: 'source',
+        time: Date.now(),
+        tab: { type: 'ssh', host: 'fixture.example', category: 71, parentId: 'old-tab' }
+      })
+      store.setOpenedSideBar('bookmarks')
+      store.handleSidebarPanelTab('history')
+    })
+    const row = page.locator('.sidebar-panel-history .item-list-unit').filter({ hasText: 'fixture.example' })
+    await row.hover()
+    await row.locator('.list-item-bookmark').click()
+    const modal = page.locator('.bookmark-from-history-modal')
+    await modal.locator('.ant-select').click()
+    const option = page.locator('.ant-select-dropdown:visible').getByText('Transient group')
+    await expect(option).toBeVisible()
+    // A delayed terminal startup must not dismiss the picker mid-selection.
+    await page.locator('.xterm-helper-textarea').first().evaluate(input => input.focus())
+    await expect(modal.getByRole('combobox')).toBeFocused()
+    await option.click()
+    await expect(modal).toContainText('Transient group')
+    await page.evaluate(() => {
+      const { store } = window
+      store.bookmarkGroups.splice(store.bookmarkGroups.findIndex(group => group.id === 71), 1)
+      store.history.find(item => item.id === 'source').tab.host = 'changed.example'
+    })
+    await page.locator('.custom-modal-footer-buttons .ant-btn-primary').click()
+    await expect(modal).toHaveCount(0)
+    const saved = await page.evaluate(() => {
+      const { store } = window
+      const item = store.bookmarks.find(bookmark => bookmark.host === 'fixture.example')
+      const group = store.bookmarkGroups.find(group => group.id === 'default')
+      return { item, member: group?.bookmarkIds.includes(item?.id) }
+    })
+    expect(saved.member).toBe(true)
+    expect(saved.item).not.toHaveProperty('category')
+    expect(saved.item).not.toHaveProperty('parentId')
+  } finally {
+    await app.close()
+  }
+})

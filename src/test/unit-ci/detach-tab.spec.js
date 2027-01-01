@@ -1,7 +1,7 @@
 const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
 
-const loadModule = () => import('../../client/components/tabs/detach-tab.js')
+const loadModule = () => import('../../client/components/tabs/detach-tab.ts')
 
 const bounds = { x: 100, y: 80, width: 1000, height: 700 }
 

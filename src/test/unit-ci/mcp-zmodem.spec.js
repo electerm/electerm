@@ -8,9 +8,9 @@ let zmodemCommand, prepareZmodem, startZmodem, TransferClientBase
 before(async () => {
   global.window = {}
   const stubs = {
-    '../components/terminal/idle-shell.js': 'export const getIdleShellType = async () => window.shell',
+    '../components/terminal/idle-shell.ts': 'export const getIdleShellType = async () => window.shell',
     '../../common/choose-save-folder.ts': 'export const chooseSaveDirectory = async () => "manual"',
-    '../sftp/file-read.js': 'export const getLocalFileInfo = async () => ({})'
+    '../sftp/file-read.ts': 'export const getLocalFileInfo = async () => ({})'
   }
   const hook = registerHooks({
     resolve (name, context, next) {
@@ -19,8 +19,8 @@ before(async () => {
     }
   })
   try {
-    ;({ zmodemCommand, prepareZmodem, startZmodem } = await import('../../client/store/mcp-zmodem.js'))
-    ;({ TransferClientBase } = await import('../../client/components/terminal/transfer-client-base.js'))
+    ;({ zmodemCommand, prepareZmodem, startZmodem } = await import('../../client/store/mcp-zmodem.ts'))
+    ;({ TransferClientBase } = await import('../../client/components/terminal/transfer-client-base.ts'))
   } finally {
     hook.deregister()
   }

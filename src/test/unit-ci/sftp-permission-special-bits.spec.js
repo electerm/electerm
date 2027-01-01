@@ -5,7 +5,7 @@ const { build } = require('rolldown')
 
 // Bundle one component of the file panel, keeping the permission conversion.
 async function compile (name) {
-  const input = require.resolve(`../../client/components/sftp/${name}.jsx`)
+  const input = require.resolve(`../../client/components/sftp/${name}.tsx`)
   const real = /mode2permission|parse-int10/
   const { output } = await build({ input, external: id => id !== input && !real.test(id), write: false, output: { format: 'cjs' } })
   return output[0].code
@@ -64,6 +64,12 @@ async function submit ({ mode, isDirectory }, clicks = []) {
 
 test('a shared folder keeps its setgid bit when the group gets write access', async () => {
   assert.equal(await submit({ mode: 0o42755, isDirectory: true }, [['group', 'write']]), '2775')
+})
+
+test('a missing mode cannot be saved as 000, while explicit zero and octal modes are editable', async () => {
+  assert.equal(await submit({ mode: undefined, isDirectory: true }), undefined)
+  assert.equal(await submit({ mode: 0, isDirectory: false }), '000')
+  assert.equal(await submit({ mode: '2755', isDirectory: true }, [['group', 'write']]), '2775')
 })
 
 test('saving a folder unchanged keeps setuid, setgid and sticky', async () => {

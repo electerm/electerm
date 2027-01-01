@@ -112,8 +112,12 @@ test('an unanswered MFA prompt closes itself and stops the reconnect loop', asyn
     }, { port: server.port, user: USER, password: PASSWORD })
 
     await page.waitForSelector(trustModal, { timeout: 30000 })
+    const instructions = await page.locator(`${trustModal} pre`).allTextContents()
+    assert.match(instructions[0], /authenticity of host/)
+    assert.ok(instructions.some(note => note.startsWith('Fingerprint: ')))
     await page.click('.custom-modal-wrap button:has-text("Trust and Save")')
     await page.waitForSelector(mfaModal, { timeout: 30000 })
+    assert.equal(await page.locator(`${mfaModal} pre`).textContent(), 'otp round')
     await page.fill(`${mfaModal} input`, OTP)
     await page.click(`${mfaModal} button[type=submit]`)
     await page.waitForSelector(mfaModal, { state: 'detached', timeout: 15000 })

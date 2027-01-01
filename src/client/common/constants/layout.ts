@@ -84,3 +84,7 @@ export const splitConfig = {
     handle: 2
   }
 } as const satisfies Record<SplitLayout, { children: number, handle: number }>
+
+export function isSplitLayout (value: unknown): value is SplitLayout {
+  return typeof value === 'string' && Object.hasOwn(splitConfig, value)
+}

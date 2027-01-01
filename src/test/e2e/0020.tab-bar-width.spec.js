@@ -176,3 +176,47 @@ test('horizontal gestures and session list scrolling stay native', async () => {
     await app.close()
   }
 })
+
+test('tab and session list labels follow title settings and search', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    await page.evaluate(() => {
+      const { store } = window
+      store.setConfig({ disableTabIndex: true, hideIP: false, onlyShowTitleInTab: false })
+      // Give an already running local terminal a host label without opening a connection.
+      store.updateTab(store.activeTabId, { type: 'local', title: 'Archive', host: '127.0.0.1', port: 1234 })
+      for (let i = 0; i < 3; i++) store.addTab()
+    })
+    const pane = page.locator('.layout-item.v1')
+    await pane.evaluate(el => { el.style.width = '500px' })
+    const list = pane.locator('.session-list-trigger')
+    const rows = page.locator('.session-list-title')
+    const search = page.locator('.session-list input')
+    const checkLabels = async title => {
+      await expect(pane.locator('.tab-title-text').first()).toHaveText(title)
+      await expect(rows.first()).toHaveText(`● ${title}`)
+    }
+
+    await list.click()
+    await checkLabels('[local]Archive - 127.0.0.1:1234')
+    await page.evaluate(() => window.store.setConfig({ hideIP: true }))
+    await checkLabels('[local]Archive - 127.0.*.*:1234')
+    await search.fill('127.0.0.1')
+    await expect(rows).toHaveCount(0)
+    await search.fill('archive')
+    await expect(rows).toHaveCount(1)
+    await page.evaluate(() => window.store.setConfig({ onlyShowTitleInTab: true }))
+    await checkLabels('[local]Archive')
+
+    await list.click()
+    await expect(search).toBeHidden()
+    await page.evaluate(() => window.store.setConfig({ onlyShowTitleInTab: false }))
+    await list.click()
+    await expect(rows).toHaveCount(4)
+    await checkLabels('[local]Archive - 127.0.*.*:1234')
+  } finally {
+    await app.close()
+  }
+})

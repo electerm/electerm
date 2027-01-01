@@ -1,11 +1,75 @@
 import type { Overlay, Without } from './overlay'
 import deepCopy from 'json-deep-copy'
 import type { DataId, Identified } from '../common/bookmark-types'
+import type { FileAction, fileOperationsMap, typeMap } from '../common/constants/transfer'
+
+export type TransferTab = 'transfer' | 'history'
+export type Side = keyof typeof typeMap
 
 interface TransferPanes {
   tabId?: DataId | null
   localTabId?: DataId | null
   targetTabId?: DataId | null
+}
+
+export interface TransferFile {
+  id?: DataId
+  type?: Side
+  path?: string
+  name?: string
+  size?: number
+  mode?: number | string
+  modifyTime?: number | null
+  rawModifyTime?: string
+  isDirectory?: boolean
+  isSymbolicLink?: boolean
+  host?: string
+  tabType?: string
+  tabId?: DataId
+  title?: string
+}
+
+// The conflict dialog fans out skipAll as one skip decision per row.
+export type TransferDecision = Exclude<FileAction, 'skipAll'>
+
+export interface FileTransfer extends Identified, TransferPanes {
+  tabId: DataId
+  host?: string
+  title?: string
+  tabType?: string
+  typeFrom: Side
+  typeTo: Side
+  fromPath: string
+  toPath: string
+  fromPathReal?: string
+  toPathReal?: string
+  fromFile?: TransferFile
+  toFile?: TransferFile
+  operation?: keyof typeof fileOperationsMap | ''
+  resolvePolicy?: TransferDecision
+  transferBatch?: DataId
+  remote2remoteStep?: 1 | 2
+  remote2remoteId?: DataId
+  originalId?: DataId
+  next?: Identified | null
+  inited?: boolean
+  pausing?: boolean
+  error?: string
+  status?: 'active' | 'exception'
+  startTime?: number
+  speed?: string
+  transferred?: number
+  passedTime?: string
+  // Folder progress has no total or ETA until all entries have been scanned.
+  totalBytes?: number | null
+  percent?: number | null
+  leftTime?: string | null
+  leftTimeInt?: number | null
+}
+
+export interface TransferHistory extends FileTransfer {
+  finishTime: number
+  size?: number
 }
 
 interface Completed {

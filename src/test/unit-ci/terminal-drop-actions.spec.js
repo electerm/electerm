@@ -7,7 +7,7 @@ before(async () => {
   global.window = { pre: {}, api: { openDialog: async () => [] } }
   const stubs = {
     '../../common/message': 'export default { warning: m => window.notices.push(m), error: m => window.notices.push(m) }',
-    '../sftp/file-read.js': 'export const getLocalFileInfo = async path => window.stat(path)',
+    '../sftp/file-read.ts': 'export const getLocalFileInfo = async path => window.stat(path)',
     '../components/sftp/file-read': 'export const getFolderFromFilePath = () => ({})'
   }
   const hook = registerHooks({
@@ -17,10 +17,10 @@ before(async () => {
     }
   })
   try {
-    fileDropMixin = (await import('../../client/components/terminal/mixins/term-file-drop.js')).fileDropMixin
+    fileDropMixin = (await import('../../client/components/terminal/mixins/term-file-drop.ts')).fileDropMixin
     window.stat = () => ({})
-    XmodemClient = (await import('../../client/components/terminal/xmodem-client.js')).XmodemClient
-    TransferClientBase = (await import('../../client/components/terminal/transfer-client-base.js')).TransferClientBase
+    XmodemClient = (await import('../../client/components/terminal/xmodem-client.ts')).XmodemClient
+    TransferClientBase = (await import('../../client/components/terminal/transfer-client-base.ts')).TransferClientBase
   } finally {
     hook.deregister()
   }

@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 async function load () {
-  return import('../../client/components/layout/layout-splits.js')
+  return import('../../client/components/layout/layout-splits.ts')
 }
 
 const layouts = ['c1', 'c2', 'c3', 'r2', 'r3', 'c2x2', 'c1r2', 'r1c2']
@@ -32,7 +32,7 @@ test('default splits keep the even geometry the layouts had before resizing', as
 
 test('the layout menu uses the first top bar with room after the traffic lights', async () => {
   const { getTabBarLayout } = await load()
-  const { default: layoutAlg } = await import('../../client/components/layout/layout-alg.js')
+  const { default: layoutAlg } = await import('../../client/components/layout/layout-alg.ts')
   const { wrapStyles } = layoutAlg('c3', 200, 600)
   const bars = getTabBarLayout(wrapStyles, { left: 0, width: 200 }, 72)
   assert.deepEqual(bars.map(b => b.showLayoutMenu), [false, true, false])
@@ -140,8 +140,8 @@ test('persisted fractions are validated before use', async () => {
 
 test('styles and terminal sizes are derived from the same rects', async () => {
   const { getPaneRects } = await load()
-  const { default: layoutAlg } = await import('../../client/components/layout/layout-alg.js')
-  const { default: calcSessionSize } = await import('../../client/components/layout/session-size-alg.js')
+  const { default: layoutAlg } = await import('../../client/components/layout/layout-alg.ts')
+  const { default: calcSessionSize, sessionSizes } = await import('../../client/components/layout/session-size-alg.ts')
   const w = 1280
   const h = 720
   for (const layout of layouts) {
@@ -149,6 +149,8 @@ test('styles and terminal sizes are derived from the same rects', async () => {
     const rects = getPaneRects(layout, w, h, splits)
     const { wrapStyles, handleStyles } = layoutAlg(layout, w, h, splits)
     const sizes = calcSessionSize(layout, w, h, splits)
+    assert.deepEqual(layoutAlg(layout, w, h, splits, rects), { wrapStyles, handleStyles })
+    assert.deepEqual(sessionSizes(rects), sizes)
     rects.forEach((r, i) => {
       assert.deepEqual(sizes[i], { width: r.width, height: r.height }, layout)
       assert.equal(wrapStyles[i].left, r.left, layout)
@@ -158,4 +160,20 @@ test('styles and terminal sizes are derived from the same rects', async () => {
     })
     assert.equal(handleStyles.length, handleCounts[layout], layout)
   }
+})
+
+test('stale and inherited layout names fall back to a single pane', async () => {
+  const { getDefaultSplits, getPaneRects, getSplitAxes } = await load()
+  for (const name of ['stale', 'constructor', '__proto__']) {
+    assert.deepEqual(getSplitAxes(name), [])
+    assert.deepEqual(getDefaultSplits(name), [])
+    assert.deepEqual(getPaneRects(name, 1000, 600), getPaneRects('c1', 1000, 600))
+  }
+})
+
+test('pixel styles preserve CSS units and zero and leave the source dimensions intact', async () => {
+  const { default: pixed } = await import('../../client/components/layout/pixed.ts')
+  const input = Object.freeze({ left: 0, width: '12.5', top: -2, right: '50%', height: 'auto' })
+  assert.deepEqual(pixed(input), { left: '0px', width: '12.5px', top: '-2px', right: '50%', height: 'auto' })
+  assert.deepEqual(pixed(), {})
 })

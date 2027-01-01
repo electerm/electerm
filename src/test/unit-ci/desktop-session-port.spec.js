@@ -16,7 +16,7 @@ if (typeof globalThis.CloseEvent === 'undefined') {
 }
 
 async function desktop (route = 'terminals') {
-  const { installSessionPort } = await import('../../client/entry/session-port.js')
+  const { installSessionPort } = await import('../../client/entry/session-port.ts')
   const win = new EventTarget()
   const requests = []
   Object.assign(win, {
@@ -56,11 +56,13 @@ async function desktop (route = 'terminals') {
 }
 
 test('web sessions keep their own connection URL and desktop requires a capability', async t => {
-  const { ownSession, openTerminalSocket } = await import('../../client/components/terminal/terminal-transport.js')
+  const { ownSession, openTerminalSocket } = await import('../../client/components/terminal/terminal-transport.ts')
   const host = { openSessionSocket: t.mock.fn(() => 'ipc'), releaseSession: t.mock.fn(async () => {}) }
   const getUrl = t.mock.fn(port => 'wss://host.example/base/terminals/tab?port=' + port)
   const session = { pid: 'pid', attachToken: 'secret' }
   assert.throws(() => ownSession({ port: 99 }, host), /Desktop session unavailable/)
+  assert.throws(() => openTerminalSocket({ pid: 'pid' }, host, getUrl), /Desktop session unavailable/)
+  assert.equal(host.openSessionSocket.mock.callCount(), 0)
   const controller = new AbortController()
   assert.equal(ownSession(session, host, controller.signal), session)
   assert.equal(openTerminalSocket(session, host, getUrl), 'ipc')

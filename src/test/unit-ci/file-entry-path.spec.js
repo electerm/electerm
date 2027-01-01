@@ -1,7 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const paths = import('../../client/common/resolve.ts')
-const rows = import('../../client/components/sftp/file-read.js')
+const rows = import('../../client/components/sftp/file-read.ts')
 
 function localSeparator (t, sep) {
   global.window = { pre: { sep } }
@@ -75,7 +75,7 @@ test('create and rename accept absolute destinations and preserve literal basena
 
 test('only complete SFTP drive components select a Windows terminal path', async () => {
   const { sftpPathForTerminal } = await import('../../client/common/normalize-remote-path.ts')
-  const { createCdCommand } = await import('../../client/components/terminal/ssh-reload-state.js')
+  const { createCdCommand } = await import('../../client/components/terminal/ssh-reload-state.ts')
   for (const path of ['/C:docs', '/C:\\notes', '/srv/\\\\notes']) {
     assert.equal(createCdCommand(sftpPathForTerminal(path), { remote: true }), "cd '" + path + "'")
   }

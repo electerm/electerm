@@ -1,7 +1,7 @@
 import { pickBy } from 'lodash-es'
 import deepCopy from 'json-deep-copy'
 import { connectionMap } from '../common/constants/connection.ts'
-import { resolveSshAuth } from '../common/ssh-auth-fields.js'
+import { resolveSshAuth } from '../common/ssh-auth-fields.ts'
 import type { DataId } from '../common/bookmark-types'
 import type { SessionFields } from './session-types'
 
@@ -31,11 +31,22 @@ export interface Endpoint extends SessionFields, Record<string, unknown> {
   identitiesOnly?: boolean
   discoverSshKeysWithPassword?: boolean
   usePasswordManager?: boolean
+  domain?: string
+  nla?: boolean
   nativeRdp?: boolean
   viewOnly?: boolean
   qualityLevel?: number
+  compressionLevel?: number
+  clipViewport?: boolean
+  scaleViewport?: boolean
+  shared?: boolean
+  showDotCursor?: boolean
   connectionHoppings?: readonly Endpoint[]
 }
+
+// Explicitly mark each optional field as unchecked. A string index signature
+// alone is structurally assignable to Endpoint, including its optional host.
+export type UncheckedEndpoint = { [K in keyof Endpoint as K]?: unknown }
 
 export type Profile = Endpoint & {
   id: DataId

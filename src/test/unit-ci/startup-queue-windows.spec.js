@@ -8,7 +8,7 @@ global.window = {
   initFolder: ''
 }
 
-const loadCommands = () => import('../../client/components/terminal/ssh-reload-state.js')
+const loadCommands = () => import('../../client/components/terminal/ssh-reload-state.ts')
 
 const tick = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -42,7 +42,7 @@ const runQueue = async ({
   args,
   tab: tabOverrides
 }) => {
-  const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
+  const { StartupQueue } = await import('../../client/components/terminal/startup-queue.ts')
   const sent = []
   const local = !remote
   // `cwd` is the far side's directory on a remote tab and the local one on a
@@ -216,7 +216,7 @@ describe('Windows startup directory', () => {
   })
 
   test('PowerShell on legacy Windows waits for a prompt without injecting a hook', async () => {
-    const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
+    const { StartupQueue } = await import('../../client/components/terminal/startup-queue.ts')
     for (const args of [[], ['-File', 'C:\\setup.ps1']]) {
       const sent = []
       const queue = new StartupQueue({

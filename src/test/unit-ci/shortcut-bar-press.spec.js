@@ -18,7 +18,7 @@ const assert = require('node:assert/strict')
 
 const load = async () => {
   const m = await import(
-    '../../client/components/terminal/shortcut-bar-press.js'
+    '../../client/components/terminal/shortcut-bar-press.ts'
   )
   return m
 }

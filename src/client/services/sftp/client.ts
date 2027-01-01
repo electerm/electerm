@@ -26,19 +26,26 @@ class Sftp {
     this.id = id
     this.terminalId = terminalId
     this.port = port
-    if (resumeFtpId) {
-      const uid = generate()
-      this.account = await new Promise<SftpAccount | undefined>((resolve, reject) => {
-        ws.once<SftpAccount>(reply => resolve(reply.data), uid, reject)
-        ws.s({ action: 'ftp-resume', uid })
-      })
-    } else {
-      ws.s({
-        action: 'sftp-new',
-        id,
-        type: this.type,
-        terminalId
-      })
+    try {
+      if (resumeFtpId) {
+        const uid = generate()
+        this.account = await new Promise<SftpAccount | undefined>((resolve, reject) => {
+          Promise.resolve(ws.once<SftpAccount>(reply => resolve(reply.data), uid, reject)).catch(reject)
+          ws.s({ action: 'ftp-resume', uid })
+        })
+      } else {
+        ws.s({
+          action: 'sftp-new',
+          id,
+          type: this.type,
+          terminalId
+        })
+      }
+    } catch (error) {
+      // No client is returned on an initialization failure. Release this
+      // channel before the pane can retry attaching to the same session.
+      ws.close()
+      throw error
     }
 
     const checkMoving = () => {
@@ -48,13 +55,14 @@ class Sftp {
       checkMoving()
       const uid = func + ':' + generate()
       ws.s({ action: 'sftp-func', id, uid, func, args, terminalId, type: this.type })
-      ws.once<ReturnType<SftpCommands[typeof func]>>(({ data, error }) => {
+      const listening = ws.once<ReturnType<SftpCommands[typeof func]>>(({ data, error }) => {
         if (error) {
           console.debug('sftp error', error.message)
           return reject(new Error(error.message))
         }
         resolve(data)
       }, uid, reject)
+      Promise.resolve(listening).catch(reject)
     })
     const transfer = async (type: TransferDirection, options: TransferOptions) => {
       checkMoving()

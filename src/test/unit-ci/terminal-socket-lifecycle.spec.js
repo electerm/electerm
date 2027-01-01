@@ -1,9 +1,9 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { bindTerminalSocket, installSocketSender, listenForSessionStatus } = require('../../client/components/terminal/terminal-socket-events.js')
-const { scheduleReconnect, cancelReconnect } = require('../../client/components/terminal/terminal-reconnect.js')
-const { markNeedsInteractiveInput, clearNeedsInteractiveInput } = require('../../client/components/terminal/interactive-prompt-state.js')
-const { releaseUnusedSession } = require('../../client/components/terminal/terminal-transport.js')
+const { bindTerminalSocket, installSocketSender, listenForSessionStatus } = require('../../client/components/terminal/terminal-socket-events.ts')
+const { scheduleReconnect, cancelReconnect } = require('../../client/components/terminal/terminal-reconnect.ts')
+const { markNeedsInteractiveInput, clearNeedsInteractiveInput } = require('../../client/components/terminal/interactive-prompt-state.ts')
+const { releaseUnusedSession } = require('../../client/components/terminal/terminal-transport.ts')
 
 test('input held for the next prompt broadcasts once, independently of control replies', () => {
   const sent = []
@@ -54,8 +54,21 @@ test('session status accepts live cwd changes and normalizes the exit report bef
   receive('{"action":"session-exit","known":true,"code":0}')
   pane.socket = {}
   receive('{"action":"local-cwd","cwd":"/stale"}')
+  receive('{"action":"session-exit","known":true,"code":1}')
   assert.deepEqual(updates, ['/new'])
   assert.deepEqual(pane.sessionExit, { known: true, code: 0, signal: null })
+})
+
+test('a numeric PTY signal keeps a tab open even with exit code zero', () => {
+  const { decideSessionEnd } = require('../../client/components/terminal/session-end.ts')
+  const socket = new EventTarget()
+  const pane = { socket }
+  listenForSessionStatus(pane, socket)
+  socket.dispatchEvent(new MessageEvent('message', {
+    data: JSON.stringify({ action: 'session-exit', known: true, code: 0, signal: 9 })
+  }))
+  assert.equal(pane.sessionExit.signal, 9)
+  assert.deepEqual(decideSessionEnd({ exitStatus: pane.sessionExit }), { close: false, reason: 'signalled' })
 })
 
 test('a socket replaced during lazy addon loading never starts its queue', async () => {

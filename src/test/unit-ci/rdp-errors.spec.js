@@ -21,11 +21,11 @@ let negotiationText
 let logonSettings
 
 before(async () => {
-  const mod = await import('../../client/components/rdp/rdp-errors.js')
+  const mod = await import('../../client/components/rdp/rdp-errors.ts')
   getRDCleanPathDetails = mod.getRDCleanPathDetails
   rdCleanPathText = mod.rdCleanPathText
   negotiationText = mod.negotiationText
-  const logon = await import('../../client/components/rdp/rdp-logon.js')
+  const logon = await import('../../client/components/rdp/rdp-logon.ts')
   logonSettings = logon.logonSettings
 })
 

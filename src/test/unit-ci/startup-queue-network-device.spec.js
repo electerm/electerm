@@ -7,7 +7,7 @@ global.window = {
   initFolder: ''
 }
 
-const loadQueue = () => import('../../client/components/terminal/startup-queue.js')
+const loadQueue = () => import('../../client/components/terminal/startup-queue.ts')
 
 const makeAddon = (startupOutput = '', { autoEnd = false } = {}) => {
   const addon = {

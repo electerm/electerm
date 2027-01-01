@@ -7,7 +7,7 @@ global.window = {}
 // row/cursor checks and per-connection cache go through the production path.
 const hook = registerHooks({
   resolve (specifier, context, nextResolve) {
-    if (specifier === './terminal-apis.js') {
+    if (specifier === './terminal-apis.ts') {
       return {
         url: 'data:text/javascript,export const execCmd = (...args) => window.probe(...args); export const runCmd = (...args) => window.startupProbe(...args)',
         shortCircuit: true
@@ -16,7 +16,7 @@ const hook = registerHooks({
     return nextResolve(specifier, context)
   }
 })
-const moduleReady = import('../../client/components/terminal/idle-shell.js').finally(() => hook.deregister())
+const moduleReady = import('../../client/components/terminal/idle-shell.ts').finally(() => hook.deregister())
 
 function attach (shell, prompt, ssh = false) {
   const buffer = {
@@ -52,7 +52,7 @@ for (const transport of ['ssh', 'telnet', 'serial']) {
   for (const prompt of prompts) {
     test(`queued ${transport} input resumes at ${prompt.trim()} after authentication`, async () => {
       const { getIdleShellType, hasStartupPrompt } = await moduleReady
-      const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
+      const { StartupQueue } = await import('../../client/components/terminal/startup-queue.ts')
       const session = attach('/bin/bash', 'Password: ', true)
       const addon = session.attachAddon
       window.probe = () => ({ exitCode: 0, stdout: '/bin/bash\n' })
@@ -89,8 +89,8 @@ for (const transport of ['ssh', 'telnet', 'serial']) {
 test('Ctrl+C restores manual input at an unrecognized prompt without replaying startup', async t => {
   const { hasStartupPrompt } = await moduleReady
   const { Terminal } = require('@xterm/headless')
-  const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
-  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+  const { StartupQueue } = await import('../../client/components/terminal/startup-queue.ts')
+  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.ts')
   global.document = { hidden: true }
   window.store = { triggerResize () {} }
   const session = attach('/bin/zsh', '')
@@ -182,9 +182,9 @@ test('a move preserves a tracked idle prompt without marking a submitted command
   const { getIdleShellType } = await moduleReady
   const { Terminal } = require('@xterm/headless')
   const { SerializeAddon } = require('@xterm/addon-serialize')
-  const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.js')
-  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
-  const { serializeForMove, restoreMovedScreen } = await import('../../client/components/terminal/terminal-move.js')
+  const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.ts')
+  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.ts')
+  const { serializeForMove, restoreMovedScreen } = await import('../../client/components/terminal/terminal-move.ts')
   const create = () => {
     const session = attach('/bin/bash', '')
     const term = session.term = new Terminal({ allowProposedApi: true })
@@ -214,7 +214,7 @@ test('a move preserves a tracked idle prompt without marking a submitted command
 test('a quick command invalidates an old visible prompt before the server echoes anything', async t => {
   const { getIdleShellType } = await moduleReady
   const { Terminal } = require('@xterm/headless')
-  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.ts')
   const session = attach('/bin/bash', 'user@host:~$ ')
   session.startupQueue.running = true
   const terminal = new Terminal({ allowProposedApi: true })
@@ -241,8 +241,8 @@ test('a quick command invalidates an old visible prompt before the server echoes
 async function startupSession (t, tab) {
   const { hasStartupPrompt } = await moduleReady
   const { Terminal } = require('@xterm/headless')
-  const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
-  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+  const { StartupQueue } = await import('../../client/components/terminal/startup-queue.ts')
+  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.ts')
   global.document = { hidden: true }
   window.store = { triggerResize () {} }
   const session = attach('/bin/zsh', '')
@@ -287,7 +287,7 @@ for (const typing of [false, true]) {
   })
 
   test('an OSC prompt after authentication resumes against the parsed line, typing=' + typing, async t => {
-    const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.js')
+    const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.ts')
     const { queue, session, addon, sent, feed } = await startupSession(t, {
       runScripts: [{ script: 'sudo -v' }, { script: 'echo ready' }]
     })
@@ -360,7 +360,7 @@ for (const finished of [false, true]) {
   })
 
   test('integration repaints the restored prompt before a user command, finished=' + finished, async t => {
-    const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.js')
+    const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.ts')
     const { session, queue, addon, sent, feed } = await startupSession(t, {
       startDirectoryLocal: '/srv',
       runScripts: [{ script: 'echo ready', delay: 100 }]
@@ -503,12 +503,14 @@ test('shares a successful SSH probe and checks the target again when it returns'
 
 test('a rejected SSH channel stays unknown for startup and never exempts approvals', async t => {
   const { getIdleShellType } = await moduleReady
-  const { detectRemoteShell } = await import('../../client/components/terminal/shell-detect.js')
+  const { detectRemoteShell } = await import('../../client/components/terminal/shell-detect.ts')
   t.mock.method(console, 'warn', () => {})
   attach('', '$ ', true)
   let attempts = 0
   const refused = () => { throw new Error('SSH channel rejected') }
   window.probe = () => { attempts++; return refused() }
+  assert.equal(await detectRemoteShell(undefined), '')
+  assert.equal(attempts, 0)
   assert.equal(await detectRemoteShell('test'), '')
   assert.equal(await getIdleShellType('test'), '')
   assert.deepEqual(await Promise.all([getIdleShellType('test'), getIdleShellType('test')]), ['', ''])
@@ -520,7 +522,7 @@ test('a rejected SSH channel stays unknown for startup and never exempts approva
 })
 
 test('startup probe requires a clean successful exec result before naming a shell', async t => {
-  const { detectRemoteShell } = await import('../../client/components/terminal/shell-detect.js')
+  const { detectRemoteShell } = await import('../../client/components/terminal/shell-detect.ts')
   const results = [
     [{ exitCode: 0, stdout: '/bin/zsh\n', stderr: '', timedOut: false }, 'zsh'],
     [{ exitCode: 0, stdout: '/usr/bin/cli\n', stderr: '', timedOut: false }, ''],
@@ -553,7 +555,7 @@ test('a timed-out approval probe can recover on the next command in the same con
 
 test('PowerShell can send OSC A and the prompt in separate terminal writes', async () => {
   const { Terminal } = require('@xterm/headless')
-  const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.js')
+  const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.ts')
   const { getIdleShellType } = await moduleReady
   const session = attach('powershell.exe', '')
   const xterm = new Terminal({ allowProposedApi: true })
@@ -580,7 +582,7 @@ test('PowerShell can send OSC A and the prompt in separate terminal writes', asy
 
 test('tracks a custom OSC prompt through xterm and invalidates it when input or the foreground program changes', async () => {
   const { Terminal } = require('@xterm/headless')
-  const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.js')
+  const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.ts')
   const { getIdleShellType } = await moduleReady
   for (const shell of ['bash', 'zsh', 'fish']) {
     const session = attach(shell, '')

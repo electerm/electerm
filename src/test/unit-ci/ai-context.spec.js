@@ -8,7 +8,16 @@ const assert = require('node:assert/strict')
 let m
 
 before(async () => {
-  m = await import('../../../src/client/components/ai/ai-context.js')
+  m = await import('../../../src/client/components/ai/ai-context.ts')
+})
+
+it('applies the current mandatory guardrails only when configured', async t => {
+  const { appendMandatoryGuardrails } = await import('../../../src/client/components/ai/ai-guardrails.ts')
+  global.window = { et: {} }
+  t.after(() => { delete global.window })
+  assert.equal(appendMandatoryGuardrails('role'), 'role')
+  window.et.mandatoryGuardrails = 'policy'
+  assert.equal(appendMandatoryGuardrails('role'), 'role\n\npolicy')
 })
 
 function entry (over = {}) {
@@ -37,6 +46,25 @@ it('replays image-only messages and omits rejected turns from subsequent request
     { role: 'user', content: [{ type: 'image_url', image_url: { url } }] },
     { role: 'assistant', content: 'hi' }
   ])
+})
+
+it('keeps stored and inline images in order and counts both without charging for encoded bytes', () => {
+  const url = 'data:image/png;base64,' + 'A'.repeat(4000)
+  const attachments = [
+    { name: 'terminal.png', imageFile: 'ref', imageKey: 'key', imageType: 'image/png', dataUrl: url },
+    { name: 'notes.txt' },
+    { name: 'other.png', dataUrl: url }
+  ]
+  const history = [entry({ id: 7, prompt: 'compare', attachments })]
+  const messages = m.buildSessionMessages({ history, chatSessionId: 's1', excludeId: 7 })
+  const [system, question] = messages
+  assert.deepEqual(question.content, [
+    { type: 'text', text: 'compare' },
+    { type: 'image_url', imageRef: { sessionId: 's1', file: 'ref', key: 'key', mime: 'image/png' } },
+    { type: 'image_url', image_url: { url } }
+  ])
+  const plain = m.estimateMessagesTokens([system, { role: 'user', content: 'compare' }])
+  assert.equal(m.estimateMessagesTokens(messages), plain + 2000)
 })
 
 describe('estimateTokens', () => {
@@ -76,6 +104,12 @@ describe('estimateMessagesTokens', () => {
     // 4 tokens of overhead + ceil(4 / 3.5) for the role name
     assert.equal(one, 6)
     assert.equal(two, 12)
+  })
+
+  it('counts plain strings alongside assistant text parts', () => {
+    const tokens = content => m.estimateMessagesTokens([{ role: 'assistant', content }])
+    const parts = ['Tool result', { type: 'output_text', text: 'continued' }]
+    assert.equal(tokens(parts), tokens([parts[1]]) + m.estimateTokens(parts[0]))
   })
 
   it('counts tool call ids, names and arguments', () => {

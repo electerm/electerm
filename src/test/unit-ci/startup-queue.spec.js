@@ -7,7 +7,7 @@ global.window = global.window || {}
 global.window.store = { triggerResize: () => {} }
 global.window.initFolder = ''
 
-const loadModule = () => import('../../client/components/terminal/startup-queue.js')
+const loadModule = () => import('../../client/components/terminal/startup-queue.ts')
 
 const tick = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms))
 

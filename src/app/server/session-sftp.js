@@ -304,27 +304,19 @@ class Sftp extends TerminalBase {
   //   })
   // }
 
-  /**
-   * rmdir
-   *
-   * @param {String} remotePath
-   * https://github.com/mscdex/ssh2/blob/master/SFTP.md
-   * only support rm -rf
-   * @return {Promise}
-   */
-  rmdir (remotePath) {
-    return this.rmrf(remotePath)
-      .then(r => {
-        return r
-      })
-      .catch(async err => {
-        console.error('rm -rf dir error', err)
-        // Like rm -rf, remove a link to a folder and keep the folder's files.
-        const stat = await this.lstat(remotePath)
-        return stat.isSymbolicLink()
-          ? this.rm(remotePath)
-          : this.removeDirectoryRecursively(remotePath)
-      })
+  async rmdir (remotePath) {
+    // A trailing slash makes LSTAT resolve a final link as a directory.
+    // Keep intermediate components intact, including links followed by "..".
+    const target = remotePath.replace(/\/+$/, '')
+    if (!target || /^\/?[a-z]:$/i.test(target) || /(?:^|\/)\.{1,2}$/.test(target)) {
+      throw new Error(`Invalid directory path: ${remotePath}`)
+    }
+    try {
+      return await this.rmrf(target)
+    } catch (err) {
+      console.error('rm -rf dir error', err)
+      return this.removeDirectoryRecursively(target)
+    }
   }
 
   rmrf (remotePath) {
@@ -344,13 +336,28 @@ class Sftp extends TerminalBase {
     // })
   }
 
-  async removeDirectoryRecursively (remotePath) {
+  async removeDirectoryRecursively (remotePath, entry) {
+    // A READDIR longname can be just a filename starting with "d".
+    // Require explicit type bits before listing the requested directory.
+    let type = entry?.mode & modeDirectoryMask
+    if (!type) type = (await this.lstat(remotePath)).mode & modeDirectoryMask
+    if (!type && !entry) {
+      // Some servers supply the type only in the parent listing. Retain
+      // the separator so a Windows drive root stays "C:/".
+      const start = remotePath.lastIndexOf('/') + 1
+      const parent = remotePath.slice(0, start) || '.'
+      const name = remotePath.slice(start)
+      const source = (await this.list(parent)).find(item => item.name === name)
+      type = source?.mode & modeDirectoryMask
+    }
+    if (type === modeSymbolicValue) return this.rm(remotePath)
+    if (type !== modeDirectoryValue) throw new Error(`Cannot confirm directory: ${remotePath}`)
     const contents = await this.list(remotePath)
     for (const item of contents) {
       const itemPath = `${remotePath}/${item.name}`
       if (item.type === 'd') {
         // Recursively delete subdirectories
-        await this.removeDirectoryRecursively(itemPath)
+        await this.removeDirectoryRecursively(itemPath, item)
       } else {
         // Delete files
         await this.rm(itemPath)

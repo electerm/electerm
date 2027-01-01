@@ -19,7 +19,7 @@ async function setup (t) {
   }
   const hook = registerHooks({
     resolve (name, context, next) {
-      if (/\/client\/store\/sync(-settings)?\.js$/.test(context.parentURL)) {
+      if (/\/client\/store\/sync(-settings)?\.ts$/.test(context.parentURL)) {
         if (stubs[name]) return { url: 'data:text/javascript,' + encodeURIComponent(stubs[name]), shortCircuit: true }
         if (name.startsWith('../common/')) return resolveClientImport(name, context, next)
       }
@@ -35,8 +35,8 @@ async function setup (t) {
     hook.deregister()
     delete global.window
   })
-  const { default: createSyncMethods } = await import('../../client/store/sync.js')
-  const { default: aiConfigs } = await import('../../client/store/ai-configs.js')
+  const { default: createSyncMethods } = await import('../../client/store/sync.ts')
+  const { default: aiConfigs } = await import('../../client/store/ai-configs.ts')
   const store = window.store = { ...createSyncMethods(), ...aiConfigs }
   store.config = store._config = { ...require('../../app/common/config-default'), requireAuth: true }
   store.aiConfigs = []

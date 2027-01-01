@@ -22,7 +22,7 @@ test('the drop indicator switches sides only past the midpoint and clears both e
 })
 
 async function fixture (t) {
-  const { startTabDrag, endTabDrag, dropTab } = await import('../../client/components/tabs/on-tab-drop.js')
+  const { startTabDrag, endTabDrag, dropTab } = await import('../../client/components/tabs/on-tab-drop.ts')
   const tabs = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, batch: i === 3 ? 1 : 0 }))
   const store = {
     tabs,
@@ -95,6 +95,43 @@ test('desktop tab drops use the horizontal half and maintain active tabs across 
   assert.equal(store.tabs[3].batch, 1)
 })
 
+test('a pinned preview and its drop share the same anchor past the pin boundary', async t => {
+  const { dragOverStrip } = await import('../../client/components/tabs/tab-strip-drag.ts')
+  const { startTabDrag } = await import('../../client/components/tabs/on-tab-drop.ts')
+  const { store, event, ids } = await fixture(t)
+  store.tabs[0].isPinned = store.tabs[1].isPinned = true
+  event.dataTransfer.clearData()
+  startTabDrag(event, store.tabs[0])
+  assert.equal(event.dataTransfer.getData('fromTab'), undefined)
+  assert.deepEqual(JSON.parse(event.dataTransfer.getData('fromPinnedTab')), { id: 'a', batch: 0 })
+  event.dataTransfer.types = ['frompinnedtab']
+  const style = () => ({ removeProperty (name) { delete this[name] } })
+  const tabs = store.tabs.slice(0, 3).map(({ id, isPinned }, i) => ({
+    dataset: { id },
+    style: style(),
+    offsetLeft: i * 100,
+    offsetWidth: 99,
+    hasAttribute: key => key === 'data-pinned' ? !!isPinned : key === 'data-dragging' && id === 'a'
+  }))
+  const row = {
+    dataset: {},
+    style: style(),
+    hasAttribute: key => key === 'data-preview' && row.dataset.preview !== undefined,
+    querySelectorAll: () => tabs,
+    getBoundingClientRect: () => ({ left: 20 })
+  }
+  Object.assign(event, { type: 'dragover', clientX: 300 })
+  dragOverStrip(event, row, 0)
+  assert.equal(row.dataset.preview, '2')
+  assert.deepEqual(tabs.map(t => t.style.transform), ['translateX(100px)', 'translateX(-100px)', undefined])
+  assert.equal(ids(), 'abcd')
+  event.type = 'drop'
+  dragOverStrip(event, row, 0)
+  assert.equal(ids(), 'bacd')
+  assert.deepEqual(row.dataset, {})
+  assert.ok(tabs.every(t => !t.style.transform))
+})
+
 test('pane drops ignore stale, malformed and file payloads', async t => {
   const { store, event, dropTab } = await fixture(t)
   dropTab(event, 1)
@@ -108,6 +145,24 @@ test('pane drops ignore stale, malformed and file payloads', async t => {
   assert.equal(store.tabs[0].batch, 1)
 })
 
+test('invalid drag fields cannot move a local tab or request a transfer', async t => {
+  const { store, event, dropTab } = await fixture(t)
+  window.pre = { windowSlot: 0, runGlobalAsync: t.mock.fn() }
+  for (const payload of [
+    { id: 'a', batch: 0, slot: '2', dragId: 'drag' },
+    { id: 'a', batch: 0, slot: 2, dragId: 1 },
+    { id: 'a', batch: '0' },
+    { id: 1, batch: 0, slot: 2, dragId: 'drag' },
+    null
+  ]) {
+    event.dataTransfer.setData('fromTab', JSON.stringify(payload))
+    dropTab(event, 1)
+  }
+  dropTab({ ...event, dataTransfer: null })
+  assert.equal(store.tabs[0].batch, 0)
+  assert.equal(window.pre.runGlobalAsync.mock.callCount(), 0)
+})
+
 test('moving the last tab onto the focused pane keeps commands on a visible session', async t => {
   const { store, event, dropTab } = await fixture(t)
   store.tabs.splice(1, 2)
@@ -119,7 +174,7 @@ test('moving the last tab onto the focused pane keeps commands on a visible sess
 })
 
 test('cross-window drops request one transfer at the chosen anchor and reject replay', async t => {
-  const { startTabDrag, onTabDropRequest } = await import('../../client/components/tabs/on-tab-drop.js')
+  const { startTabDrag, onTabDropRequest } = await import('../../client/components/tabs/on-tab-drop.ts')
   const { store, event, endTabDrag, dropTab, ids } = await fixture(t)
   const offer = { tab: { id: 'moved' } }
   const pre = { windowSlot: 0, runGlobalAsync: t.mock.fn(async () => offer) }
@@ -132,8 +187,9 @@ test('cross-window drops request one transfer at the chosen anchor and reject re
   assert.deepEqual(Object.keys(payload).sort(), ['batch', 'dragId', 'id', 'slot'])
   pre.windowSlot = 1
   event.clientX = 80
-  await dropTab(event, 1, store.tabs[3], true)
-  await dropTab(event, 1)
+  await dropTab({ ...event, nativeEvent: event }, 1, store.tabs[3], true)
+  await dropTab({ ...event, nativeEvent: event }, 1)
+  await dropTab(event)
   assert.deepEqual(pre.runGlobalAsync.mock.calls.map(c => c.arguments), [['requestTabDrop', 0, payload.dragId]])
   assert.deepEqual(store.receiveTab.mock.calls[0].arguments, [offer, 1, 'd', true])
   assert.equal(ids(), 'abcd')

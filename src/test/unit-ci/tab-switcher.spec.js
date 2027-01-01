@@ -1,9 +1,9 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { autoRun, manage } = require('manate')
+const { autoRun, manage } = require('@electerm/manate')
 
 async function setup (t) {
-  const { TabSwitcher } = await import('../../client/components/shortcuts/tab-switcher.js')
+  const { TabSwitcher } = await import('../../client/components/shortcuts/tab-switcher.ts')
   const switcher = new TabSwitcher()
   const store = manage({
     tabs: ['a', 'b', 'c', 'd'].map(id => ({ id, batch: 0 })),

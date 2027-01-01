@@ -1,7 +1,7 @@
 import uid from './uid.ts'
 import type { DataId, Identified } from './bookmark-types'
 
-interface ImportRow {
+export interface ImportRow {
   id?: DataId | null
   _id?: DataId | null
 }

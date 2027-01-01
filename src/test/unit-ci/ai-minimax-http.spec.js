@@ -55,7 +55,7 @@ describe('MiniMax preset requests', () => {
   for (const region of ['global', 'cn']) {
     for (const selected of [null, 'MiniMax-M3.1-Flash', 'MiniMax-M3', 'MiniMax-M2.7', 'custom-model']) {
       it(`sends ${region} ${selected || 'preset default'} unchanged`, async () => {
-        const { defaultAIPresets } = await import('../../client/components/ai/ai-presets.js')
+        const { defaultAIPresets } = await import('../../client/components/ai/ai-presets.ts')
         const preset = defaultAIPresets.find(p => p.id === `minimax-${region}`)
         const model = selected || preset.modelAI
         const result = await AIchat('hello', model, 'system', preset.baseURLAI,

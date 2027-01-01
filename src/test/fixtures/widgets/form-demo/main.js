@@ -15,10 +15,11 @@ module.exports = {
       table: {
         columns: [
           { key: 'name', title: 'Name' },
-          { key: 'username', title: 'Username' }
+          { key: 'username', title: 'Username' },
+          { key: ['endpoints', 0, 'host'], title: 'Host' }
         ],
         rows: [
-          { id: 'r1', name: 'Root', username: 'root' }
+          { id: 'r1', name: 'Root', username: 'root', endpoints: [{ host: config.host }] }
         ],
         rowButtons: [
           { label: 'Open', action: 'openRow' }
@@ -78,6 +79,11 @@ module.exports = {
   openRow (row, config) {
     return {
       message: `open ${row.username}`,
+      table: {
+        columns: [{ key: 0, title: 'Host' }, { key: 1, title: 'Port' }],
+        rows: [[config.host, config.port]],
+        rowButtons: [{ label: 'Inspect', action: 'inspectEndpoint' }]
+      },
       openTab: {
         type: 'ssh',
         host: config.host,
@@ -87,6 +93,21 @@ module.exports = {
         authType: 'password'
       }
     }
+  },
+
+  inspectEndpoint (row) {
+    return {
+      message: `Endpoint ${row[0]}:${row[1]}`,
+      table: {
+        columns: [{ key: '', title: 'Value' }],
+        rows: ['sample', 0, false],
+        rowButtons: [{ label: 'Read value', action: 'readValue' }]
+      }
+    }
+  },
+
+  readValue (row, config) {
+    return { message: `Value ${row} for ${config.host}` }
   },
 
   echo (config) {

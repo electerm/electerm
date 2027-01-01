@@ -157,7 +157,7 @@ test('an http proxy given by ipv4 address still works', async () => {
 })
 
 test('legacy proxy fields are encoded once on migration and bookmark import', async () => {
-  const { fixBookmarks } = await import('../../client/common/db-fix.js')
+  const { fixBookmarks } = await import('../../client/common/db-fix.ts')
   const legacy = {
     proxyType: 5,
     proxyIp: '127.0.0.1',

@@ -9,7 +9,7 @@ global.window = {
 
 const tick = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms))
 
-const loadQueue = () => import('../../client/components/terminal/startup-queue.js')
+const loadQueue = () => import('../../client/components/terminal/startup-queue.ts')
 
 const makeAddon = (overrides = {}) => {
   const sent = []
@@ -374,7 +374,7 @@ test('authentication timeout preserves buffered input until a real shell prompt 
 })
 
 test('an authentication prompt is told apart from a shell prompt ending in a keyword', async (t) => {
-  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.ts')
   const addon = new AttachAddon({ write: () => {} }, { readyState: 1, send: () => {} })
   t.after(() => addon.dispose())
   for (const line of [
@@ -401,8 +401,8 @@ test('an authentication prompt is told apart from a shell prompt ending in a key
 })
 
 test('broadcast input waits behind a target tab that is restoring its directory', async (t) => {
-  const { sendBroadcastToTarget } = await import('../../client/components/terminal/startup-broadcast.js')
-  const { StartupInputGate } = await import('../../client/components/terminal/startup-input-gate.js')
+  const { sendBroadcastToTarget } = await import('../../client/components/terminal/startup-broadcast.ts')
+  const { StartupInputGate } = await import('../../client/components/terminal/startup-input-gate.ts')
   const gate = new StartupInputGate()
   const targetAddon = { _passwordPromptDetected: false, _isAuthPrompt: () => false }
   const sent = []
@@ -456,7 +456,7 @@ test('integration is skipped while a replayed command keeps producing output', a
 
 test('buffered keys are counted once, when replayed, not when held', async (t) => {
   const { StartupQueue } = await loadQueue()
-  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.ts')
   global.document = { hidden: true }
   const sent = []
   const socket = { readyState: 1, send: data => sent.push(data) }
@@ -491,7 +491,7 @@ test('buffered keys are counted once, when replayed, not when held', async (t) =
 
 test('the real send path holds ordinary input behind the directory but passes a password', async (t) => {
   const { StartupQueue } = await loadQueue()
-  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.ts')
   global.document = { hidden: true }
   const sent = []
   const socket = { readyState: 1, send: data => sent.push(data) }

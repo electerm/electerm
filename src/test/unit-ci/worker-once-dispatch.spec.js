@@ -1,7 +1,7 @@
 const { describe, test, after } = require('node:test')
 const assert = require('node:assert/strict')
 
-// Drives src/client/entry/worker.js with a fake `self` + `WebSocket` and checks
+// Drives src/client/entry/worker.ts with a fake `self` + `WebSocket` and checks
 // how it dispatches replies to concurrent calls.
 //
 // Regression guard: every pending call used to add its own `message` listener
@@ -79,7 +79,7 @@ const delay = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms))
 
 const env = setup()
 // one shared worker instance: worker.js is a plain script with module state
-require('../../client/entry/worker.js')
+require('../../client/entry/worker.ts')
 
 const openSocket = async (wsId) => {
   env.fakeSelf.onMsg({
@@ -229,5 +229,17 @@ describe('worker once() dispatch', function () {
       1,
       'persistent listener still delivers its frames'
     )
+  })
+
+  test('a rejected WebSocket constructor settles the opening request', async t => {
+    const previous = global.WebSocket
+    t.after(() => { global.WebSocket = previous })
+    global.WebSocket = class {
+      constructor () { throw new Error('invalid URL') }
+    }
+    const id = 'failed-open'
+    env.fakeSelf.onMsg({ data: { action: 'create', id, args: ['common', id, '', {}] } })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(env.frames.filter(frame => frame.id === id), [{ action: 'close', id }])
   })
 })

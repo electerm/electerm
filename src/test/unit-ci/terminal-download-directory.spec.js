@@ -16,7 +16,7 @@ before(async () => {
   }
   // Skip upload-only file helpers.
   const stubs = {
-    '../sftp/file-read.js': 'export const getLocalFileInfo = () => {}'
+    '../sftp/file-read.ts': 'export const getLocalFileInfo = () => {}'
   }
   const hook = registerHooks({
     resolve (name, context, next) {
@@ -25,12 +25,40 @@ before(async () => {
     }
   })
   try {
-    clients.sz = (await import('../../client/components/terminal/zmodem-client.js')).ZmodemClient
-    clients.tsz = (await import('../../client/components/terminal/trzsz-client.js')).TrzszClient
+    clients.sz = (await import('../../client/components/terminal/zmodem-client.ts')).ZmodemClient
+    clients.xmodem = (await import('../../client/components/terminal/xmodem-client.ts')).XmodemClient
+    clients.tsz = (await import('../../client/components/terminal/trzsz-client.ts')).TrzszClient
   } finally {
     hook.deregister()
   }
 })
+
+for (const [key, action] of [['sz', 'zmodem-event'], ['tsz', 'trzsz-event'], ['xmodem', 'xmodem-event']]) {
+  test(key + ' routes only its own progress and completes before the next throttled update', t => {
+    const output = []
+    const socket = new EventTarget()
+    const client = new clients[key]({ term: { cols: 80, write: data => output.push(data), focus () {} } })
+    client.init(socket)
+    t.after(() => {
+      client.writeProgress.cancel()
+      client.destroy()
+    })
+    client.isActive = true
+    const receive = msg => socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ action, ...msg }) }))
+    const name = 'demo.txt'
+    const size = key === 'xmodem' ? null : 16
+    receive({ action: 'other', event: 'file-start', name, size })
+    assert.equal(client.currentTransfer, null)
+    receive({ event: 'file-start', name, size })
+    receive({ event: 'progress', name, size, transferred: 12, speed: 5, type: 'download' })
+    assert.equal(client.currentTransfer.transferred, 12)
+    receive({ event: 'file-complete', name, path: '/saved/demo.txt' })
+    assert.equal(client.currentTransfer, null)
+    assert.match(output.join(''), /100%.*\[DONE\]/)
+    receive({ event: 'session-end' })
+    assert.equal(client.isActive, false)
+  })
+}
 
 function setup (t, Client, directory, tab = {}) {
   window.store = { config: { terminalDownloadDirectory: directory } }

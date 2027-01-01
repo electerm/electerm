@@ -1,4 +1,4 @@
-import dangerousSessionFields from './dangerous-session-fields.js'
+import dangerousSessionFields from './dangerous-session-fields.ts'
 
 // Mirrors the MCP/AI write denylist: a caller that may not set a field must not read it.
 const bookmarkSensitiveFields = new Set([

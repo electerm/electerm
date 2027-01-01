@@ -111,7 +111,7 @@ test('remote monitor bar renders, shares details, configures and persists', asyn
     // The production chunk (or dev module) must not load for local terminals.
     const monitorModuleLoaded = () => running.page.evaluate(() =>
       performance.getEntriesByType('resource').some(({ name }) =>
-        /\/remote-monitor-bar(?:-\d[^/]*\.js|\.jsx)(?:\?|$)/.test(name)
+        /\/remote-monitor-bar(?:-\d[^/]*\.js|\.[jt]sx)(?:\?|$)/.test(name)
       )
     )
     assert.equal(await monitorModuleLoaded(), false)

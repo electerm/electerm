@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 
 test('bookmark defaults fill missing values only and preserve the legacy form API', async () => {
   const { fixBookmarkData, validateBookmarkData } = await import('../../client/models/bookmark.ts')
-  const legacy = await import('../../client/components/bookmark-form/fix-bookmark-default.js')
+  const legacy = await import('../../client/components/bookmark-form/fix-bookmark-default.ts')
   assert.equal(legacy.default.fixBookmarkData, fixBookmarkData)
   const input = {
     host: 'target',
@@ -74,7 +74,7 @@ test('live tabs preserve bookmark IDs and options without normalizing stored inp
 })
 
 test('MCP validates and filters its input before a new tab receives defaults and identity', async t => {
-  const { default: mcp } = await import('../../client/store/mcp-connections.js')
+  const { default: mcp } = await import('../../client/store/mcp-connections.ts')
   const tabs = []
   global.window = { store: { addTab: tab => tabs.push(tab) } }
   t.after(() => { delete global.window })
@@ -98,6 +98,38 @@ test('MCP validates and filters its input before a new tab receives defaults and
   assert.equal(tab.pane, 'terminal')
   assert.equal(tab.status, 'processing')
   for (const key of ['srcId', 'batch', 'runScripts', 'keepaliveEnabled']) assert.ok(!(key in tab))
+})
+
+test('MCP preserves generated bookmark IDs and redacts SSH identity edits on read', async t => {
+  const { default: mcp } = await import('../../client/store/mcp-connections.ts')
+  const store = {
+    bookmarks: [],
+    bookmarkGroups: ['pending'],
+    addItem: (row, table) => store[table].push(row),
+    editItem: (id, patch, table) => Object.assign(store[table].find(row => row.id === id), patch)
+  }
+  global.window = { store }
+  t.after(() => { delete global.window })
+  await assert.rejects(mcp.mcpAddBookmark({ type: 'serial' }), /Missing required field: path/)
+  const { id } = await mcp.mcpAddBookmark({
+    id: 'fake', host: 'example', privateKeyPath: '/original', proxyCommand: 'bad', batch: 2
+  })
+  const [saved] = store.bookmarks
+  assert.ok(id && id !== 'fake')
+  assert.equal(saved.id, id)
+  assert.equal(saved.authType, 'privateKey')
+  mcp.mcpEditBookmark({ id, updates: { id: 'replacement', identityFiles: ['/next'], runScripts: ['bad'], from: 'fake' } })
+  assert.equal(saved.id, id)
+  assert.equal(saved.privateKeyPath, '')
+  assert.deepEqual(saved.identityFiles, ['/next'])
+  for (const key of ['proxyCommand', 'batch', 'runScripts', 'from']) assert.ok(!(key in saved))
+  assert.equal(mcp.mcpGetBookmark({ id }).identityFiles, undefined)
+  assert.equal(mcp.mcpListBookmarks()[0].identityFiles, undefined)
+  store.bookmarkGroups.push({ id: 7, title: 'Servers', bookmarkIds: [id] })
+  const result = mcp.mcpExportBookmarks({ group: 'Servers' })
+  assert.deepEqual(store.bookmarkExport.ids, [id])
+  assert.deepEqual(result.byType, { ssh: 1 })
+  assert.equal(result.ids, undefined)
 })
 
 test('a connection resolves the current SSH profile on every attempt and isolates jump hosts', async () => {

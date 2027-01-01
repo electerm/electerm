@@ -6,7 +6,7 @@ global.window.et = global.window.et || { wsOpened: false }
 global.window.pre = global.window.pre || { ipcOnEvent () {} }
 global.window.store = global.window.store || {}
 
-const loadModule = () => import('../../client/components/remote-monitor/session-monitor.js')
+const loadModule = () => import('../../client/components/remote-monitor/session-monitor.ts')
 const turn = () => new Promise(resolve => setImmediate(resolve))
 
 function deferred () {

@@ -28,7 +28,7 @@ before(async () => {
       }
     }
   }
-  ;({ FileTransferManager } = await import('../../client/components/rdp/file-transfer.js'))
+  ;({ FileTransferManager } = await import('../../client/components/rdp/file-transfer.ts'))
 })
 
 async function setup (t, ready = true) {
@@ -518,4 +518,16 @@ test('disconnect during a file request releases the destination and ignores furt
   assert.equal(notify.mock.callCount(), updates)
   assert.equal(manager.pending, false)
   assert.equal(manager.uploadFiles([new File(['hello'], 'file')]), false)
+})
+
+test('a host without partial file cleanup never starts an RDP download', async t => {
+  const { manager, peer, session, respond } = await setup(t)
+  delete window.fs.unlink
+  window.fs.openCustom = t.mock.fn()
+  peer.files_available_callback([{ name: 'file.txt' }])
+  session.invokeExtension = ({ value }) => respond(value, sizeOf(0))
+  await manager.downloadFiles()
+  assert.equal(manager.downloads[0].status, 'error')
+  assert.match(manager.downloads[0].error, /does not support RDP file downloads/)
+  assert.equal(window.fs.openCustom.mock.callCount(), 0)
 })

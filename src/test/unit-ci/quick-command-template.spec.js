@@ -16,7 +16,7 @@ async function loadQuickCommandStore () {
   ])
   const hook = registerHooks({
     resolve (specifier, context, nextResolve) {
-      if (context.parentURL?.endsWith('/client/store/quick-command.js')) {
+      if (context.parentURL?.endsWith('/client/store/quick-command.ts')) {
         if (stubs.has(specifier)) {
           return { url: 'data:text/javascript,' + stubs.get(specifier), shortCircuit: true }
         }
@@ -28,8 +28,8 @@ async function loadQuickCommandStore () {
     }
   })
   try {
-    const { default: quickCommand } = await import('../../client/store/quick-command.js')
-    const { pendingTabMoves } = await import('../../client/components/common/ref.js')
+    const { default: quickCommand } = await import('../../client/store/quick-command.ts')
+    const { pendingTabMoves } = await import('../../client/components/common/ref.ts')
     const refs = window.refs = new Map()
     const { offeredTabs } = await import('data:text/javascript,' + stubs.get('./transfer-list'))
     return { store: { ...quickCommand }, refs, pendingTabMoves, offeredTabs }
@@ -166,4 +166,86 @@ test('batch commands wait for every incoming terminal to attach, then retry once
   await run()
   assert.equal(count, 1)
   assert.deepEqual(sent, [['ready', 'echo hi\r'], [tab.id, 'echo hi\r']])
+})
+
+test('a shared prompt can split into separately stopped, cancelled and answered tabs', async t => {
+  global.window = { translate: s => s }
+  const { store, refs } = await loadQuickCommandStore()
+  const ids = ['a', 'b', 'c']
+  const sent = []
+  for (const id of ids) {
+    refs.set('term-' + id, { attachAddon: { _sendData: data => sent.push([id, data]) } })
+  }
+  window.store = Object.assign(store, {
+    activeTabId: 'a',
+    tabs: ids.map(id => ({ id, title: id })),
+    editQuickCommand () {},
+    currentQuickCommands: [{ id: 'qm', commands: [{ type: 'prompt', text: 'Name', delay: 0 }] }]
+  })
+  assert.equal(store.runQuickCommandItem('qm', []), undefined)
+  const done = store.runQuickCommandItem('qm', ids)
+  t.after(async () => {
+    ids.forEach(id => store.stopQuickCommand(id))
+    await done
+    delete global.window
+  })
+  await Promise.resolve()
+  const [shared] = store.qmPrompts
+  assert.equal(store.qmPrompts.length, 1)
+  assert.equal(shared.shared, true)
+  assert.equal('resolve' in shared || 'onShared' in shared, false)
+  store.setQmPromptShared(shared.id, false)
+  assert.deepEqual(store.qmPrompts.map(p => p.tabTitle), ['1. a', '2. b', '3. c'])
+  store.stopQuickCommand('a')
+  const [second, third] = store.qmPrompts
+  store.answerQmPrompt(second.id, null)
+  store.answerQmPrompt(third.id, 'guest')
+  assert.deepEqual((await done).map(r => r.status), ['stopped', 'cancelled', 'done'])
+  assert.deepEqual(sent, [['c', 'guest\r']])
+  assert.deepEqual(store.qmPrompts, [])
+  assert.equal(ids.some(id => store.hasQuickCommandActivity(id)), false)
+})
+
+test('recording keeps keystrokes private until save and publishes only count changes', async t => {
+  global.window = { translate: s => s }
+  t.after(() => { delete global.window })
+  const { store, refs } = await loadQuickCommandStore()
+  window.store = Object.assign(store, { activeTabId: 'a', qmRecordedSteps: null })
+  refs.set('term-a', {})
+  store.startQuickCommandRecording()
+  store.recordQuickCommandInput('a', 'p')
+  const summary = store.qmRecording
+  assert.deepEqual(summary, { tabId: 'a', count: 1 })
+  store.recordQuickCommandInput('b', 'ignored')
+  store.recordQuickCommandInput('a', 'wd\r')
+  assert.equal(store.qmRecording, summary)
+  assert.equal(store.qmRecordedSteps, null)
+  store.stopQuickCommandRecording()
+  assert.equal(store.qmRecording, null)
+  assert.deepEqual(store.qmRecordedSteps.map(step => [step.command, step.enter]), [['pwd', true]])
+})
+
+test('numeric and string command IDs select and count distinct imported rows', async t => {
+  global.window = { translate: s => s }
+  t.after(() => { delete global.window })
+  const { normalizeImportIds } = await import('../../client/common/validate-import-ids.ts')
+  const { store, refs } = await loadQuickCommandStore()
+  const sent = []
+  const counted = []
+  refs.set('term-tab1', { attachAddon: { _sendData: data => sent.push(data) } })
+  window.store = Object.assign(store, {
+    activeTabId: 'tab1',
+    editQuickCommand: id => counted.push(id),
+    filterBatchInputSelectedTabIds () {},
+    currentQuickCommands: normalizeImportIds([
+      { id: 42, commands: [{ command: 'first', delay: 0 }] },
+      { id: '42', commands: [{ command: 'second', delay: 0 }] }
+    ], 'quickCommands')
+  })
+  for (const id of ['42', 42]) {
+    store.openQmRunInTabs(id)
+    await store.runQuickCommandItem(store.qmRunInTabsId)
+  }
+  assert.deepEqual(sent, ['second\r', 'first\r'])
+  assert.deepEqual(counted, ['42', 42])
 })

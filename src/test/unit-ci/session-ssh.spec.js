@@ -1214,7 +1214,7 @@ describe('session-ssh auth flows', () => {
   })
 
   test('a saved second-factor password still permits local and jump-host key discovery', async t => {
-    const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+    const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.ts')
     let accountPassword = PASSWORD
     const key = utils.generateKeyPairSync('ed25519')
     const file = path.join(process.env.sshKeysPath, 'id_ed25519')

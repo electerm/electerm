@@ -1,7 +1,7 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const loadAddon = () => import('../../client/components/terminal/highlight-addon.js')
+const loadAddon = () => import('../../client/components/terminal/highlight-addon.ts')
 
 const RED = '\u001b[31m'
 const GREEN = '\u001b[32m'
@@ -21,7 +21,7 @@ describe('keyword highlight addon', () => {
     const { KeywordHighlighterAddon } = await loadAddon()
     const { Terminal } = require('@xterm/headless')
     const { SerializeAddon } = require('@xterm/addon-serialize')
-    const { serializeForMove, restoreMovedScreen } = await import('../../client/components/terminal/terminal-move.js')
+    const { serializeForMove, restoreMovedScreen } = await import('../../client/components/terminal/terminal-move.ts')
     const write = (term, data) => new Promise(resolve => term.write(data, resolve))
     for (const flow of [false, true]) {
       const source = new Terminal({ allowProposedApi: true })
