@@ -72,11 +72,32 @@ test('fallback readers preserve explicitly shadowed IDs', async () => {
 test('a zero or empty ID must never select every row for removal', async t => {
   const runGlobalAsync = t.mock.fn(async () => {})
   global.window = { pre: { runGlobalAsync } }
-  for (const id of [0, '', 7, undefined]) await db.remove('bookmarks', id)
+  for (const id of [0, '', 7]) await db.remove('bookmarks', id)
   assert.deepEqual(runGlobalAsync.mock.calls.map(call => call.arguments.slice(3)), [
     [{ _id: 0 }, { multi: false }],
     [{ _id: '' }, { multi: false }],
-    [{ _id: 7 }, { multi: false }],
-    [{}, { multi: true }]
+    [{ _id: 7 }, { multi: false }]
+  ])
+})
+
+test('a shadowed row ID never sends an unscoped watcher removal', async t => {
+  const runGlobalAsync = t.mock.fn(async () => [{ _id: 1, id: undefined }])
+  global.window = { pre: { runGlobalAsync } }
+  const [row] = await db.find('bookmarks')
+  await db.remove('bookmarks', row.id)
+  assert.equal(runGlobalAsync.mock.callCount(), 1)
+  // The original one-argument JS call still means clear the collection.
+  await db.remove('bookmarks')
+  assert.deepEqual(runGlobalAsync.mock.calls[1].arguments, ['dbAction', 'bookmarks', 'remove', {}, { multi: true }])
+})
+
+test('local address bookmarks store the row directly and scalar data keeps its value wrapper', async t => {
+  const runGlobalAsync = t.mock.fn(async () => {})
+  global.window = { pre: { runGlobalAsync } }
+  await db.update('a', { path: '/tmp' }, 'addressBookmarksLocal', false)
+  await db.update('bookmarks:order', [1, '2'])
+  assert.deepEqual(runGlobalAsync.mock.calls.map(call => call.arguments.slice(1)), [
+    ['addressBookmarksLocal', 'update', { _id: 'a' }, { $set: { path: '/tmp' } }, { upsert: false }],
+    ['data', 'update', { _id: 'bookmarks:order' }, { $set: { value: [1, '2'] } }, { upsert: true }]
   ])
 })

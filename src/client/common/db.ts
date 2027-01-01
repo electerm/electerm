@@ -8,7 +8,7 @@ import handleError from './error-handler'
 import generate from './uid'
 import safeParse from './to-simple-obj'
 import { decObj } from './pass-enc'
-import { buildInitData, type Item } from './init-data'
+import { buildInitData, type Item, type StoredRow } from './init-data'
 import type { DataId } from './bookmark-types'
 import type { DbName } from './db-names'
 import type { Attachment, ChatImageTurn, DatabaseCall, DatabaseResult, Row, StartupTables } from '../types/database'
@@ -45,12 +45,11 @@ export function chatHistoryBaseline<T> (previous: readonly T[] | null | undefine
   return baseline
 }
 
-/**
- * db insert
- */
-type NewRow = { id?: DataId, _id?: DataId, [key: string]: unknown }
-export function insert (dbName: DbName, inst: NewRow | NewRow[]) {
-  const rows: NewRow[] = isArray(inst) ? inst : [inst]
+// Exclude iterable batches from the individual row branch so TypeScript
+// checks each member without requiring an index signature on row interfaces.
+type NewRow<T extends object> = T & Partial<StoredRow> & { [Symbol.iterator]?: never }
+export function insert<T extends object> (dbName: DbName, inst: NewRow<T> | NewRow<T>[]) {
+  const rows: NewRow<T>[] = isArray(inst) ? inst : [inst]
   const arr = rows.map(obj => {
     const { id, _id, ...rest } = obj
     return {
@@ -64,26 +63,25 @@ export function insert (dbName: DbName, inst: NewRow | NewRow[]) {
 /**
  * db delete
  */
-export async function remove (dbName: DbName, id: DataId | undefined) {
-  // A falsy legacy ID must never turn a single delete into a collection wipe.
-  const multi = id == null
+export async function remove (dbName: DbName, id: DataId) {
+  // Older JS callers can omit the ID to clear the collection. A watcher
+  // passing a missing row ID must never be mistaken for such a request.
+  const multi = arguments.length === 1
+  if (!multi && id == null) return
   const q = multi ? {} : { _id: id }
   await dbAction(dbName, 'remove', q, { multi })
 }
 
-/**
- * upsert single data in db
- */
-export function update (_id: DataId, value: unknown, db: DbName | 'data' = 'data', upsert = true) {
-  const updates = (dbNames as readonly string[]).includes(db)
-    ? {
-        $set: value
-      }
-    : {
-        $set: {
-          value
-        }
-      }
+type DataValue<K extends string> =
+  K extends 'lastDataUpdateTime' ? number : K extends `${DbName}:order` ? DataId[] : unknown
+
+interface Update {
+  <K extends string>(key: K, value: DataValue<NoInfer<K>>, db?: 'data', upsert?: boolean): Promise<unknown>
+  <T extends object>(id: DataId, value: NewRow<T>, db: DbName, upsert?: boolean): Promise<unknown>
+}
+
+export const update: Update = function (_id: DataId, value: unknown, db: DbName | 'data' = 'data', upsert = true) {
+  const updates = db === 'data' ? { $set: { value } } : { $set: value }
   return dbAction(db, 'update', {
     _id
   }, safeParse(updates), {
@@ -121,9 +119,6 @@ export async function find (dbName: DbName): Promise<Item<Row>[]> {
     }
   })
 }
-
-type DataValue<K extends string> =
-  K extends 'lastDataUpdateTime' ? number : K extends `${DbName}:order` ? DataId[] : unknown
 
 export async function getData<K extends string> (name: K) {
   const res = await dbAction('data', 'findOne', {
