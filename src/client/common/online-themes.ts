@@ -13,7 +13,7 @@ interface OnlineTheme extends TerminalTheme {
   themeConfig: Record<string, string>
 }
 
-interface ThemeStore {
+export interface ThemeStore {
   terminalThemes: readonly TerminalTheme[]
   setTheme(id: TerminalTheme['id']): void
   addTheme(theme: TerminalTheme): void

@@ -30,6 +30,7 @@ loadOnlineThemes().then(([item]) => {
   item.readonly satisfies true
   item.likeCount.toFixed()
   matchesOnlineTheme(undefined, item) satisfies boolean
+  applyOnlineTheme(window.store, item)
   applyOnlineTheme({
     terminalThemes: [saved],
     setTheme (id) { id satisfies string | number },

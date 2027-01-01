@@ -1,3 +1,4 @@
+import type { ThemeStore } from '../common/online-themes'
 import type { BookmarkSessionActions } from '../common/bookmark-password'
 import type { CommonSocket, FileSession, FileSocket, SocketConfig } from './socket'
 import type { IpcBridge, PackageInfo, PlatformConstants, StartupTheme, SyncHelpers } from './ipc'
@@ -118,7 +119,7 @@ export interface ClientEnvironment extends IconPaths {
 
 // Reuse the store's record types. Loading the whole method registry
 // would make inference depend on window.store itself.
-export interface ClientStore extends BookmarkSessionActions {
+export interface ClientStore extends BookmarkSessionActions, ThemeStore {
   tabs: StoreTab[]
   activeTabId: string
   credentialProviderName: string
