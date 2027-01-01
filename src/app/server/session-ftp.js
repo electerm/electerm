@@ -45,7 +45,17 @@ async function copyEntry (base, remotePath, client, destination) {
   let current = base
   for (const name of path.relative(base, remotePath).split('/')) {
     current = path.join(current, name)
-    const item = await listedEntry(current, client, destination)
+    let item
+    try {
+      item = await listedEntry(current, client, destination)
+    } catch (error) {
+      // Accounts can have access to a subtree without LIST on its ancestors.
+      // The source entry was checked separately. Always require the final
+      // destination lookup, and finish planning the entire tree before writes.
+      const ancestor = !destination || current !== remotePath
+      if (ancestor && error instanceof FTPError && error.code === 550) continue
+      throw error
+    }
     if (!item) {
       // Some servers omit hidden links even when they accept CWD.
       if (await canEnterDirectory(current, client)) {

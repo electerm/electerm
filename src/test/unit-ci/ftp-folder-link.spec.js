@@ -242,6 +242,24 @@ test('a file in an open linked folder can be copied without listing its ancestor
   ])
 })
 
+test('directory copies require the immediate listings but tolerate restricted ancestors', async () => {
+  const { ftp, client } = createFtp()
+  const writes = []
+  const denied = new FTPError({ code: 550, message: 'Listing denied' })
+  client.list = async path => {
+    if (path === '/data') return [{ name: 'inbox', type: 2 }]
+    if (path === '/data/inbox') return [{ name: 'file', type: 1 }]
+    if (path === '/backup') return []
+    throw denied
+  }
+  client.ensureDir = async path => writes.push(path)
+  ftp.copyFile = async (from, to) => writes.push(to)
+  await assert.rejects(ftp.cp('/data/inbox', '/blocked/snapshot'), denied)
+  assert.deepEqual(writes, [])
+  await ftp.cp('/data/inbox', '/backup/snapshot')
+  assert.deepEqual(writes, ['/backup/snapshot', '/backup/snapshot/file'])
+})
+
 test('opening a link enters a folder and edits a file', async () => {
   for (const [name, isFtp, leave, expected] of [
     ['www', true, false, 'enter www'],
