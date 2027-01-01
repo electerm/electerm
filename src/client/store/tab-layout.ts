@@ -1,12 +1,13 @@
 import deepCopy from 'json-deep-copy'
-import { splitConfig, paneMap, type SplitLayout } from '../common/constants/layout.ts'
+import { paneMap, type SplitLayout } from '../common/constants/layout.ts'
 import { layoutLsKey } from '../common/constants/storage.ts'
 import { statusMap } from '../common/constants/connection.ts'
 import * as ls from '../common/safe-local-storage.ts'
 import { distributeTabsEvenly } from '../common/distribute-tabs.ts'
 import generate from '../common/id-with-stamp.ts'
 import { reopenTab } from '../models/tab.ts'
-import { captureSshSessionState, paneCount } from './tab.ts'
+import { paneCount } from '../models/tab-navigation.ts'
+import { captureSshSessionState } from './tab.ts'
 import type { StoreTab } from './init-state'
 
 export default {
@@ -88,7 +89,7 @@ export default {
     store.layout = layout
 
     // Get the number of batches in new and previous layouts
-    const newBatchCount = splitConfig[layout].children
+    const newBatchCount = paneCount(layout)
     const prevBatchCount = prevLayout ? paneCount(prevLayout) : 0
 
     // If new layout has fewer batches, we need to adjust tabs
