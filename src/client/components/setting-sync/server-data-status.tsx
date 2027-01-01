@@ -1,5 +1,5 @@
 import { syncTypes, type SyncType } from '../../common/constants'
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { LoadingOutlined, ReloadOutlined, DiffOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import SyncDataCompare from './sync-data-compare'
@@ -19,6 +19,14 @@ export default function ServerDataStatus (props: { type: SyncType, status?: Serv
   const [showCompare, setShowCompare] = useState(false)
   const token = store.getSyncToken(type)
   const gistId = store.getSyncGistId(type)
+  const proxy = store.getSyncProxy(type)
+  const password = store.getSyncPassword(type)
+  // A saved account or folder change invalidates the comparison even if
+  // the provider and the selected tables stayed the same.
+  useLayoutEffect(() => {
+    setShowCompare(false)
+  }, [type, token, gistId, proxy, password])
+
   const canSync = token && (gistId || type === 'custom' || type === 'cloud' || type === syncTypes.webdav)
 
   async function handleReload () {

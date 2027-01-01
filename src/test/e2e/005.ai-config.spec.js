@@ -387,11 +387,10 @@ describe('AI Config and Suggestions', function () {
     const webdav = await startWebdav()
     try {
       const status = { lastSyncTime: Date.now(), electermVersion: '1.0' }
-      webdav.files.set('/electerm/electerm-status.json', JSON.stringify(status))
       webdav.files.set('/electerm/aiConfigs.json', '[{"id":"remote"}]')
       await client.evaluate(({ webdavServerUrl, status }) => {
         const { store } = window
-        store.setConfig({ dataSyncSelected: 'aiConfigs,quickCommands', syncSetting: { webdavServerUrl } })
+        store.setConfig({ dataSyncSelected: 'all', syncSetting: { webdavServerUrl } })
         store.setItems('quickCommands', [{ id: 'only-local', name: 'local', command: 'pwd' }])
         store.syncServerStatus.webdav = status
         store.syncServerStatus.custom = { ...status }
@@ -403,7 +402,15 @@ describe('AI Config and Suggestions', function () {
       await compare.click()
       await expect(suggestion).toHaveCount(1)
       await expect(suggestion).toContainText(e('download'))
-      await expect(client.locator('.sync-diff-text')).toContainText(e('error'))
+      const diff = client.locator('.sync-diff-text')
+      await expect(diff).toContainText(`${e('remote')}: ? ${e('triggers')}`)
+      await expect(diff).not.toContainText(e('error'))
+      const changeFolder = webdavServerUrl => window.store.updateSyncSetting({ webdavServerUrl })
+      await client.evaluate(changeFolder, webdav.url + '/other')
+      await expect(suggestion).toHaveCount(0)
+      await client.evaluate(changeFolder, webdav.url)
+      await compare.click()
+      await expect(suggestion).toHaveCount(1)
       await client.evaluate(() => { window.store.syncType = 'custom' })
       await expect(suggestion).toHaveCount(0)
       await client.evaluate(() => { window.store.syncType = 'webdav' })

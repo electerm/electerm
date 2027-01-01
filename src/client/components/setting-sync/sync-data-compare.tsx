@@ -56,9 +56,6 @@ export default function SyncDataCompare ({ syncType }: { syncType: SyncType }) {
 
   const lines = diffs.map(item => {
     const displayName = nameMap[item.name] || item.name
-    if (item.serverCount === null) {
-      return { text: `${e('remote')}: ${displayName} · ${e('compare')} · ${e('error')}` }
-    }
     if (item.encrypted) {
       return {
         text: `${e('remote') || 'remote'}: ${displayName} 🔒`,
@@ -67,7 +64,9 @@ export default function SyncDataCompare ({ syncType }: { syncType: SyncType }) {
     }
     const localCount = item.localCount
     const serverCount = item.serverCount
-    const diff = serverCount - localCount
+    // A provider may omit tables it cannot read. Show the known count
+    // without recommending a transfer for the unavailable one.
+    const diff = serverCount === null ? 0 : serverCount - localCount
     let action = ''
     if (diff > 0) {
       action = e('download') || 'download'
@@ -75,7 +74,7 @@ export default function SyncDataCompare ({ syncType }: { syncType: SyncType }) {
       action = e('upload') || 'upload'
     }
     return {
-      text: `${e('remote') || 'remote'}: ${serverCount} ${displayName}, ${e('local') || 'local'}: ${localCount} ${displayName}`,
+      text: `${e('remote') || 'remote'}: ${serverCount ?? '?'} ${displayName}, ${e('local') || 'local'}: ${localCount} ${displayName}`,
       action
     }
   })
