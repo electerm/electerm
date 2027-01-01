@@ -11,6 +11,13 @@ import { toAccelerator, fromAccelerator } from '../../client/components/shortcut
 const { store } = window
 declare const background: ComponentProps<typeof TerminalBackgroundConfig>
 background.onChangeValue(true, 'terminalBackgroundCoverMode')
+background.onChangeValue(null, 'terminalBackgroundFilterOpacity')
+// @ts-expect-error The checkbox sends a boolean.
+background.onChangeValue('yes', 'terminalBackgroundCoverMode')
+// @ts-expect-error Text size is numeric.
+background.onChangeValue(true, 'terminalBackgroundTextSize')
+// @ts-expect-error Only filter controls can be cleared to null.
+background.onChangeValue(null, 'terminalBackgroundText')
 background.batchUpdate?.({ terminalBackgroundText: 'host', terminalBackgroundTextSize: 14 })
 // @ts-expect-error Background controls cannot change unrelated options.
 background.onChangeValue(true, 'hotkey')
@@ -25,6 +32,9 @@ keywords.submit({ keywords: ['error'] })
 declare const instance: KeywordsTransport
 declare const transport: ComponentProps<typeof KeywordsTransport>
 transport.resetKeywordForm()
+// @ts-expect-error The inherited React constructor requires the reset callback.
+const missingReset: ComponentProps<typeof KeywordsTransport> = { store }
+missingReset.resetKeywordForm()
 // @ts-expect-error Selected files must provide a path or text content.
 instance.beforeUpload({})
 

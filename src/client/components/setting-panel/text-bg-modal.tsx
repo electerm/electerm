@@ -5,12 +5,8 @@ import FontSelect from '../common/font-select'
 
 const e = window.translate
 
-export interface TextBackground {
-  terminalBackgroundText: string
-  terminalBackgroundTextSize: number
-  terminalBackgroundTextColor: string
-  terminalBackgroundTextFontFamily: string
-}
+type Defaults = typeof import('../../common/default-setting').default
+export type TextBackground = Pick<Defaults, Extract<keyof Defaults, `terminalBackgroundText${string}`>>
 
 interface Props {
   initial: TextBackground

@@ -14,7 +14,7 @@ interface LocalFile {
   path: string
   fileContent?: undefined
 }
-type SelectedFile = BrowserFile | LocalFile
+export type SelectedFile = BrowserFile | LocalFile
 
 interface Props {
   beforeUpload?: (file: SelectedFile) => void

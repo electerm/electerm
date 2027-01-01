@@ -1,5 +1,5 @@
 import type { ClientStore } from '../../types/platform'
-import type { openFileSelect } from '../common/upload'
+import type { SelectedFile } from '../common/upload'
 import { Button, Dropdown, Space } from 'antd'
 import BookmarkTransport from '../tree-list/bookmark-transport'
 import download from '../../common/download'
@@ -8,15 +8,12 @@ import { keywordPresets, mergeKeywordPreset } from '../../common/keyword-presets
 
 const e = window.translate
 
-type SelectedFile = NonNullable<Awaited<ReturnType<typeof openFileSelect>>>
-
 interface Props {
   store: ClientStore
   resetKeywordForm(): void
 }
 
-export default class KeywordsTransport extends BookmarkTransport {
-  declare readonly props: Readonly<Props>
+export default class KeywordsTransport extends BookmarkTransport<Props> {
   name = 'keywords-highlight'
 
   beforeUpload = async (file: SelectedFile) => {

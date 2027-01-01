@@ -8,13 +8,13 @@ import {
   ImportOutlined
 } from '@ant-design/icons'
 import { Button, Space } from 'antd'
-import Upload from '../common/upload'
+import Upload, { type SelectedFile } from '../common/upload'
 import { beforeBookmarkUpload } from './bookmark-upload'
 
 const e = window.translate
 
-export default class BookmarkTransport extends PureComponent {
-  beforeUpload = beforeBookmarkUpload
+export default class BookmarkTransport<Props = object> extends PureComponent<Props> {
+  beforeUpload: (file: SelectedFile) => Promise<boolean> = beforeBookmarkUpload
 
   handleDownload = () => {}
 

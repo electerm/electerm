@@ -34,7 +34,9 @@ interface Props {
   name: 'terminalBackgroundImagePath'
   config: Background
   isGlobal?: boolean
-  onChangeValue(value: string | number | boolean | null, name: BackgroundKey): void
+  onChangeValue<Key extends BackgroundKey>(
+    value: Defaults[Key] | (Key extends FilterKey ? null : never), name: Key
+  ): void
   batchUpdate?(patch: Background): void
 }
 
