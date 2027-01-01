@@ -21,9 +21,12 @@ function getKnownHostsPath () {
 function getKnownHostCandidates (host, port) {
   const normalizedHost = normalizeHost(host)
   const normalizedPort = Number(port) || 22
-  const candidates = new Set([normalizedHost])
-  candidates.add(`[${normalizedHost}]:${normalizedPort}`)
-  return [...candidates].filter(Boolean)
+  const candidates = [`[${normalizedHost}]:${normalizedPort}`]
+  // An entry without a port is the server on port 22
+  if (normalizedPort === 22) {
+    candidates.unshift(normalizedHost)
+  }
+  return candidates.filter(Boolean)
 }
 
 function escapeRegExp (value) {
@@ -155,22 +158,20 @@ async function checkKnownHosts (options) {
   } = options
   const knownHosts = await readKnownHostsFile(knownHostsPath)
   const meta = getHostKeyMeta(hostKey)
-  const lines = knownHosts.split(/\r?\n/)
-  const matchingEntries = []
-  for (const line of lines) {
-    const entry = parseKnownHostsLine(line)
-    if (!entry) {
-      continue
-    }
-    if (!matchesKnownHostField(entry.hosts, host, port)) {
-      continue
-    }
-    matchingEntries.push(entry)
-  }
-  const sameTypeEntries = matchingEntries
-    .filter(entry => entry.marker !== '@cert-authority')
-    .filter(entry => entry.keyType === meta.keyType)
-  const exactMatch = sameTypeEntries.find(entry => entry.keyData === meta.keyData)
+  const allEntries = knownHosts.split(/\r?\n/).map(parseKnownHostsLine).filter(Boolean)
+  const matchingEntries = allEntries
+    .filter(entry => matchesKnownHostField(entry.hosts, host, port))
+  const isSameType = entry => entry.marker !== '@cert-authority' &&
+    entry.keyType === meta.keyType
+  const isSameKey = entry => entry.keyData === meta.keyData
+  const sameTypeEntries = matchingEntries.filter(isSameType)
+  // As in OpenSSH, an entry of port 22 also vouches for the same key on another
+  // port without an entry of its own. A different key there is another server,
+  // such as a container or a forwarded port, not a changed key.
+  const exactMatch = sameTypeEntries.length
+    ? sameTypeEntries.find(isSameKey)
+    : allEntries.find(entry => isSameType(entry) && isSameKey(entry) &&
+      matchesKnownHostField(entry.hosts, host, 22))
   if (exactMatch) {
     if (exactMatch.marker === '@revoked') {
       return {
