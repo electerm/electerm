@@ -34,10 +34,10 @@ type Props = TreeRowItem & TreeItemHandlers & {
   rowSelected: boolean
   keyword: string
   indentCapped: boolean
-  itemLevel?: number
-  itemColor?: string
+  itemLevel?: unknown
+  itemColor?: unknown
   itemIcon?: unknown
-  itemDescription?: string
+  itemDescription?: unknown
   itemLabel: string
   itemPath: string
 }
@@ -107,7 +107,12 @@ function TreeListItem (props: Props) {
       level2: item.level === 2
     }
   )
-  const tag = isGroup ? '' : createTitleTag(item)
+  const tag = !isGroup && (item.color || item.icon)
+    ? createTitleTag({
+      color: typeof item.color === 'string' ? item.color : undefined,
+      icon: typeof item.icon === 'string' ? item.icon : undefined
+    })
+    : null
   const colorTag = isGroup && item.color
     ? (
       <span

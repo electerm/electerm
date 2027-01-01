@@ -50,7 +50,7 @@ import type { FileTransfer, TransferHistory, TransferTab } from '../models/trans
 import type { bookmarkCommandLabel, stepDelay } from '../common/quick-command-steps'
 import type { resolveTheme } from '../common/resolve-theme'
 import type { ItermTheme, StoredTheme } from '../common/terminal-theme'
-import type { Endpoint, Profile } from '../models/profile'
+import type { Endpoint, Profile, UncheckedEndpoint } from '../models/profile'
 import type { StoredWorkspace } from './workspace'
 import type { StoreConfig } from '../types/platform'
 
@@ -238,7 +238,7 @@ export default function initState () {
     ringingTabIds: new Set<string>(),
     activeTabId: '',
     history: [] as HistoryEntry[],
-    sshConfigs: [] as StoreRecord[],
+    sshConfigs: [] as UncheckedEndpoint[],
     bookmarks: [] as Bookmark[],
     bookmarksMap: new Map<BookmarkId, Bookmark>(),
     sidebarPanelTab: 'bookmarks',

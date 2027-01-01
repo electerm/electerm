@@ -15,7 +15,7 @@ interface RowBase {
 
 export interface TreeGroupRow extends RowBase {
   isGroup: true
-  item: StoredBookmarkGroup & { description?: string }
+  item: StoredBookmarkGroup & { description?: unknown }
   ownerId?: BookmarkId
   hasChildren: boolean
   descendantCount?: number
@@ -23,7 +23,7 @@ export interface TreeGroupRow extends RowBase {
 
 export interface TreeBookmarkRow extends RowBase {
   isGroup: false
-  item: Bookmark & { description?: string, level?: number, color?: string, icon?: string }
+  item: Bookmark
   ownerId: BookmarkId
 }
 
@@ -39,7 +39,7 @@ interface GroupNode {
 type SortDirection = 'asc' | 'desc' | null
 
 interface TreeOptions {
-  bookmarkGroups: readonly (StoredBookmarkGroup | string)[]
+  bookmarkGroups?: readonly (StoredBookmarkGroup | string)[] | null
   defaultBookmarkGroupId?: BookmarkId
   getBookmarkTitle: (item: Bookmark) => string
   bookmarksMap: ReadonlyMap<BookmarkId, Bookmark>
@@ -87,7 +87,7 @@ function bookmarkCompare (
 }
 
 export function buildVisibleTreeRows ({
-  bookmarkGroups = [],
+  bookmarkGroups: table,
   defaultBookmarkGroupId,
   getBookmarkTitle,
   bookmarksMap,
@@ -122,6 +122,7 @@ export function buildVisibleTreeRows ({
 
   // Place shared groups before applying expansion or search, so collapsing
   // one branch cannot move a group into another branch's Open all selection.
+  const bookmarkGroups = table ?? []
   const groups = bookmarkGroups.every(group => typeof group !== 'string')
     ? bookmarkGroups
     : bookmarkGroups.filter(group => typeof group !== 'string')

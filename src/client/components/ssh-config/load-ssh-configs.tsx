@@ -5,7 +5,7 @@ import {
 } from 'antd'
 import { useState, useEffect } from 'react'
 import type { StoreState } from '../../store/init-state'
-import type { UncheckedEndpoint } from '../../models/profile'
+import type { Endpoint, UncheckedEndpoint } from '../../models/profile'
 import * as ls from '../../common/safe-local-storage'
 import {
   sshConfigLoadKey
@@ -43,7 +43,9 @@ export default function LoadSshConfigs (props: Props) {
 
   const handleLoadSshConfig = function () {
     store.showSshConfigModal = false
-    store.addSshConfigs(localConfigs)
+    // The preview accepts arbitrary SSH options. Only the existing store
+    // import assumes that the user's edited fields are connection settings.
+    store.addSshConfigs(localConfigs as Endpoint[])
     ls.setItem(sshConfigLoadKey, 'yes')
   }
 

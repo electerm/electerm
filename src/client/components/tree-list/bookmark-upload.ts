@@ -7,7 +7,7 @@ import copy from 'json-deep-copy'
 import { uniq } from 'lodash-es'
 import { action as manateAction, type writeEmitter } from 'manate'
 import type { Identified } from '../../common/bookmark-types'
-import type { BookmarkId, StoredBookmarkGroup, StoreRecord, StoreState } from '../../store/init-state'
+import type { BookmarkId, StoredBookmarkGroup, StoreState } from '../../store/init-state'
 import type { SelectedFile } from '../common/upload'
 import { fixBookmarks } from '../../common/db-fix'
 import { runImportTask } from '../../common/import-task'
@@ -64,7 +64,7 @@ export const bookmarkUpload = action(async (file: BookmarkFile, { overwrite = fa
     return { ok: false, error: err }
   }
   // Only IDs are validated during import. Preserve the other JSON fields.
-  const imported: (Identified & StoreRecord)[] = []
+  const imported: typeof parsed.bookmarks = []
   const importedGroups = new Map<BookmarkId, StoredBookmarkGroup>()
   const task = await runImportTask({
     title: e('import'),
@@ -99,7 +99,9 @@ export const bookmarkUpload = action(async (file: BookmarkFile, { overwrite = fa
           if (watcher && overwrite) watcher.overwriteIds = new Set(imported.map(item => item.id))
           try {
             action(() => {
-              store.setItems('bookmarks', bookmarks)
+              // The existing store accepts ID-checked legacy data. Keep its
+              // trust assumption here, after all processing of unchecked fields.
+              store.setItems('bookmarks', bookmarks as StoreState['bookmarks'])
               store.setItems('bookmarkGroups', bookmarkGroups)
             })()
           } finally {

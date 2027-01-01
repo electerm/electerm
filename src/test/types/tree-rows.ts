@@ -23,6 +23,8 @@ rows satisfies ComponentProps<typeof VirtualTreeList>['items']
 matchedRowKeys.includes(getRowKey(0, false))
 
 for (const row of rows) {
+  // @ts-expect-error Imported descriptions are unchecked for both row kinds.
+  row.item.description?.toUpperCase()
   if (row.isGroup) {
     row.item satisfies StoredBookmarkGroup
     row.hasChildren satisfies boolean
@@ -30,6 +32,12 @@ for (const row of rows) {
     handlers.editItem(click, row.item, true)
   } else {
     row.item satisfies Bookmark
+    // @ts-expect-error Bookmark levels are metadata, unlike known group levels.
+    row.item.level?.toFixed()
+    // @ts-expect-error Imported icon and color values can be arbitrary JSON.
+    row.item.icon?.toUpperCase()
+    // @ts-expect-error Color is only declared on groups.
+    row.item.color?.toUpperCase()
     row.ownerId satisfies BookmarkId
     handlers.editItem(click, row.item, false)
     handlers.duplicateItem(click, row.item)

@@ -39,6 +39,8 @@ ExportBookmarksModal({ request: { filter: {}, ids: [7, '7'], requestedAt: 1 } })
 // @ts-expect-error An export request must contain IDs, not bookmark records.
 ExportBookmarksModal({ request: { filter: {}, ids: bookmarks, requestedAt: 1 } })
 
+// @ts-expect-error The raw SSH preview cannot be treated as validated host settings.
+store.addSshConfigs(store.sshConfigs)
 LoadSshConfigs(store)
 SshConfigLoadNotify(store)
 LoadSshConfigsItem({

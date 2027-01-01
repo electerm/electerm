@@ -118,13 +118,15 @@ export function mergeSshIdentity (previous: Previous, values: Endpoint, { editId
 
 // The import preview edits a whole JSON object. Distinguish the fields the
 // user changed from the old paths, contents and certificates still displayed.
-export function editedSshAuthFields (previous: Endpoint, edited: unknown): UncheckedEndpoint {
+export function editedSshAuthFields (previous: UncheckedEndpoint, edited: unknown): UncheckedEndpoint {
   if (!edited || typeof edited !== 'object' || Array.isArray(edited)) throw new Error('Expected an SSH bookmark object')
   const changes: ImportedFields = Object.create(null)
   for (const key of new Set([...Object.keys(previous), ...Object.keys(edited)])) {
     if (!isEqual(previous[key], (edited as ImportedFields)[key])) changes[key] = (edited as ImportedFields)[key]
   }
-  return savedSshAuthFields(previous, changes, { editIdentityFiles: true })
+  // The same merge rules apply to repeated edits of the raw JSON preview.
+  // Applying the editor's rules does not validate the preview as an Endpoint.
+  return savedSshAuthFields(previous as Endpoint, changes, { editIdentityFiles: true })
 }
 
 export function savedSshAuthFields (previous: Previous, values: Endpoint, options?: IdentityOptions): Endpoint {
