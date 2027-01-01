@@ -1,4 +1,5 @@
 import dayjs from 'dayjs'
+import normalizeReleaseTag from './normalize-release-tag.ts'
 
 // The update mirrors can return arbitrary HTTP payloads, including a
 // successful HTML error page or a partially populated asset list.
@@ -22,24 +23,23 @@ interface ReleaseAsset {
 
 // Both mirrors publish GitHub release metadata. The browser opens this URL
 // directly or uses its last two path components to construct a mirror URL.
-function isReleaseAsset (item: unknown): item is ReleaseAsset {
-  if (!record(item) || typeof item.name !== 'string' || !item.name) return false
+function isReleaseAsset (item: unknown, releaseTag: unknown): item is ReleaseAsset {
+  if (!record(item) || typeof item.name !== 'string' || !/^[\w.-]+$/.test(item.name)) return false
   const url = item.browser_download_url
-  if (typeof url !== 'string' || !url.startsWith('https://github.com/electerm/electerm/releases/download/')) return false
-  try {
-    const parsed = new URL(url)
-    const parts = parsed.pathname.split('/')
-    return parsed.href === url && !parsed.search && !parsed.hash && parts.length === 7 &&
-      !!parts[5] && decodeURIComponent(parts[6]) === item.name
-  } catch {
-    return false
-  }
+  if (typeof url !== 'string') return false
+  const tag = normalizeReleaseTag(url.split('/').at(-2))
+  if (!tag || (releaseTag != null && tag !== normalizeReleaseTag(releaseTag))) return false
+  return item.name.startsWith('electerm-' + tag.slice(1) + '-') &&
+    url === 'https://github.com/electerm/electerm/releases/download/' + tag + '/' + item.name
 }
 
 export function readRelease (payload: unknown) {
   if (!record(payload) || !record(payload.release)) return
   const { body, published_at: publishedAt, assets } = payload.release
   if (body != null && typeof body !== 'string') return
-  const downloads = Array.isArray(assets) ? assets.filter(isReleaseAsset) : []
+  const tag = payload.release.tag_name
+  const downloads = Array.isArray(assets)
+    ? assets.filter((item: unknown): item is ReleaseAsset => isReleaseAsset(item, tag))
+    : []
   return { body: body ?? '', date: releaseDate(publishedAt), downloads }
 }

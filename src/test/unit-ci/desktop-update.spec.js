@@ -118,8 +118,12 @@ test('release metadata skips malformed mirror payloads and filters unusable asse
     assert.equal(readRelease(payload), undefined)
   }
   const prefix = 'https://github.com/electerm/electerm/releases/download/v8.0.0/'
-  const asset = { name: 'electerm-mac.dmg', browser_download_url: prefix + 'electerm-mac.dmg' }
-  const invalid = ['', 'not a url', 'https://example.org/app.dmg', prefix, prefix + 'other.dmg', prefix + '%zz']
+  const asset = { name: 'electerm-8.0.0-mac-arm64.dmg', browser_download_url: prefix + 'electerm-8.0.0-mac-arm64.dmg' }
+  const invalid = [
+    '', 'not a url', 'https://example.org/app.dmg', prefix, prefix + 'other.dmg', prefix + '%zz',
+    prefix.replace('v8.0.0', '%zz') + asset.name, prefix.replace('v8.0.0', 'v7.0.0') + asset.name
+  ]
+  assert.deepEqual(readRelease({ release: { tag_name: 'v7.0.0', assets: [asset] } }).downloads, [])
   const badMatches = invalid.map(url => ({ ...asset, browser_download_url: url }))
   const release = { body: 'notes', published_at: '2026-01-01', assets: [null, {}, { name: 4 }, ...badMatches, asset] }
   for (const timestamp of [
