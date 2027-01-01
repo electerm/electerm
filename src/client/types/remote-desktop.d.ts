@@ -100,7 +100,8 @@ type PeerEvent<Name extends string, Payload = undefined> = {
 export type RemoteDesktopEvent =
   | { type: 'hostChanged' | 'serverKeysChanged' | 'showHost', id?: never, value?: never, stopped?: never }
   | PeerEvent<'notice', RemoteLimit>
-  | PeerEvent<'closed', string | RemoteLimit | { messageKey: string }>
+  // Stopping a LAN listener closes it without a diagnostic.
+  | PeerEvent<'closed', string | RemoteLimit | { messageKey: string } | undefined>
   | PeerEvent<'offerNeeded', IceServers>
   | PeerEvent<'candidate', globalThis.RTCIceCandidateInit>
   | PeerEvent<'lease', number>

@@ -57,12 +57,6 @@ declare module '@novnc/novnc' {
     clipboardPasteFrom(text: string): void
     _fail(details: string): boolean
     _handleExtendedDesktopSize(): boolean
-    _resize(width: number, height: number): void
-    _requestRemoteResize(): void
-    _supportsSetDesktopSize: boolean
-    _screenID: Uint8Array
-    _screenFlags: Uint8Array
-    _FBU: { x: number, y: number, width: number, height: number }
     _display: {
       scale: number
       autoscale(width: number, height: number): void
@@ -72,10 +66,7 @@ declare module '@novnc/novnc' {
     _sock: {
       rQwait(message: string, length: number): boolean
       rQpeek8(): number
-      rQshift8(): number
-      rQshift16(): number
-      rQskipBytes(length: number): void
-      rQshiftBytes(length: number): Uint8Array
+      rQpeekBytes(length: number, copy?: boolean): Uint8Array
     }
   }
 }

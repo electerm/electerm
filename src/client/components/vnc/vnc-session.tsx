@@ -18,6 +18,7 @@ import message from '../common/message'
 import Modal from '../common/modal'
 import { copy, readClipboard } from '../../common/clipboard'
 import VncForm from './vnc-form'
+import { watchDesktopSize } from './desktop-size.ts'
 import { VncClipboardSync } from './clipboard-sync.ts'
 import { credentialsFromProvider } from '../../common/credential-provider.tsx'
 import { credentialOptions } from '../../common/credential-provider-utils.ts'
@@ -327,76 +328,7 @@ export default class VncSession extends PureComponent<RemoteSessionProps, State>
       this.vncFailureReason = reason
     })
 
-    // Monkey patch _handleExtendedDesktopSize to capture screen info
-    const originalHandleExtendedDesktopSize = rfb._handleExtendedDesktopSize
-    rfb._handleExtendedDesktopSize = function () {
-      try {
-        // Wait for header
-        if (this._sock.rQwait('ExtendedDesktopSize', 4)) {
-          return false
-        }
-
-        const numberOfScreens = this._sock.rQpeek8()
-        const bytes = 4 + (numberOfScreens * 16)
-        if (this._sock.rQwait('ExtendedDesktopSize', bytes)) {
-          return false
-        }
-
-        const firstUpdate = !this._supportsSetDesktopSize
-        this._supportsSetDesktopSize = true
-
-        if (firstUpdate) {
-          this._requestRemoteResize()
-        }
-
-        const num = this._sock.rQshift8() // number-of-screens
-        this._sock.rQskipBytes(3) // padding
-
-        const screens = []
-        for (let i = 0; i < num; i += 1) {
-          const idBytes = this._sock.rQshiftBytes(4)
-          const id = (idBytes[0] << 24 | idBytes[1] << 16 | idBytes[2] << 8 | idBytes[3]) >>> 0
-
-          const x = this._sock.rQshift16() // x-position
-          const y = this._sock.rQshift16() // y-position
-          const w = this._sock.rQshift16() // width
-          const h = this._sock.rQshift16() // height
-
-          const flagsBytes = this._sock.rQshiftBytes(4)
-          const flags = (flagsBytes[0] << 24 | flagsBytes[1] << 16 | flagsBytes[2] << 8 | flagsBytes[3]) >>> 0
-
-          screens.push({ id, x, y, width: w, height: h, flags })
-
-          if (i === 0) {
-            this._screenID = idBytes
-            this._screenFlags = flagsBytes
-          }
-        }
-
-        // Store the screens in a custom property and dispatch event
-        this.screens = screens
-        this.dispatchEvent(new CustomEvent('screens', { detail: screens }))
-
-        // Handle the resize feedback logic from original code
-        if (this._FBU.x === 1 && this._FBU.y !== 0) {
-          let msg = ''
-          switch (this._FBU.y) {
-            case 1: msg = 'Resize is administratively prohibited'; break
-            case 2: msg = 'Out of resources'; break
-            case 3: msg = 'Invalid screen layout'; break
-            default: msg = 'Unknown reason'; break
-          }
-          console.warn('Server did not accept the resize request: ' + msg)
-        } else {
-          this._resize(this._FBU.width, this._FBU.height)
-        }
-
-        return true
-      } catch (e) {
-        console.error('Error in patched _handleExtendedDesktopSize', e)
-        return originalHandleExtendedDesktopSize.call(this)
-      }
-    }
+    watchDesktopSize(rfb)
 
     // Monkey patch autoscale to support single screen scaling
     const originalAutoscale = rfb._display.autoscale

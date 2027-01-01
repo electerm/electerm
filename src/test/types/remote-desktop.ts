@@ -1,4 +1,8 @@
 import * as remote from '../../client/services/remote-desktop.ts'
+import type { RemoteDesktopEvent } from '../../client/types/remote-desktop'
+
+const stopped = { type: 'closed', id: 'session', stopped: true, value: undefined } satisfies RemoteDesktopEvent
+stopped.value satisfies undefined
 
 const unsubscribe = remote.onRemoteDesktop(({ id, value }) => {
   id?.toUpperCase()
