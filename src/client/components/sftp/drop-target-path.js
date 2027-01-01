@@ -1,6 +1,6 @@
 import { fileSeparator, isWslDistroRoot, joinPosixEntry } from '../../common/resolve.js'
-import safeJoin from '../../common/safe-join.js'
-import sanitizeFilename from '../../common/sanitize-filename.js'
+import safeJoin from '../../common/safe-join.ts'
+import sanitizeFilename from '../../common/sanitize-filename.ts'
 
 // One entry of its folder, also on a system that splits names at "\".
 const isEntryName = name => !name.includes('/') && !name.includes('\0') && !name.split('\\').some(part => part === '..' || part === '.')

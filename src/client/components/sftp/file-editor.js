@@ -1,6 +1,6 @@
 import { typeMap } from '../../common/constants/transfer.js'
 import generate from '../../common/uid.js'
-import sanitizeFilename from '../../common/sanitize-filename.js'
+import sanitizeFilename from '../../common/sanitize-filename.ts'
 
 // Manual edits of local files operate directly on the original. Only a
 // generated remote copy can be watched and cleaned up as a temporary file.

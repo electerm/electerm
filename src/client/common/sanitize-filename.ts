@@ -46,9 +46,15 @@ const REPLACEMENT_CHAR = '_'
 const encoder = new TextEncoder()
 const buffer = new Uint8Array(MAX_FILENAME_LENGTH)
 
+interface FilenameParts {
+  name: string
+  base: string
+  ext: string
+}
+
 // Reserve space for the tag without re-sanitizing the destination name.
 // A leading or trailing dot by itself does not delimit an extension.
-export function tagFilename ({ name, base, ext }, tag) {
+export function tagFilename ({ name, base, ext }: FilenameParts, tag: string) {
   const room = buffer.subarray(encoder.encode(tag).length)
   if (base && ext) {
     const extension = '.' + ext
@@ -64,7 +70,7 @@ export function tagFilename ({ name, base, ext }, tag) {
 }
 
 // encodeInto reports how many UTF-16 units fit without splitting a code point.
-function truncate (name) {
+function truncate (name: string) {
   const { read } = encoder.encodeInto(name, buffer)
   if (read === name.length) return name
   const dot = name.lastIndexOf('.')
@@ -79,7 +85,7 @@ function truncate (name) {
   return name.slice(0, read).replace(TRAILING_DOTS_SPACES, '')
 }
 
-export default function sanitizeFilename (name) {
+export default function sanitizeFilename (name: unknown) {
   if (!name || typeof name !== 'string') {
     return 'unnamed'
   }

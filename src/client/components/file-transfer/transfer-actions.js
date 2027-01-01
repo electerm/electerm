@@ -1,6 +1,6 @@
 import { typeMap, transferTypeMap } from '../../common/constants/transfer.js'
 import { fileEntryPath } from '../../common/resolve.js'
-import { tagFilename } from '../../common/sanitize-filename.js'
+import { tagFilename } from '../../common/sanitize-filename.ts'
 import generate from '../../common/uid.js'
 import { getFolderFromFilePath } from '../sftp/file-read.js'
 

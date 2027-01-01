@@ -1,5 +1,5 @@
 import { pick } from 'lodash-es'
-import { ftpListTimeSortKey } from '../../common/file-modify-time-sort.js'
+import { ftpListTimeSortKey } from '../../common/file-modify-time-sort.ts'
 import { fileTypeMap, typeMap } from '../../common/constants/transfer.js'
 import { fileEntryPath } from '../../common/resolve.js'
 import generate from '../../common/uid.js'

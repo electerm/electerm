@@ -1,14 +1,8 @@
-/**
- * version compare
- * @param {string} a
- * @param {string} b
- * @return {number}
- */
 // compare version '1.0.0' '12.0.3'
 // return 1 when a > b
 // return -1 when a < b
 // return 0 when a === b
-export default function (a, b) {
+export default function (a: string, b: string) {
   const ar = a.split('.').map(n => Number(n.replace('v', '')))
   const br = b.split('.').map(n => Number(n.replace('v', '')))
   // compare every part of the longer version, a missing part counts as 0,

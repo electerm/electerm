@@ -3,7 +3,7 @@
 // we persist cache to local storage, so we can keep cache after restart
 
 import { removeItem, safeGetItem, safeSetItemOnce } from './safe-local-storage.js'
-import safeParse from './parse-json-safe.js'
+import safeParse from './parse-json-safe.ts'
 
 class MapCache {
   constructor (limit, key) {

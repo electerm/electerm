@@ -2,6 +2,6 @@
  * file path validation
  */
 
-export default (pth) => {
+export default (pth: string) => {
   return true
 }

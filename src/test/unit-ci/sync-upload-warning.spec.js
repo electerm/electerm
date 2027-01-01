@@ -1,3 +1,4 @@
+const resolveClientImport = require('../common/resolve-client-import')
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { registerHooks } = require('node:module')
@@ -19,7 +20,7 @@ async function loadSyncStore () {
     resolve (name, context, next) {
       if (/\/client\/store\/sync(-settings)?\.js$/.test(context.parentURL)) {
         if (stubs[name]) return { url: 'data:text/javascript,' + encodeURIComponent(stubs[name]), shortCircuit: true }
-        if (name.startsWith('../common/') && !name.endsWith('.js')) return next(name + '.js', context)
+        if (name.startsWith('../common/')) return resolveClientImport(name, context, next)
       }
       return resolvePageSettings(name, context, next)
     }

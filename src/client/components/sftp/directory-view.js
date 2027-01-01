@@ -1,4 +1,4 @@
-import { compareModifyTimes } from '../../common/file-modify-time-sort.js'
+import { compareModifyTimes } from '../../common/file-modify-time-sort.ts'
 
 function compareEntries (a, b, prop, direction) {
   if (!a.id || !b.id) return Number(!!a.id) - Number(!!b.id)

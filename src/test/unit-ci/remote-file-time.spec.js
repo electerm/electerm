@@ -97,7 +97,7 @@ test('a 1,000-entry legacy FTP listing needs one LIST and no MDTM commands', asy
 })
 
 test('legacy FTP wall-clock dates sort both ways while retaining their remote label', async () => {
-  const { compareModifyTimes, ftpListTimeSortKey } = await import('../../client/common/file-modify-time-sort.js')
+  const { compareModifyTimes, ftpListTimeSortKey } = await import('../../client/common/file-modify-time-sort.ts')
   const dates = ['Jun 11 2025', 'Jan 12 2024', 'Jan 12 2024']
   const rows = dates.map((date, i) => legacyRow.replace('Dec 31 23:30', date) + i).join('\n')
   const files = await new Ftp({}).list('/dir', { list: async () => parseList(rows) })
@@ -111,4 +111,16 @@ test('legacy FTP wall-clock dates sort both ways while retaining their remote la
   assert.ok(ftpListTimeSortKey('Dec 31 23:30', today) < ftpListTimeSortKey('Jan 1 00:00', today))
   assert.equal(ftpListTimeSortKey('12-31-25 11:30PM'), ftpListTimeSortKey('2025-12-31 23:30'))
   assert.equal(ftpListTimeSortKey('??'), undefined)
+})
+
+test('FTP sorting rejects invalid calendar fields and preserves a zero timestamp', async () => {
+  const { compareModifyTimes, ftpListTimeSortKey } = await import('../../client/common/file-modify-time-sort.ts')
+  const today = new Date('2026-06-01T00:00:00Z')
+  for (const raw of [undefined, '', 'Feb 29 12:00', '31 Apr 2025', '2025/13/01 01:00', '12-31-25 12:60PM']) {
+    assert.equal(ftpListTimeSortKey(raw, today), undefined)
+  }
+  assert.equal(ftpListTimeSortKey('29 Feb 2024'), Date.UTC(2024, 1, 29))
+  assert.equal(ftpListTimeSortKey('01-01-70 12:00AM'), 0)
+  assert.equal(compareModifyTimes({ modifyTime: 0, modifyTimeSortKey: 99 }, { modifyTimeSortKey: 1 }), -1)
+  assert.equal(compareModifyTimes({}, { modifyTime: 0 }), 1)
 })

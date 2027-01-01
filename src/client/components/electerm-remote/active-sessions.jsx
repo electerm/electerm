@@ -1,7 +1,7 @@
 import { auto } from 'manate/react'
 import { Button } from 'antd'
 import { ArrowDownOutlined, ArrowUpOutlined, DisconnectOutlined } from '@ant-design/icons'
-import { maskIPv4 } from '../../common/is-ip.js'
+import { maskIPv4 } from '../../common/is-ip.ts'
 import { SettingsSection } from '../setting-panel/settings-layout'
 import { disconnectSession } from './peer'
 

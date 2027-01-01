@@ -6,7 +6,7 @@
  * server and the API key of the MCP server must not be readable there. Copy
  * still copies the real string — the copy handlers use serverInfo.url directly.
  */
-export function maskUrl (url) {
+export function maskUrl (url: unknown) {
   return String(url || '')
     // scheme://user:password@host
     .replace(/\/\/([^:/@]+):([^@/]+)@/, '//$1:••••••@')

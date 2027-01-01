@@ -141,7 +141,7 @@ function runTests (getFn) {
 
   // Path containment (CWE-22) depends on these: `resolve(dir, s(name))` can only
   // stay inside `dir` because the output never carries a separator and is never
-  // a bare dot component. See src/client/common/safe-join.js.
+  // a bare dot component. See src/client/common/safe-join.ts.
   it('removes path separators, so a traversal name cannot escape a directory', () => {
     const s = getFn()
     assert.strictEqual(s('../../outside.txt'), '.._.._outside.txt')
@@ -181,7 +181,7 @@ describe('sanitizeFilename', () => {
   // Client-side (ESM) — used by SFTP drop, session.jsx — loaded async
   let sanitizeClient
   before(async () => {
-    const mod = await import('../../../src/client/common/sanitize-filename.js')
+    const mod = await import('../../../src/client/common/sanitize-filename.ts')
     sanitizeClient = mod.default
   })
 

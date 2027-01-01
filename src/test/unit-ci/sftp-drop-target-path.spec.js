@@ -1,7 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const target = import('../../client/components/sftp/drop-target-path.js')
-const join = import('../../client/common/safe-join.js')
+const join = import('../../client/common/safe-join.ts')
 
 test('drops on files or empty space keep the open Windows drive root (#4397)', async () => {
   const { getDropTargetPath } = await target

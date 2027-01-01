@@ -3,15 +3,15 @@
  * (33188).toString(8) => 100644
  */
 
-/**
- * digit to permission
- * @param {string} _d
- * @return {object} {read: Boolean, write: Boolean, exec: Boolean}
- */
+import parseInt10 from './parse-int10.ts'
 
-import parseInt10 from './parse-int10.js'
+interface Permission {
+  read: boolean
+  write: boolean
+  exec: boolean
+}
 
-function digit2permission (_d) {
+function digit2permission (_d: string): Permission {
   const d = parseInt10(_d)
   const arr = d.toString(2).padStart(3, '0').split('')
   const [rr, ww, xx] = arr
@@ -25,16 +25,11 @@ function digit2permission (_d) {
   }
 }
 
-/**
- * permission to digit
- * @param {object}  {read: Boolean, write: Boolean, exec: Boolean}
- * @return {string}
- */
 function permission2digit ({
   read,
   write,
   exec
-}) {
+}: Permission) {
   const arr = [
     read ? '1' : '0',
     write ? '1' : '0',
@@ -43,18 +38,13 @@ function permission2digit ({
   return Number('0b' + arr.join('')).toString()
 }
 
-/**
- * mode to permission
- * @param {number}  mode
- * @return {array}
- */
-export function mode2permission (mode) {
+export function mode2permission (mode: number) {
   const perms = mode.toString(8).slice(-3).padStart(3, '0')
   const permNames = [
     'owner',
     'group',
     'other'
-  ]
+  ] as const
   return permNames.map((name, i) => {
     return {
       name,
@@ -63,12 +53,7 @@ export function mode2permission (mode) {
   })
 }
 
-/**
- * permission to mode
- * @param {array} arr
- * @return {string} eg, '644'
- */
-export function permission2mode (arr) {
+export function permission2mode (arr: ReadonlyArray<{ permission: Permission }>) {
   return arr.reduce((prev, { permission }) => {
     return prev + permission2digit(permission)
   }, '')
@@ -77,11 +62,9 @@ export function permission2mode (arr) {
 /**
  * The permission editor only switches rwx, so a folder keeps its setuid,
  * setgid and sticky bits. Files are saved with the three digits alone.
- * @param {string} permission eg, '775'
- * @param {object} file the listed entry, { mode, isDirectory }
- * @return {string} eg, '2775'
+ * For example, a setgid folder with permission '775' keeps mode '2775'.
  */
-export function keepFolderSpecialBits (permission, { mode, isDirectory }) {
+export function keepFolderSpecialBits (permission: string, { mode, isDirectory }: { mode: number, isDirectory: boolean }) {
   const special = isDirectory ? (mode >> 9) & 7 : 0
   return special ? special + permission : permission
 }
