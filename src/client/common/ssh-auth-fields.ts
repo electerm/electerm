@@ -15,12 +15,16 @@ type ImportedFields = Record<string, unknown>
 
 // A dictionary can match Endpoint's optional properties without checking
 // any of them. Project every known field before preserving a typed hop.
-type HopFields<T> = T extends Endpoint ? {
-  [K in keyof Endpoint as string extends K ? never : K]: K extends keyof T ? T[K] : never
-} : UncheckedEndpoint
+type HopFields<T> = T extends readonly (infer Hop)[] ? readonly HopFields<Hop>[]
+  : T extends undefined ? undefined
+    : T extends Endpoint ? {
+        [K in keyof Endpoint as string extends K ? never : K]: K extends keyof T
+          ? K extends 'connectionHoppings' ? HopFields<T[K]> : T[K]
+          : never
+      } : UncheckedEndpoint
 
 type UpgradedHops<T> = T extends readonly unknown[]
-  ? HopFields<T[number]> extends Endpoint ? readonly Endpoint[] : readonly UncheckedEndpoint[]
+  ? HopFields<T> extends readonly Endpoint[] ? readonly Endpoint[] : readonly UncheckedEndpoint[]
   : T
 
 interface IdentityOptions {

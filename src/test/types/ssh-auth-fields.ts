@@ -82,3 +82,9 @@ const partial = upgradeSshBookmark({ connectionHoppings: [hostOnly] })
 partial.connectionHoppings?.[0].password?.trim()
 // @ts-expect-error An unchecked nested credential cannot be used as a checked SSH endpoint.
 resolveSshAuth(partial, [])
+
+const nested = upgradeSshBookmark({ connectionHoppings: [{ host: 'outer', connectionHoppings: looseHops }] })
+// @ts-expect-error The upgrade does not check credentials inside a nested hop.
+nested.connectionHoppings?.[0].connectionHoppings?.[0].password?.trim()
+// @ts-expect-error Nested dictionaries must stay unchecked too.
+resolveSshAuth(nested, [])
