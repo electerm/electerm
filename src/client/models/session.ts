@@ -4,38 +4,11 @@ import getProxy from '../common/get-proxy.ts'
 import clone from '../common/to-simple-obj.ts'
 import type { DataId } from '../common/bookmark-types'
 import type { Endpoint } from './profile.ts'
-
-type ExecKey = 'execWindows' | 'execMac' | 'execLinux'
-type Executables = Partial<Record<ExecKey, string> & Record<`${ExecKey}Args`, readonly string[]>>
-
-interface SessionSettings extends Executables {
-  proxy?: unknown
-  enableGlobalProxy?: boolean
-  saveTerminalLogToFile?: boolean
-  addTimeStampToTermLog?: boolean
-  keepaliveCountMax?: number
-  keepaliveInterval?: number
-  keyword2FA?: string | readonly string[]
-  debug?: boolean
-}
+import type { Executables, ExecKey, SessionSettings } from './session-types'
 
 interface SessionConfig extends SessionSettings, Record<string, unknown> {
   terminalType: string
   sshReadyTimeout: number
-}
-
-interface SessionTab extends Endpoint, SessionSettings {
-  tabId?: DataId
-  uid?: DataId
-  srcTabId?: DataId
-  termType?: string
-  term?: string
-  readyTimeout?: number | null
-  cols?: number
-  rows?: number
-  encode?: string
-  enableSsh?: boolean
-  startDirectoryLocal?: string
 }
 
 interface TerminalParams {
@@ -44,11 +17,11 @@ interface TerminalParams {
   execKey: ExecKey
   logName?: string
   sessionLogPath?: string
-  extra?: SessionTab | null
+  extra?: Endpoint | null
 }
 
 // Tab and extra can override the initial defaults, even with undefined.
-interface SessionOptions extends SessionTab {
+interface SessionOptions extends Endpoint {
   readyTimeout: number
   proxy: string
 }
@@ -60,7 +33,7 @@ interface TerminalOptions extends SessionOptions {
 }
 
 // Graphics sessions retain the protocol type and allow a per-tab timeout.
-export function graphicsSessionOptions (tab: SessionTab, config: SessionConfig, tabId: DataId): SessionOptions {
+export function graphicsSessionOptions (tab: Endpoint, config: SessionConfig, tabId: DataId): SessionOptions {
   return clone({
     term: tab.term || config.terminalType,
     tabId,
@@ -76,7 +49,7 @@ export function graphicsSessionOptions (tab: SessionTab, config: SessionConfig, 
 // The terminal service uses type for the transport and termType for the
 // protocol. Keep the executable and its arguments from the same source.
 export function terminalSessionOptions (
-  tab: SessionTab,
+  tab: Endpoint,
   config: SessionConfig,
   { cols, rows, logName, sessionLogPath, extra, execKey }: TerminalParams
 ) {

@@ -241,3 +241,11 @@ test('transfer history keeps a failed job pending and detaches its nested data',
   assert.equal(failure.finishTime, 100)
   assert.equal(job.finishTime, undefined)
 })
+
+test('an error takes precedence over transfer statistics', async () => {
+  const { transferHistoryEntry } = await import('../../client/models/transfer.ts')
+  const job = { id: 'retry', next: { id: 'pending' } }
+  const result = { startTime: 1, size: 0, speed: 'none', error: 'failed' }
+  const history = transferHistoryEntry(job, 14, result)
+  assert.deepEqual(history, { ...job, error: 'failed', finishTime: 14 })
+})

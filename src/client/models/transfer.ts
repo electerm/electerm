@@ -19,9 +19,14 @@ interface Failed {
 }
 
 type Finished<T> = Omit<T, 'finishTime'> & { finishTime: number }
-type HistoryEntry<T, Result> = Result extends Failed
-  ? Omit<Finished<T>, 'error'> & Failed
-  : Omit<Overlay<Finished<T>, Result>, 'next'> & { next: null }
+type FailureEntry<T, Reason> = Omit<Finished<T>, 'error'> & { error: Reason }
+type SuccessEntry<T, Result> = Omit<Overlay<Finished<T>, Result>, 'next'> & { next: null }
+
+// Presence of the error key selects the failure path. An optional error
+// means both outcomes are possible, even if statistics are supplied.
+type HistoryEntry<T, Result> = Result extends { error: infer Reason }
+  ? FailureEntry<T, Reason>
+  : SuccessEntry<T, Result> | ('error' extends keyof Result ? FailureEntry<T, Result['error']> : never)
 
 // A queued transfer may depend on three panes, including an intermediate
 // local pane or the target of a staged remote-to-remote copy.

@@ -44,3 +44,10 @@ failure.next.id.toUpperCase()
 failure.error.toUpperCase()
 // @ts-expect-error An error does not carry success statistics.
 failure.speed.toString()
+
+declare const outcome: { startTime: number, size: number, speed: string, error?: string }
+const history = transferHistoryEntry(job, 14, outcome)
+// @ts-expect-error A failed result carries no fresh statistics.
+history.speed.toUpperCase()
+// @ts-expect-error A failed result keeps the pending next step.
+history.next satisfies null

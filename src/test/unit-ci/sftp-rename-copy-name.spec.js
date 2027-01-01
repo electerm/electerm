@@ -7,7 +7,7 @@ let code
 before(async () => {
   const input = require.resolve('../../client/components/file-transfer/transfer.jsx')
   // Exercise the real channel, FTP batching and destination path helpers.
-  const real = /ftp-folder|transfer-actions|constants\/transfer|build-const|safe-join|file-read|resolve|uid|sanitize-filename|models\/transfer\.js/
+  const real = /ftp-folder|transfer-actions|constants\/transfer|build-const|safe-join|file-read|resolve|uid|sanitize-filename|models\/transfer\.[jt]s$/
   const { output } = await build({ input, external: id => id !== input && !real.test(id), write: false, output: { format: 'cjs' } })
   code = output[0].code
 })

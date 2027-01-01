@@ -58,3 +58,8 @@ resolveConnection(saved, profiles)
 const draft = fixBookmarkData({ host: 'example.org', provider: { id: 20 } })
 const opened = tabFromConnection(draft, 'new')
 resolveConnection(opened, profiles)
+
+// @ts-expect-error An endpoint must not smuggle a non-string executable into the session.
+resolveConnection({ execLinux: 23 }, [])
+// @ts-expect-error Per-protocol settings follow the same command argument contract.
+applyProfile({ type: 'rdp', profile: 1 }, [{ id: 1, rdp: { execWindowsArgs: 'bad' } }])

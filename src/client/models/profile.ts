@@ -3,13 +3,14 @@ import deepCopy from 'json-deep-copy'
 import { connectionMap } from '../common/constants/connection.js'
 import { resolveSshAuth } from '../common/ssh-auth-fields.js'
 import type { DataId } from '../common/bookmark-types'
+import type { SessionFields } from './session-types'
 
 const sections = [connectionMap.rdp, connectionMap.vnc, connectionMap.telnet, connectionMap.ftp]
 type Section = typeof sections[number]
 
 // A profile can replace provider settings, and SSH can remove old credentials
 // entirely. Only the fields shared by these endpoints have known types.
-export interface Endpoint extends Record<string, unknown> {
+export interface Endpoint extends SessionFields, Record<string, unknown> {
   id?: DataId
   type?: string
   title?: string
