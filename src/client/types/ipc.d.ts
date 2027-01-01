@@ -1,0 +1,98 @@
+export type Dictionary = Partial<Record<string, string>>
+
+export interface PackageInfo {
+  name: string
+  version: string
+  homepage: string
+  releases: string
+}
+
+// The preload sends versions as JSON. common/pre.js parses it before
+// publishing these constants on window.pre.
+export interface PlatformConstants {
+  isWin: boolean
+  isMac: boolean
+  isLinux: boolean
+  isArm: boolean
+  isDev: boolean
+  isTest: boolean
+  packInfo: PackageInfo
+  sep: string
+  tempDir: string
+  homeOrTmp: string
+  extIconPath: string
+  transferKeys: string[]
+  fsFunctions?: string[]
+  profileConnectionKeys?: string[]
+  windowSlot?: number
+}
+
+export interface SyncHelpers {
+  readClipboard(): string | null
+  writeClipboard(text: string): void
+  resolve(...parts: string[]): string
+  join(...parts: string[]): string
+  basename(path: string, suffix?: string): string
+  openExternal(url: string): void
+  showItemInFolder(path: string): void
+  osInfo(): { k: string, v: string }[]
+}
+
+interface SyncCommands extends SyncHelpers {
+  getConstants(): PlatformConstants & { versions: string }
+  getLocale(language?: string): { language: string, lang: Dictionary }
+  getStartupTheme(): Record<string, string>
+  shouldAuth(): boolean
+  hasClipboardImage(): boolean
+  nodePtyCheck(): boolean
+  isMaximized(): boolean
+  isSystemTitleBar(): boolean
+  isSecondInstance(): boolean
+  getInitTime(): number
+}
+
+export type ExitAction = 'closeApp' | 'exit' | 'quit'
+
+interface AsyncCommands {
+  getScreenSize(): { width: number, height: number }
+  setWindowSize(size: { height: number } & ({ innerWidth: number } | { width: number })): void
+  setTitle(title: string): void
+  setBackgroundColor(color: string | null): void
+  setTitleBarOverlay(colors: { color: string, symbolColor: string }): void
+  newWindow(): boolean
+  openDevTools(): void
+  minimize(): void
+  maximize(): void
+  unmaximize(): void
+  focusWindow(): void
+  closeApp(action?: ExitAction): void
+  exit(): void
+  quit(): void
+  restart(action?: 'restart'): void
+  setCloseAction(action: ExitAction): void
+  getProfileRevision(): number
+  loadFontList(): string[]
+}
+
+// Preserve the argument tuple and return type for known commands. Other
+// host extensions need to narrow their own replies at the call site.
+type Command<Commands, Name extends string> = Name extends keyof Commands
+  ? Commands[Name]
+  : (...args: unknown[]) => unknown
+
+interface Events {
+  'confirm-exit': [action: ExitAction]
+  'profile-change': [name: string]
+}
+
+export type IpcListener<Name extends string> =
+  (event: unknown, ...args: Name extends keyof Events ? Events[Name] : unknown[]) => void
+
+export interface IpcBridge {
+  runSync<Name extends string>(name: Name, ...args: Parameters<Command<SyncCommands, Name>>): ReturnType<Command<SyncCommands, Name>>
+  runGlobalAsync<Name extends string>(name: Name, ...args: Parameters<Command<AsyncCommands, Name>>): Promise<ReturnType<Command<AsyncCommands, Name>>>
+  ipcOnEvent<Name extends string>(name: Name, listener: IpcListener<Name>): void
+  ipcOffEvent<Name extends string>(name: Name, listener: IpcListener<Name>): void
+  getZoomFactor(): number
+  setZoomFactor(factor: number): void
+}
