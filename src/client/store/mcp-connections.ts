@@ -12,17 +12,16 @@ import { tabFromConnection } from '../models/tab.ts'
 import dangerousSessionFields from '../common/dangerous-session-fields.ts'
 import {
   describeBookmarkExportFilter,
-  filterBookmarksForExport
+  filterBookmarksForExport,
+  type normalizeBookmarkExportFilter
 } from '../common/bookmark-export-filter.ts'
+import type { Identified } from '../common/bookmark-types'
+import type { bookmarkSchemas } from '../common/bookmark-schemas'
+import type { Bookmark, BookmarkId, StoreTab } from './init-state'
+import type { TabInput } from './tab'
 
-// Dangerous props that must not be accepted from MCP/AI tool calls.
-// Shared with src/client/store/tab.js and the quick connect parser so the
-// copies cannot drift apart. These allow arbitrary command execution if set
-// (execLinux/execLinuxArgs override the shell binary, setEnv injects
-// environment variables, runScripts executes scripts, interactiveValues
-// injects interactive prompts, triggers auto-answer terminal output,
-// proxyCommand is spawned before any SSH authentication).
-const dangerousTabProps = dangerousSessionFields
+type TabTarget = { tabId: StoreTab['id'] }
+type ExportFilter = Partial<ReturnType<typeof normalizeBookmarkExportFilter>> & { type?: string }
 
 // Tab/session UI state keys that must never be set by MCP/AI callers.
 // A crafted `batch` (missing, string, or out-of-range) used to crash the
@@ -55,18 +54,33 @@ const tabInternalProps = [
   'isPinned',
   'oscTitle',
   'autoTitle'
-]
+] as const
 
-function stripTabInternalProps (obj) {
-  return Object.fromEntries(
-    Object.entries(obj).filter(([key]) => !tabInternalProps.includes(key))
-  )
+// Share the execution guard with quick connect and tab.ts. Only MCP also
+// needs to drop caller-supplied tab state from bookmark writes and opens.
+const deniedFields = new Set([...dangerousSessionFields, ...tabInternalProps])
+
+type Protocol = keyof typeof bookmarkSchemas
+type ConnectionFields = Partial<Bookmark> & Partial<Record<typeof tabInternalProps[number], never>> & {
+  type?: Protocol
+  path?: string
+  url?: string
+  baudRate?: number
+  enableSftp?: boolean
 }
 
-// Strip dangerous props from an object, returning a safe copy.
-function stripDangerousTabProps (obj) {
+// Edits may be partial. New connections default to SSH and need the same
+// address fields checked by validateBookmarkData for untyped callers.
+type NewConnection = ConnectionFields & (
+  | { type?: Exclude<Protocol, 'serial' | 'web' | 'local'>, host: string }
+  | { type: 'serial', path: string }
+  | { type: 'web', url: string }
+  | { type: 'local' }
+)
+
+function safeConnectionFields (input: ConnectionFields): ConnectionFields {
   return Object.fromEntries(
-    Object.entries(obj).filter(([key]) => !dangerousTabProps.includes(key))
+    Object.entries(input || {}).filter(([key]) => !deniedFields.has(key))
   )
 }
 
@@ -75,7 +89,7 @@ export default {
     return window.store.bookmarks.map(sanitizeBookmark)
   },
 
-  mcpGetBookmark (args) {
+  mcpGetBookmark (args: Identified) {
     const { store } = window
     const bookmark = store.bookmarks.find(b => b.id === args.id)
     if (!bookmark) {
@@ -84,11 +98,10 @@ export default {
     return sanitizeBookmark(bookmark)
   },
 
-  async mcpAddBookmark (args) {
+  async mcpAddBookmark (args: NewConnection) {
     const { store } = window
-    const safeArgs = stripTabInternalProps(stripDangerousTabProps({ ...(args || {}) }))
     const bookmark = fixBookmarkData({
-      ...safeArgs,
+      ...safeConnectionFields(args),
       id: uid()
     })
 
@@ -97,7 +110,10 @@ export default {
       throw new Error(errors.join(', '))
     }
 
-    store.addItem(bookmark.type === 'ssh' ? savedSshAuthFields(null, bookmark) : bookmark, settingMap.bookmarks)
+    const saved = bookmark.type === 'ssh'
+      ? { ...savedSshAuthFields(null, bookmark), id: bookmark.id }
+      : bookmark
+    store.addItem(saved, settingMap.bookmarks)
 
     return {
       success: true,
@@ -106,7 +122,7 @@ export default {
     }
   },
 
-  mcpEditBookmark (args) {
+  mcpEditBookmark (args: Identified & { updates: ConnectionFields }) {
     const { store } = window
     const { id, updates } = args || {}
 
@@ -115,8 +131,7 @@ export default {
       throw new Error(`Bookmark not found: ${id}`)
     }
 
-    const safeUpdates = stripTabInternalProps(stripDangerousTabProps({ ...(updates || {}) }))
-    delete safeUpdates.id
+    const safeUpdates = safeConnectionFields(updates)
     const updated = (safeUpdates.type || bookmark.type || 'ssh') === 'ssh'
       ? savedSshAuthFields(bookmark, safeUpdates, { editIdentityFiles: true })
       : safeUpdates
@@ -128,7 +143,7 @@ export default {
     }
   },
 
-  mcpDeleteBookmark (args) {
+  mcpDeleteBookmark (args: Identified) {
     const { store } = window
     store.delItem({ id: args.id }, settingMap.bookmarks)
 
@@ -138,7 +153,7 @@ export default {
     }
   },
 
-  mcpOpenBookmark (args) {
+  mcpOpenBookmark (args: Identified) {
     const { store } = window
     const bookmark = store.bookmarks.find(b => b.id === args.id)
     if (!bookmark) {
@@ -160,11 +175,11 @@ export default {
   // reply can carry counts and nothing else. That is the point: a bookmark
   // export is exactly the request that would otherwise tempt a model into
   // reading every credential, and this path never hands one over.
-  mcpExportBookmarks (args) {
+  mcpExportBookmarks (args?: ExportFilter) {
     const { store } = window
     const { ids, byType, total, filter } = filterBookmarksForExport(
       store.bookmarks,
-      store.bookmarkGroups,
+      store.bookmarkGroups?.filter(group => typeof group !== 'string'),
       args || {}
     )
     const described = describeBookmarkExportFilter(filter)
@@ -199,15 +214,15 @@ export default {
     return deepCopy(window.store.bookmarkGroups)
   },
 
-  async mcpAddBookmarkGroup (args) {
+  async mcpAddBookmarkGroup (args: { title: string, parentId?: BookmarkId }) {
     const { store } = window
-    const title = (args || {}).title
+    const title = args?.title
     if (!title || typeof title !== 'string') {
       throw new Error('title is required')
     }
-    const parentId = (args || {}).parentId
+    const parentId = args.parentId
     if (parentId) {
-      const parent = (store.bookmarkGroups || []).find(g => g.id === parentId)
+      const parent = (store.bookmarkGroups || []).find(g => typeof g !== 'string' && g.id === parentId)
       if (!parent) {
         throw new Error(`Parent bookmark group not found: ${parentId}`)
       }
@@ -268,7 +283,7 @@ export default {
     }
   },
 
-  mcpSwitchTab (args) {
+  mcpSwitchTab (args: TabTarget) {
     const { store } = window
     const tab = store.tabs.find(t => t.id === args.tabId)
     if (!tab) {
@@ -286,7 +301,7 @@ export default {
     }
   },
 
-  mcpCloseTab (args) {
+  mcpCloseTab (args: TabTarget) {
     const { store } = window
     const tab = store.tabs.find(t => t.id === args.tabId)
     if (!tab) {
@@ -301,7 +316,7 @@ export default {
     }
   },
 
-  mcpReloadTab (args) {
+  mcpReloadTab (args: Partial<TabTarget>) {
     const { store } = window
     const tabId = args.tabId || store.activeTabId
     const tab = store.tabs.find(t => t.id === tabId)
@@ -317,7 +332,7 @@ export default {
     }
   },
 
-  mcpDuplicateTab (args) {
+  mcpDuplicateTab (args: TabTarget) {
     const { store } = window
     const tab = store.tabs.find(t => t.id === args.tabId)
     if (!tab) {
@@ -348,7 +363,7 @@ export default {
     }
   },
 
-  mcpOpenTab (args) {
+  mcpOpenTab (args: NewConnection) {
     const { store } = window
     // Strip dangerous execution-related props before any processing.
     // This prevents MCP/AI callers from injecting execLinux/execLinuxArgs,
@@ -356,15 +371,14 @@ export default {
     // Also strip tab UI-state props (notably `batch`): a crafted batch
     // used to crash Sessions via `sizes[batch]` undefined destructuring.
     // Batch is always assigned by addTab from the current layout.
-    const safeArgs = stripTabInternalProps(stripDangerousTabProps({ ...(args || {}) }))
-    const data = fixBookmarkData(safeArgs)
+    const data = fixBookmarkData(safeConnectionFields(args))
 
     const { valid, errors } = validateBookmarkData(data)
     if (!valid) {
       throw new Error(errors.join(', '))
     }
 
-    const tab = tabFromConnection(data, generateTabId())
+    const tab: TabInput = tabFromConnection(data, generateTabId())
     tab.from = 'mcp'
 
     store.addTab(tab)

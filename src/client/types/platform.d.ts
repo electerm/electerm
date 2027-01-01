@@ -1,7 +1,6 @@
 import type { DesktopStartup, StartupGlobals } from './startup'
 import type { DbName } from '../common/db-names'
 import type { ProfileConfigChange, ProfileName } from './profile-sync'
-import type { McpBackgroundTask } from './tab-move'
 import type { SyncType } from '../common/constants/sync'
 import type { WebdavSettings } from '../common/webdav-origin'
 import type { DataId } from '../common/bookmark-types'
@@ -167,15 +166,6 @@ export interface StoreConfig extends SocketConfig, Partial<Defaults>, Partial<Re
   proxy?: unknown
   language?: string
   syncSetting?: SyncSettings
-}
-
-// Keep the contracts used by typed callers while the corresponding method
-// groups are still implemented in JavaScript.
-export interface PendingStoreMethods {
-  getMcpBackgroundTasks(tabId: string): McpBackgroundTask[]
-  releaseMcpBackgroundTasks(tabId: string): void
-  hasMcpTerminalActivity(tabId: string): boolean
-  initMcpHandler(): void
 }
 
 export type ClientStore = import('../store/store').ClientStore

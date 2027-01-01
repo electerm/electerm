@@ -8,9 +8,8 @@
  * the fix: which paths must ask the human, and which conflict policies a client
  * is actually allowed to name.
  *
- * The wiring half (no global policy, per-transfer resolvePolicy, write tools
- * opt-in) is asserted from the source below, because a behavioural test needs a
- * live renderer — see src/test/integration/mcp.spec.js for that.
+ * Mock the file panes and approval dialog to check what reaches the queue.
+ * The widget opt-ins and absence of a global policy are checked from source.
  */
 
 const { test, describe, before } = require('node:test')
@@ -214,7 +213,7 @@ describe('normalizeConflictPolicy', () => {
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Wiring regressions: the pieces a unit test cannot exercise without a renderer
+// Transfer wiring with mocked renderer dependencies
 // ─────────────────────────────────────────────────────────────────────────────
 
 const root = path.join(__dirname, '../../..')
@@ -222,32 +221,64 @@ const read = rel => fs.readFileSync(path.join(root, rel), 'utf8')
 
 describe('transfer wiring', () => {
   test('only loads the approval UI when required, and refuses a failed load or cancellation', async t => {
-    global.window = { pre: { homeOrTmp: HOME } }
+    global.window = { pre: { homeOrTmp: HOME }, approved: false }
     let loadDialog = false
     const hook = registerHooks({
       resolve (name, context, next) {
-        if (!name.endsWith('/mcp-transfer-approval.jsx')) return next(name, context)
+        if (!name.endsWith('/mcp-transfer-approval')) return next(name, context)
         if (!loadDialog) throw new Error('Dialog unavailable')
-        return { url: 'data:text/javascript,export default () => false', shortCircuit: true }
+        return { url: 'data:text/javascript,export default () => window.approved', shortCircuit: true }
       }
     })
     t.after(() => {
       hook.deregister()
       delete global.window
     })
-    const { default: sftp } = await import('../../client/store/mcp-sftp.js')
+    const { default: sftp } = await import('../../client/store/mcp-sftp.ts')
     const file = { direction: 'download', fromPath: '/report', toPath: '/tmp/report' }
     const policy = { autoConfirm: true }
     assert.equal(await sftp.mcpApproveTransfer(file, policy), 'mergeOrOverwriteAll')
     await assert.rejects(sftp.mcpApproveTransfer(file, { ...policy, strict: true }), /Dialog unavailable/)
     loadDialog = true
-    await assert.rejects(sftp.mcpApproveTransfer({ ...file, toPath: '~/.bashrc' }, policy), /refused by the user/)
+    const sensitive = { ...file, toPath: '~/.bashrc' }
+    await assert.rejects(sftp.mcpApproveTransfer(sensitive, policy), /refused by the user/)
+    window.approved = true
+    assert.equal(await sftp.mcpApproveTransfer(sensitive, policy), null)
+  })
+
+  test('queues the screened destination and keeps conflict resolution specific to each transfer', async t => {
+    const localStat = async () => ({ isDirectory: false })
+    global.window = {
+      pre: { homeOrTmp: HOME, basename: path.posix.basename },
+      fs: { statAsync: localStat, lstatAsync: localStat },
+      refs: new Map()
+    }
+    t.after(() => { delete global.window })
+    const { default: sftp } = await import('../../client/store/mcp-sftp.ts')
+    const queue = []
+    window.refs.set('sftp-one', { sftp: { stat: async file => ({ isDirectory: file === '/remote' }) } })
+    window.store = {
+      ...sftp,
+      activeTabId: 'one',
+      tabs: [{ id: 'one', type: 'ssh', host: 'example.org' }],
+      addTransferList: items => queue.push(...items)
+    }
+    const approve = t.mock.method(window.store, 'mcpApproveTransfer')
+    await sftp.mcpSftpUpload({
+      localPath: '/tmp/report', remotePath: '/remote', conflictPolicy: 'renameAll'
+    }, { autoConfirm: true })
+    await sftp.mcpSftpDownload({ remotePath: '/remote/report', localPath: '/tmp/copy' })
+    assert.equal(approve.mock.calls[0].arguments[0].toPath, '/remote/report')
+    assert.equal(queue[0].toPath, '/remote/report')
+    assert.equal(queue[0].resolvePolicy, 'renameAll')
+    assert.equal(queue[1].toPath, '/tmp/copy')
+    assert.ok(!('resolvePolicy' in queue[1]))
   })
 
   test('the global conflict policy side channel is gone', () => {
     for (const rel of [
-      'src/client/store/mcp-handler.js',
-      'src/client/store/mcp-sftp.js',
+      'src/client/store/mcp-handler.ts',
+      'src/client/store/mcp-sftp.ts',
       'src/client/components/file-transfer/conflict-resolve.jsx'
     ]) {
       assert.ok(
@@ -258,7 +289,7 @@ describe('transfer wiring', () => {
   })
 
   test('MCP transfers resolve per transfer, and only through the guard', () => {
-    const src = read('src/client/store/mcp-sftp.js')
+    const src = read('src/client/store/mcp-sftp.ts')
     assert.ok(src.includes('transferItem.resolvePolicy = resolvePolicy'))
     assert.ok(src.includes('mcpApproveTransfer'))
     assert.ok(src.includes('decideTransferApproval'))

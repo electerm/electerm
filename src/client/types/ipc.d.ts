@@ -190,7 +190,14 @@ type Command<Commands, Name extends string> = Name extends keyof Commands
 type AcceptArgs<Fn> = Fn extends (...args: infer Args) => unknown ? (args: Args) => void : never
 type SharedArgs<Fn> = AcceptArgs<Fn> extends (args: infer Args extends unknown[]) => void ? Args : never
 
+interface McpRequest {
+  requestId: string
+  action: string
+  data?: { toolName?: string, args?: object, transferPolicy?: object }
+}
+
 interface Events {
+  'mcp-request': [request: McpRequest]
   'add-tab-from-command-line': [data: CommandLine]
   'open-tab': [data: Extract<PendingLaunch, { channel: 'open-tab' }>['data']]
   'widget-assets': [instances: WidgetAsset[]]

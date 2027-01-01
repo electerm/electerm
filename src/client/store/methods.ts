@@ -29,24 +29,12 @@ import batchInputHistory from './batch-input-history.ts'
 import transferList from './transfer-list.ts'
 import addressBookmark from './address-bookmark.ts'
 import widgets from './widgets.ts'
-import mcpHandler from './mcp-handler.js'
+import mcpHandler from './mcp-handler.ts'
 import workspace from './workspace.ts'
-
-// Only typed groups contribute to the global store. Inferring the JavaScript
-// groups from window.store here would make their own return types circular.
-export type StoreMethods = typeof layout & typeof common & typeof event & typeof appUpgrade &
-  typeof session & typeof panels & typeof sidebar & typeof systemMenu &
-  typeof item & typeof profiles & typeof bookmark & typeof bookmarkGroup & typeof addressBookmark &
-  ReturnType<typeof createTerminalThemeMethods> & typeof uiTheme &
-  typeof tab & typeof tabLayout & typeof tabActivity & typeof workspace &
-  typeof quickCommand & typeof commandHistory & typeof batchInputHistory &
-  typeof transferHistory & typeof transferList & typeof trigger &
-  typeof loadData & typeof dbUpgrade & ReturnType<typeof createSettingMethods> &
-  ReturnType<typeof createSyncMethods> & typeof aiChat & typeof aiConfigs & typeof widgets
 
 // Compose once per renderer. Factories keep pending work private to a
 // feature, while ordinary method groups need no setup or store reference.
-export default {
+const methods = {
   ...loadData,
   ...event,
   ...dbUpgrade,
@@ -81,3 +69,6 @@ export default {
   ...mcpHandler,
   ...workspace
 }
+
+export type StoreMethods = typeof methods
+export default methods

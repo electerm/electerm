@@ -1,20 +1,52 @@
 import uid from '../common/uid.ts'
-import { getTerminalRef } from '../components/common/ref.js'
 import { execCmd } from '../components/terminal/terminal-apis.js'
 import {
   createPtyExecLine,
   createPtyExitMatcher
 } from '../components/terminal/pty-exec-wrapper.js'
-import { terminalContext } from './mcp-terminal.js'
+import { terminalContext } from './mcp-terminal.ts'
 import {
+  getMcpTerminalRef,
   requireWritable,
   setTabMcpStatus,
   setTabMcpStatusAuto,
   withTerminalActivity
-} from './mcp-activity.js'
+} from './mcp-activity.ts'
+
+interface ExecuteArgs {
+  tabId?: string
+  command: string
+  timeoutMs?: number
+  maxOutputBytes?: number
+  mode?: 'exec' | 'pty'
+}
+
+interface PtyArgs {
+  tabId?: string
+  command: string
+  timeoutMs: number
+}
+
+interface ExecOutput {
+  stdout: string
+  stderr: string
+  exitCode: number | null
+  timedOut: boolean
+}
+
+interface CommandResult extends ExecOutput {
+  stderrMerged: boolean
+  durationMs: number
+}
+
+interface ExecuteResult extends CommandResult {
+  mode: 'exec' | 'pty'
+  truncated: boolean
+  tabId: string
+}
 
 // Keep at most maxChars of a string, favoring the tail (most recent output).
-function truncateTail (str, maxChars) {
+function truncateTail (str: string, maxChars: number) {
   if (!str || !maxChars || str.length <= maxChars) {
     return { text: str || '', truncated: false }
   }
@@ -22,8 +54,8 @@ function truncateTail (str, maxChars) {
 }
 
 // Read up to maxLines lines from the active terminal buffer.
-function collectBufferLines (tabId, maxLines = 800) {
-  const term = getTerminalRef(tabId)
+function collectBufferLines (tabId: string, maxLines = 800) {
+  const term = getMcpTerminalRef(tabId)
   if (!term || !term.term) return []
   const buffer = term.term.buffer.active
   if (!buffer) return []
@@ -32,7 +64,7 @@ function collectBufferLines (tabId, maxLines = 800) {
   const totalLines = buffer.length || 0
   const end = Math.min(totalLines, baseY + cursorY + 1)
   const start = Math.max(0, end - maxLines)
-  const lines = []
+  const lines: string[] = []
   for (let i = start; i < end; i++) {
     const line = buffer.getLine(i)
     // Trim empty cells left by a wide character wrapping early. An
@@ -50,7 +82,7 @@ export default {
   // sentinels, then poll the terminal buffer for the end sentinel carrying
   // the exit code. stderr cannot be separated in a PTY — it is merged into
   // stdout and flagged via stderrMerged.
-  mcpExecuteCommandPty: withTerminalActivity(async (args, { tab, term }) => {
+  mcpExecuteCommandPty: withTerminalActivity(async (args: PtyArgs, { tab, term }) => {
     const { command, timeoutMs } = args
     const tabId = tab.id
     requireWritable(term)
@@ -95,7 +127,7 @@ export default {
         return {
           stdout: outLines.join('\n').replace(/\n+$/, ''),
           stderr: '',
-          stderrMerged: true,
+          stderrMerged: true as const,
           exitCode,
           durationMs: Date.now() - start,
           timedOut: false
@@ -104,7 +136,7 @@ export default {
       // A command that ends the shell (`exit`) closes the tab or stops the
       // session, so the end sentinel is never coming. Report that instead of
       // polling a dead terminal for the rest of the timeout.
-      const session = getTerminalRef(tabId)
+      const session = getMcpTerminalRef(tabId)
       if (!session || session.state?.sessionStopped) {
         throw new Error(
           'The terminal session closed before the command finished — ' +
@@ -127,14 +159,14 @@ export default {
     return {
       stdout: outLines.join('\n').replace(/\n+$/, ''),
       stderr: '',
-      stderrMerged: true,
+      stderrMerged: true as const,
       exitCode: null,
       durationMs: Date.now() - start,
       timedOut: true
     }
   }),
 
-  mcpExecuteCommand: withTerminalActivity(async (args, { tab }) => {
+  mcpExecuteCommand: withTerminalActivity(async (args: ExecuteArgs, { tab }): Promise<ExecuteResult> => {
     const { store } = window
     const { command } = args
     const tabId = tab.id
@@ -151,37 +183,24 @@ export default {
 
     const isSsh = tab.type === 'ssh' || (!tab.type && !!tab.host)
     const start = Date.now()
-    let result = null
-    let mode = 'pty'
+    let result: CommandResult
+    const mode = requestedMode === 'exec' && isSsh ? 'exec' : 'pty'
 
     setTabMcpStatus(tabId, 'running')
     try {
-      if (requestedMode === 'exec' && isSsh) {
-        try {
-          const r = await execCmd(tabId, command, timeoutMs)
-          result = {
-            stdout: r.stdout || '',
-            stderr: r.stderr || '',
-            stderrMerged: false,
-            exitCode: typeof r.exitCode === 'number' ? r.exitCode : null,
-            durationMs: Date.now() - start,
-            timedOut: !!r.timedOut
-          }
-          mode = 'exec'
-        } catch (e) {
-          // Only session types that genuinely lack an exec channel
-          // (local/telnet/serial/...) fall back to PTY sentinel capture.
-          // An SSH tab always has exec support, so any exec failure there
-          // means the connection is dead — surface it immediately as
-          // [error] instead of polling a dead terminal for the full
-          // timeout and misreporting timedOut.
-          if (isSsh || !/not supported/i.test(e.message || '')) {
-            throw e
-          }
+      if (mode === 'exec') {
+        // SSH always supports exec. Surface failures immediately so a dead
+        // connection cannot fall through to polling the PTY until timeout.
+        const r = await execCmd(tabId, command, timeoutMs) as ExecOutput
+        result = {
+          stdout: r.stdout || '',
+          stderr: r.stderr || '',
+          stderrMerged: false,
+          exitCode: typeof r.exitCode === 'number' ? r.exitCode : null,
+          durationMs: Date.now() - start,
+          timedOut: !!r.timedOut
         }
-      }
-
-      if (!result) {
+      } else {
         result = await store.mcpExecuteCommandPty({ command, tabId, timeoutMs })
       }
     } catch (err) {

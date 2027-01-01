@@ -9,9 +9,22 @@ import {
   decideTransferApproval,
   normalizeConflictPolicy
 } from '../common/mcp-transfer-guard.ts'
+import type { FileTransfer, TransferHistory } from '../models/transfer'
+import type { McpSftpPathArgs, McpSftpTransferArgs, McpTransferPolicy, McpTransferSpec } from '../types/mcp-transfer'
+import type { SftpOperations } from '../types/sftp'
+import type { FileSession } from '../types/socket'
+
+interface SftpPane {
+  sessionEndpoint?: FileSession
+  sftp?: SftpOperations
+  connectRemote(): Promise<SftpOperations | undefined>
+}
+
+type SourceFile = NonNullable<FileTransfer['fromFile']>
+type QueuedTransfer = FileTransfer & { id: string }
 
 export default {
-  async mcpGetSshSftpRef (tabId) {
+  async mcpGetSshSftpRef (tabId?: string) {
     const { store } = window
     const resolvedTabId = tabId || store.activeTabId
     if (!resolvedTabId) {
@@ -24,7 +37,7 @@ export default {
     if (tab.type !== 'ssh' && tab.type !== 'ftp') {
       throw new Error(`Tab "${resolvedTabId}" is not an SSH/SFTP tab (type: ${tab.type || 'local'})`)
     }
-    const sftpEntry = getSftpRef(resolvedTabId)
+    const sftpEntry: SftpPane | undefined = getSftpRef(resolvedTabId)
     if (tab.type === 'ssh' && sftpEntry?.sessionEndpoint && !sftpEntry.sftp) {
       await sftpEntry.connectRemote()
     }
@@ -34,7 +47,7 @@ export default {
     return { sftp: sftpEntry.sftp, tab, tabId: resolvedTabId }
   },
 
-  async mcpSftpList (args) {
+  async mcpSftpList (args: McpSftpPathArgs) {
     const { sftp, tab, tabId } = await window.store.mcpGetSshSftpRef(args.tabId)
     const remotePath = args.remotePath
     if (!remotePath) {
@@ -44,7 +57,7 @@ export default {
     return { tabId, host: tab.host, path: remotePath, list }
   },
 
-  async mcpSftpStat (args) {
+  async mcpSftpStat (args: McpSftpPathArgs) {
     const { sftp, tab, tabId } = await window.store.mcpGetSshSftpRef(args.tabId)
     const remotePath = args.remotePath
     if (!remotePath) {
@@ -54,7 +67,7 @@ export default {
     return { tabId, host: tab.host, path: remotePath, stat }
   },
 
-  async mcpSftpReadFile (args) {
+  async mcpSftpReadFile (args: McpSftpPathArgs) {
     const { sftp, tab, tabId } = await window.store.mcpGetSshSftpRef(args.tabId)
     const remotePath = args.remotePath
     if (!remotePath) {
@@ -64,14 +77,14 @@ export default {
     return { tabId, host: tab.host, path: remotePath, content }
   },
 
-  async mcpSftpDel (args) {
+  async mcpSftpDel (args: McpSftpPathArgs) {
     const { sftp, tab, tabId } = await window.store.mcpGetSshSftpRef(args.tabId)
     const remotePath = args.remotePath
     if (!remotePath) {
       throw new Error('remotePath is required')
     }
-    // Use stat to determine if it's a file or directory
-    const stat = await sftp.stat(remotePath)
+    // Serialized stats carry a boolean, native stats expose a method.
+    const stat: { isDirectory?: boolean | (() => boolean) } = await sftp.stat(remotePath)
     const isDirectory = typeof stat.isDirectory === 'function'
       ? stat.isDirectory()
       : !!stat.isDirectory
@@ -80,7 +93,7 @@ export default {
     } else {
       await sftp.rm(remotePath)
     }
-    return { success: true, tabId, host: tab.host, path: remotePath, type: isDirectory ? 'directory' : 'file' }
+    return { success: true, tabId, host: tab.host, path: remotePath, type: isDirectory ? 'directory' : 'file' } as const
   },
 
   // ==================== File Transfer APIs ====================
@@ -98,7 +111,7 @@ export default {
   //      and never for a path covered by 1.
   //
   // Returns the per-transfer `resolvePolicy` to attach, or null.
-  async mcpApproveTransfer (spec, transferOptions) {
+  async mcpApproveTransfer (spec: McpTransferSpec, transferOptions?: McpTransferPolicy) {
     const options = transferOptions || {}
     const verdict = decideTransferApproval({
       direction: spec.direction,
@@ -109,7 +122,7 @@ export default {
     })
     const sensitive = verdict.reasons.some(reason => reason.code !== 'strict-mode')
     if (verdict.requireApproval) {
-      const { default: confirmMcpTransfer } = await import('../components/common/mcp-transfer-approval.jsx')
+      const { default: confirmMcpTransfer } = await import('../components/common/mcp-transfer-approval')
       const approved = await confirmMcpTransfer({
         direction: spec.direction,
         fromPath: spec.fromPath,
@@ -130,7 +143,7 @@ export default {
     return normalizeConflictPolicy(conflictPolicy)
   },
 
-  async mcpSftpUpload (args, transferOptions) {
+  async mcpSftpUpload (args: McpSftpTransferArgs, transferOptions?: McpTransferPolicy) {
     const { store } = window
     const { sftp, tab, tabId } = await store.mcpGetSshSftpRef(args.tabId)
     const localPath = args.localPath
@@ -142,14 +155,14 @@ export default {
       throw new Error('remotePath is required')
     }
 
-    const fromFile = await getLocalFileInfo(localPath)
+    const fromFile = await getLocalFileInfo(localPath) as SourceFile
     const destination = fromFile.isDirectory
       ? null
       : await getRemoteFileInfo(sftp, remotePath).catch(() => null)
     const toPath = destination?.isDirectory
       ? `${remotePath.endsWith('/') ? remotePath : remotePath + '/'}${window.pre.basename(localPath)}`
       : remotePath
-    const transferItem = {
+    const transferItem: QueuedTransfer = {
       host: tab.host,
       tabType: tab.type || 'ssh',
       typeFrom: 'local',
@@ -187,10 +200,10 @@ export default {
       message: `Upload started: ${localPath} → ${tab.host}:${toPath}`,
       transferId: transferItem.id,
       tabId
-    }
+    } as const
   },
 
-  async mcpSftpDownload (args, transferOptions) {
+  async mcpSftpDownload (args: McpSftpTransferArgs, transferOptions?: McpTransferPolicy) {
     const { store } = window
     const { sftp, tab, tabId } = await store.mcpGetSshSftpRef(args.tabId) // sftp used for getRemoteFileInfo
     const remotePath = args.remotePath
@@ -202,8 +215,8 @@ export default {
       throw new Error('localPath is required')
     }
 
-    const fromFile = await getRemoteFileInfo(sftp, remotePath)
-    const transferItem = {
+    const fromFile = await getRemoteFileInfo(sftp, remotePath) as SourceFile
+    const transferItem: QueuedTransfer = {
       host: tab.host,
       tabType: tab.type || 'ssh',
       typeFrom: 'remote',
@@ -238,16 +251,16 @@ export default {
       message: `Download started: ${tab.host}:${remotePath} → ${localPath}`,
       transferId: transferItem.id,
       tabId
-    }
+    } as const
   },
 
   // ==================== Transfer List/History APIs ====================
 
-  mcpSftpTransferList () {
+  mcpSftpTransferList (): FileTransfer[] {
     return deepCopy(window.store.fileTransfers)
   },
 
-  mcpSftpTransferHistory () {
+  mcpSftpTransferHistory (): TransferHistory[] {
     return deepCopy(window.store.transferHistory)
   }
 }

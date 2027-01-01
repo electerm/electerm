@@ -1,10 +1,41 @@
 import { getTerminalRef } from '../components/common/ref.js'
 import { getIdleShellType } from '../components/terminal/idle-shell.js'
 import { quotePosixShellArg } from '../components/terminal/ssh-reload-state.js'
+import type {
+  McpPrepareZmodemArgs,
+  McpZmodemArgs,
+  McpZmodemDownloadArgs,
+  McpZmodemPolicy,
+  McpZmodemUploadArgs
+} from '../types/mcp-transfer'
+import type { TransferDirection } from '../types/sftp'
+
+type Selection = { files: string[] } | { saveFolder: string }
+type TransferSocket = { moving?: boolean, attached?: boolean }
+
+interface TransferClient {
+  socket?: TransferSocket | null
+  isActive: boolean
+  pendingMcpSelection?: Selection | null
+  setMcpSelection(selection: Selection): void
+  clearMcpSelection(): void
+}
+
+interface TransferTerminal {
+  socket?: TransferSocket | null
+  trzszClient?: TransferClient
+  zmodemClient?: TransferClient
+  xmodemClient?: TransferClient
+  runQuickCommand(command: string): void
+}
+
+type StartArgs =
+  | [direction: 'upload', args: McpZmodemUploadArgs, policy: McpZmodemPolicy]
+  | [direction: 'download', args: McpZmodemDownloadArgs, policy: McpZmodemPolicy]
 
 const retry = 'Wait for an idle, supported shell prompt or use SFTP or a manual transfer.'
 
-function checkPath (path) {
+function checkPath (path: unknown) {
   // These are terminal keystrokes. Quoting cannot protect line editing,
   // escape sequences or a premature Enter.
   if (typeof path !== 'string' || !path.trim() || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(path)) {
@@ -12,7 +43,7 @@ function checkPath (path) {
   }
 }
 
-function quoteRemoteFile (file, shell) {
+function quoteRemoteFile (file: string, shell: string): string {
   // Quoting alone does not stop sz/tsz from parsing a leading option.
   const path = file.startsWith('-') ? './' + file : file
   switch (shell) {
@@ -37,7 +68,7 @@ function quoteRemoteFile (file, shell) {
   throw new Error('Cannot safely quote this file name. ' + retry)
 }
 
-export function zmodemCommand (direction, args, shell) {
+export function zmodemCommand<D extends TransferDirection> (direction: D, args: McpZmodemArgs[NoInfer<D>], shell: string) {
   const upload = direction === 'upload'
   const files = upload ? args.files : args.remoteFiles
   if (!Array.isArray(files) || !files.length) {
@@ -50,28 +81,30 @@ export function zmodemCommand (direction, args, shell) {
   return (trzsz ? 'tsz ' : 'sz ') + files.map(file => quoteRemoteFile(file, shell)).join(' ')
 }
 
-export async function prepareZmodem (args) {
+export async function prepareZmodem (args: McpPrepareZmodemArgs) {
   const tabId = args.tabId || window.store.activeTabId
-  const shell = tabId && await getIdleShellType(tabId)
+  const shell: string = tabId && await getIdleShellType(tabId)
   if (!shell) throw new Error(retry)
   return { tabId, command: zmodemCommand(args.direction, args, shell) }
 }
 
-export async function startZmodem (direction, args, policy) {
+export async function startZmodem (...[direction, args, policy]: StartArgs) {
   const { store } = window
-  const { tabId, protocol = 'rzsz', saveFolder } = args
+  const { tabId, protocol = 'rzsz' } = args
+  const upload = direction === 'upload'
+  const saveFolder = upload ? '' : args.saveFolder
   const tab = store.tabs.find(t => t.id === tabId)
-  const term = getTerminalRef(tabId)
+  const term: TransferTerminal | undefined = getTerminalRef(tabId)
   const client = protocol === 'trzsz' ? term?.trzszClient : term?.zmodemClient
-  if (!tab || !client || !policy?.approvedCommand || !Number.isFinite(policy.expiresAt)) {
+  if (!tab || !term || !client || !policy?.approvedCommand || !Number.isFinite(policy.expiresAt)) {
     throw new Error('Missing Zmodem session or command approval')
   }
 
-  const upload = direction === 'upload'
   const files = upload ? args.files : args.remoteFiles
   for (const fromPath of files) {
     if (Date.now() >= policy.expiresAt) throw new Error('Zmodem request timed out')
-    const name = fromPath.split(/[/\\]/).pop().trimStart()
+    const parts = fromPath.split(/[/\\]/)
+    const name = parts[parts.length - 1].trimStart()
     await store.mcpApproveTransfer({
       direction,
       fromPath,
@@ -82,7 +115,7 @@ export async function startZmodem (direction, args, policy) {
 
   // Approval can take time. Never type into a replacement connection, a
   // partially edited line or a different shell after the dialog closes.
-  const shell = await getIdleShellType(tabId)
+  const shell: string = await getIdleShellType(tabId)
   if (Date.now() >= policy.expiresAt) throw new Error('Zmodem request timed out')
   if (!shell || !store.tabs.includes(tab) || getTerminalRef(tabId) !== term ||
       client.socket !== term.socket || term.socket?.moving || term.socket?.attached === false ||
@@ -108,5 +141,5 @@ export async function startZmodem (direction, args, policy) {
     message: command + ' ' + direction + ' initiated for ' + files.length + ' file(s)' + (upload ? '' : ' to ' + saveFolder),
     ...(upload ? { files } : { remoteFiles: files, saveFolder }),
     tabId
-  }
+  } as const
 }

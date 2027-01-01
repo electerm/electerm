@@ -1,13 +1,12 @@
 import managed from '../../client/store/index.ts'
 import { StateStore, type ClientStore } from '../../client/store/store.ts'
 import methods from '../../client/store/methods.ts'
-import type { PendingStoreMethods } from '../../client/types/platform'
 import type { StoreTab } from '../../client/store/init-state.ts'
 
 const store: ClientStore = new StateStore()
 managed satisfies ClientStore
 window.store satisfies ClientStore
-methods satisfies PendingStoreMethods
+managed satisfies typeof methods
 // @ts-expect-error The host can publish settings after the store is created.
 store.config.tokenElecterm.trim()
 store._config = { language: 'en_us' }

@@ -1,13 +1,18 @@
 import uid from '../common/uid.ts'
-import { getTerminalRef } from '../components/common/ref.js'
 import { runCmd } from '../components/terminal/terminal-apis.js'
 import { getIdleShellType } from '../components/terminal/idle-shell.js'
 import { isTerminalMoving } from './quick-command.ts'
-import { setTabMcpStatus, setTabMcpStatusAuto, withTerminalActivity } from './mcp-activity.js'
+import { getMcpTerminalRef, setTabMcpStatus, setTabMcpStatusAuto, withTerminalActivity } from './mcp-activity.ts'
+import type { McpBackgroundTask } from '../types/tab-move'
 
-const backgroundTasks = new Map()
+interface TaskRequest {
+  taskId: string
+  tabId?: string
+}
 
-function taskFiles (id) {
+const backgroundTasks = new Map<string, McpBackgroundTask>()
+
+function taskFiles (id: string) {
   return {
     logFile: `/tmp/electerm-${id}.log`,
     pidFile: `/tmp/electerm-${id}.pid`,
@@ -15,12 +20,16 @@ function taskFiles (id) {
   }
 }
 
-const monitor = withTerminalActivity(async ({ tabId, cmd }, { term }) => {
-  if (term?.isSsh()) return runCmd(tabId, cmd)
+const monitor = withTerminalActivity(async ({ tabId, cmd }: { tabId: string, cmd: string }, { term }): Promise<string> => {
+  if (term?.isSsh()) {
+    const output: unknown = await runCmd(tabId, cmd, undefined)
+    if (typeof output !== 'string') throw new Error('Invalid background monitor reply')
+    return output
+  }
   // Local monitoring shares the user's PTY. Use the POSIX sentinel capture
   // only at an empty shell prompt so output excludes the prompt and history.
   const shell = await getIdleShellType(tabId)
-  if (!['sh', 'bash', 'zsh', 'dash', 'ash'].includes(shell)) {
+  if (!shell || !['sh', 'bash', 'zsh', 'dash', 'ash'].includes(shell)) {
     throw new Error('Wait for the terminal to return to an empty POSIX shell prompt, then retry background monitoring.')
   }
   const result = await window.store.mcpExecuteCommandPty({ command: cmd, tabId, timeoutMs: 10000 })
@@ -28,11 +37,11 @@ const monitor = withTerminalActivity(async ({ tabId, cmd }, { term }) => {
   return result.stdout
 })
 
-function runMonitorCmd (tabId, cmd) {
+function runMonitorCmd (tabId: string, cmd: string) {
   return monitor({ tabId, cmd })
 }
 
-async function readTaskPid (task) {
+async function readTaskPid (task: McpBackgroundTask) {
   const output = await runMonitorCmd(task.tabId,
     `cat ${task.pidFile} 2>/dev/null`)
   const pid = output.trim()
@@ -43,18 +52,18 @@ async function readTaskPid (task) {
 export default {
   // A detached job can finish without being polled. Its last known status
   // must never block a move or cause a monitor command to be typed on drag.
-  getMcpBackgroundTasks (tabId) {
+  getMcpBackgroundTasks (tabId: string) {
     return Array.from(backgroundTasks.values()).filter(task => task.tabId === tabId)
   },
 
-  releaseMcpBackgroundTasks (tabId) {
+  releaseMcpBackgroundTasks (tabId: string) {
     for (const task of backgroundTasks.values()) {
       if (task.tabId === tabId) backgroundTasks.delete(task.id)
     }
     setTabMcpStatus(tabId, '')
   },
 
-  restoreMcpBackgroundTasks (tabId, tasks = []) {
+  restoreMcpBackgroundTasks (tabId: string, tasks: readonly McpBackgroundTask[] = []) {
     for (const task of tasks) {
       // Monitor commands interpolate these paths. Only derive them locally.
       if (typeof task.id !== 'string' || !/^bg-\d+-[\w-]+$/.test(task.id)) continue
@@ -62,7 +71,7 @@ export default {
     }
   },
 
-  mcpRunBackgroundCommand (args) {
+  mcpRunBackgroundCommand (args: { command: string, tabId?: string }) {
     const { store } = window
     const tabId = args.tabId || store.activeTabId
     if (!tabId) {
@@ -84,7 +93,7 @@ export default {
 
     store.mcpSendTerminalCommand({ command: wrapped, tabId, inputOnly: false })
 
-    const task = {
+    const task: McpBackgroundTask = {
       id: taskId,
       command: args.command,
       tabId,
@@ -107,7 +116,7 @@ export default {
     }
   },
 
-  async mcpGetBackgroundTaskStatus (args) {
+  async mcpGetBackgroundTaskStatus (args: TaskRequest) {
     const task = backgroundTasks.get(args.taskId)
     if (!task) {
       throw new Error(`Task ${args.taskId} not found`)
@@ -153,7 +162,7 @@ export default {
     return { ...task, pid, status: 'completed', exitCode: task.exitCode }
   },
 
-  async mcpGetBackgroundTaskLog (args) {
+  async mcpGetBackgroundTaskLog (args: TaskRequest & { lines?: number }) {
     const task = backgroundTasks.get(args.taskId)
     if (!task) {
       throw new Error(`Task ${args.taskId} not found`)
@@ -171,7 +180,7 @@ export default {
     }
   },
 
-  async mcpCancelBackgroundTask (args) {
+  async mcpCancelBackgroundTask (args: TaskRequest) {
     const task = backgroundTasks.get(args.taskId)
     if (!task) {
       throw new Error(`Task ${args.taskId} not found`)
@@ -202,12 +211,12 @@ export default {
 
   // Remove remote temp files (log/pid/exit) and untrack the task.
   // Used by the MCP Tasks TTL sweep; safe to call on unknown tasks.
-  async mcpCleanupBackgroundTask (args) {
+  async mcpCleanupBackgroundTask (args: TaskRequest) {
     const task = backgroundTasks.get(args.taskId)
     if (!task) {
       return { success: true, message: 'Task not tracked (already cleaned)' }
     }
-    if (isTerminalMoving(task.tabId, getTerminalRef(task.tabId))) {
+    if (isTerminalMoving(task.tabId, getMcpTerminalRef(task.tabId))) {
       throw new Error('The terminal tab is moving. Retry in its current window.')
     }
     try {

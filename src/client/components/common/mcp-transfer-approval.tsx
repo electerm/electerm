@@ -15,17 +15,23 @@
 
 import Modal from './modal'
 import './mcp-transfer-approval.styl'
+import type { decideTransferApproval } from '../../common/mcp-transfer-guard'
+import type { McpTransferSpec } from '../../types/mcp-transfer'
+
+interface TransferDialog extends Omit<McpTransferSpec, 'conflictPolicy'> {
+  reasons: ReturnType<typeof decideTransferApproval>['reasons']
+}
 
 // window.translate() falls back to the key name (capitalised), which would put
 // "McpTransferConfirmTitle" in a security dialog. Read the dictionary instead
 // and use the English string until the locale package ships the key.
-const t = (key, fallback) => {
+const t = (key: string, fallback: string) => {
   const lang = typeof window.getLang === 'function' ? window.getLang() : null
   const val = lang && lang[key]
   return val || fallback
 }
 
-const reasonText = (code) => {
+const reasonText = (code: TransferDialog['reasons'][number]['code']) => {
   switch (code) {
     case 'sensitive-write':
       return t(
@@ -47,22 +53,13 @@ const reasonText = (code) => {
   }
 }
 
-/**
- * @param {object} spec
- * @param {'upload'|'download'} spec.direction
- * @param {string} spec.fromPath
- * @param {string} spec.toPath
- * @param {Array<{code: string}>} spec.reasons from decideTransferApproval
- * @param {string} spec.host remote host, shown so the direction is unambiguous
- * @returns {Promise<boolean>} true when the user approved
- */
 export default function confirmMcpTransfer ({
   direction = 'download',
   fromPath = '',
   toPath = '',
   reasons = [],
   host = ''
-}) {
+}: TransferDialog): Promise<boolean> {
   return new Promise((resolve) => {
     const download = direction === 'download'
     const title = t('mcpTransferConfirmTitle', 'MCP file transfer needs your approval')
