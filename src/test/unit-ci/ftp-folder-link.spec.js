@@ -130,10 +130,48 @@ test('copy refuses folder links before creating directories in the source', asyn
   const { ftp, client } = createFtp()
   const created = []
   client.ensureDir = async path => { created.push(path) }
-  for (const [from, to] of [['/www', '/site/www'], ['/site', '/www'], ['/site', '/site/copy']]) {
-    await assert.rejects(ftp.cp(from, to), /Cannot copy/)
+  for (const [from, to] of [
+    ['/www', '/site/www'],
+    ['/site', '/www'],
+    ['/site', '/site/copy'],
+    ['/site', '/www/copy'],
+    ['/site', 'site/copy'],
+    ['/site', '/www/../copy']
+  ]) {
+    await assert.rejects(ftp.cp(from, to), /Cannot copy/, from + ' to ' + to)
   }
   assert.deepEqual(created, [])
+})
+
+test('copy checks the final name inside existing destination folders', async () => {
+  const { ftp, client } = createFtp()
+  const writes = []
+  ftp.copyFile = client.ensureDir = async path => { writes.push(path) }
+  await assert.rejects(ftp.cp('/site/index.html', '/site/'), /onto itself/)
+  const list = client.list
+  client.list = async path => {
+    if (path === '/') return [...await list(path), { name: 'dest', type: 2 }]
+    if (path === '/dest') return [{ name: 'site', type: 3, link: '/site' }]
+    return list(path)
+  }
+  await assert.rejects(ftp.cp('/site', '/dest'), /through an FTP link/)
+  assert.deepEqual(writes, [])
+})
+
+test('merging a directory never follows a nested destination link', async () => {
+  const { ftp, client } = createFtp()
+  const list = client.list
+  client.list = async path => {
+    if (path === '/') return [...await list(path), { name: 'dest', type: 2 }]
+    if (path === '/dest') return [{ name: 'site', type: 2 }]
+    if (path === '/dest/site') return [{ name: 'sub', type: 3, link: '/site' }]
+    if (path === '/site') return [{ name: 'sub', type: 2 }]
+    return list(path)
+  }
+  const created = []
+  client.ensureDir = async path => { created.push(path) }
+  await assert.rejects(ftp.cp('/site', '/dest'), /through an FTP link/)
+  assert.deepEqual(created, ['/dest/site'])
 })
 
 test('copy still transfers file links as files', async () => {
