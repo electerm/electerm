@@ -81,14 +81,14 @@ export function getBookmarkPasswordRequest (id?: string) {
   return requests.get(id)
 }
 
-function sameAccount (a: Endpoint, b: Endpoint) {
+export function sameAccount (a: Endpoint, b: Endpoint) {
   return a.host === b.host && Number(a.port || 22) === Number(b.port || 22) &&
     (a.username || '') === (b.username || '')
 }
 
 // Private hostnames can resolve to different machines behind different proxies
 // or jump hosts. Recheck the route along with the account before writing.
-function sameRoute (item: Connection, opts: Connection, store: BookmarkStore) {
+export function sameRoute (item: Connection, opts: Connection, store: BookmarkStore) {
   if (getProxy(item, store.config) !== opts.proxy) return false
   const hops = item.connectionHoppings || []
   const connected = opts.connectionHoppings || []
