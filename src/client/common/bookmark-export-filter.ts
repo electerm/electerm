@@ -15,16 +15,17 @@ import type { BookmarkGroup, DataId, Identified } from './bookmark-types'
 
 interface ExportBookmark {
   id?: DataId | null
-  type?: string | null
+  // Export filters also accept raw imports. The matcher checks each value.
+  type?: unknown
   host?: unknown
-  path?: string | null
-  url?: string | null
-  title?: string | null
-  username?: string | null
-  user?: string | null
-  description?: string | null
-  authType?: string | null
-  port?: number | string | null
+  path?: unknown
+  url?: unknown
+  title?: unknown
+  username?: unknown
+  user?: unknown
+  description?: unknown
+  authType?: unknown
+  port?: unknown
   // These fields are only checked for presence, including on legacy records.
   privateKey?: unknown
   privateKeyPath?: unknown

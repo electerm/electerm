@@ -14,7 +14,11 @@ savedSshAuthFields({}, raw[0])
 resolveSshAuth(raw[0], [])
 // @ts-expect-error Launch options require a checked endpoint.
 cliSshAuthFields(raw[0])
+// @ts-expect-error Overwriting the host cannot validate a password or any other JSON field.
+resolveSshAuth({ ...raw[0], host: 'checked' }, [])
 const [unverified] = fixBookmarks(raw)
+// @ts-expect-error Legacy upgrades also leave the imported password unchecked.
+resolveSshAuth({ ...unverified, host: 'checked', authType: 'password', connectionHoppings: [] }, [])
 unverified.id satisfies string | number
 unverified.proxy.toUpperCase()
 // @ts-expect-error An imported RDP bookmark can still have a non-string mode.

@@ -2,7 +2,7 @@ import { isEqual, pick } from 'lodash-es'
 import getProxy from './get-proxy.ts'
 import { resolveLaunchFile } from './resolve.ts'
 import { hasSshIdentity, inferSshAuthType } from './parse-quick-connect.ts'
-import type { Endpoint, Profile } from '../models/profile'
+import type { Endpoint, Profile, UncheckedEndpoint } from '../models/profile'
 import type { Without } from '../models/overlay'
 
 const keyInputs = ['privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath'] as const
@@ -12,9 +12,6 @@ const credentials = [...credentialInputs, 'identityFiles', 'identitiesOnly', 'di
 type Previous = Endpoint | null | undefined
 type KeyFields = Pick<Endpoint, typeof keyInputs[number]>
 type ImportedFields = Record<string, unknown>
-// Explicitly mark each optional field as unchecked. A string index signature
-// alone is structurally assignable to Endpoint, including its optional host.
-type UncheckedEndpoint = { [K in keyof Endpoint as K]?: unknown }
 type UpgradedHops<T> = T extends readonly unknown[] ? readonly UncheckedEndpoint[] : T
 
 interface IdentityOptions {
@@ -141,23 +138,17 @@ function upgradeEndpoint<T extends ImportedFields> (bookmark: T) {
   return bookmark
 }
 
-// Imported bookmarks can contain malformed entries in a list of jump hosts.
-export interface LegacySshBookmark extends ImportedFields {
-  authType?: string | null
-  connectionHoppings?: readonly unknown[] | null
-}
-
 // Import parsing checks IDs only. A dictionary can still supply arbitrary
 // non-array hops or an authentication mode untouched by the SSH upgrade.
 export type Supplied<T, K> = T extends unknown ? K extends keyof T ? T[K] : never : never
 
-export type UpgradedSshBookmark<T extends LegacySshBookmark> = Without<T, 'authType' | 'connectionHoppings'> & {
+export type UpgradedSshBookmark<T extends ImportedFields> = Without<T, 'authType' | 'connectionHoppings'> & {
   authType?: string | Supplied<T, 'authType'>
   connectionHoppings?: UpgradedHops<Supplied<T, 'connectionHoppings'>>
 }
 
-export function upgradeSshBookmark<T extends LegacySshBookmark> (bookmark: T) {
-  const upgraded: LegacySshBookmark = (!bookmark.type || bookmark.type === 'ssh') ? upgradeEndpoint(bookmark) : bookmark
+export function upgradeSshBookmark<T extends ImportedFields> (bookmark: T) {
+  const upgraded: ImportedFields = (!bookmark.type || bookmark.type === 'ssh') ? upgradeEndpoint(bookmark) : bookmark
   if (!Array.isArray(bookmark.connectionHoppings)) return upgraded as UpgradedSshBookmark<T>
   const connectionHoppings: readonly UncheckedEndpoint[] = bookmark.connectionHoppings
     .filter((hop: unknown) => hop && typeof hop === 'object' && !Array.isArray(hop))

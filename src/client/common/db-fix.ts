@@ -1,5 +1,5 @@
 // make old data imported compatible
-import { upgradeSshBookmark, type LegacySshBookmark, type Supplied, type UpgradedSshBookmark } from './ssh-auth-fields.ts'
+import { upgradeSshBookmark, type Supplied, type UpgradedSshBookmark } from './ssh-auth-fields.ts'
 import { buildProxyString } from './build-proxy.ts'
 import { buildSshTunnels } from './build-ssh-tunnel.ts'
 import { buildRunScripts } from './build-run-scripts.ts'
@@ -7,20 +7,20 @@ import type { Without } from '../models/overlay'
 
 type LegacyTunnel = Parameters<typeof buildSshTunnels>[0]
 type LegacyFields = Parameters<typeof buildRunScripts>[0] & {
-  proxy?: string | Parameters<typeof buildProxyString>[0] | null
+  proxy?: unknown
   sshTunnel?: string | LegacyTunnel | null
   sshTunnelRemotePort?: number | string | null
   sshTunnelLocalPort?: number | string | null
 }
 
-type FixedBookmark<T extends LegacySshBookmark> = Without<UpgradedSshBookmark<T>, keyof LegacyFields | 'sshTunnels' | 'runScripts'> & {
+type FixedBookmark<T extends Record<string, unknown>> = Without<UpgradedSshBookmark<T>, keyof LegacyFields | 'sshTunnels' | 'runScripts'> & {
   proxy: string
   sshTunnels?: ReturnType<typeof buildSshTunnels> | Supplied<T, 'sshTunnels'>
   runScripts?: ReturnType<typeof buildRunScripts> | Supplied<T, 'runScripts'>
 }
 
-export function fixBookmarks<T extends LegacySshBookmark & LegacyFields> (arr: readonly T[]) {
-  return arr.map((bookmark: LegacySshBookmark & LegacyFields) => {
+export function fixBookmarks<T extends Record<string, unknown> & LegacyFields> (arr: readonly T[]) {
+  return arr.map((bookmark: Record<string, unknown> & LegacyFields) => {
     if (typeof bookmark.proxy !== 'string') {
       bookmark.proxy = buildProxyString(bookmark.proxy || {})
     }

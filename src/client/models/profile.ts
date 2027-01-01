@@ -37,6 +37,10 @@ export interface Endpoint extends SessionFields, Record<string, unknown> {
   connectionHoppings?: readonly Endpoint[]
 }
 
+// Explicitly mark each optional field as unchecked. A string index signature
+// alone is structurally assignable to Endpoint, including its optional host.
+export type UncheckedEndpoint = { [K in keyof Endpoint as K]?: unknown }
+
 export type Profile = Endpoint & {
   id: DataId
   name?: string
