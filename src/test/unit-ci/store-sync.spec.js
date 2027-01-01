@@ -29,7 +29,14 @@ async function setup () {
     '../common/download': (name, text) => { captured.backup = JSON.parse(text) },
     '../common/validate-import-ids.ts': require('../../client/common/validate-import-ids.ts'),
     '../common/init-data.ts': require('../../client/common/init-data.ts'),
-    '../common/sync-data-codec': require('../../client/common/sync-data-codec.ts'),
+    '../common/sync-data-codec': {
+      ...require('../../client/common/sync-data-codec.ts'),
+      async decryptSyncData (source) {
+        if (source !== 'encrypted-file') return source
+        if (!captured.decoded) throw new Error('Password required')
+        return captured.decoded
+      }
+    },
     '../common/parse-json-safe': require('../../client/common/parse-json-safe.ts').default,
     '../components/setting-sync/transfer-confirmation': { confirmUnencryptedTransfer: async () => true },
     './backup-settings.ts': { isPlainRecord: require('lodash-es').isPlainObject },
@@ -72,4 +79,27 @@ test('preview reads one snapshot and counts only rows shared with the selected t
   assert.equal(comparison[0].common, 1)
   assert.equal(comparison[0].onlyLocal, 4)
   assert.equal(comparison[0].onlyServer, 1)
+})
+
+test('preview rejects malformed decoded data without displaying it or suggesting an empty table', async () => {
+  const { store, captured } = await setup()
+  const file = captured.reply.files['quickCommands.json']
+  file.content = 'encrypted-file'
+  for (const decoded of ['{"items":[{"id":"private"}]}', '[{"id":"private"}', '[null]', '[{"id":{"name":"private"}}]']) {
+    captured.decoded = decoded
+    await assert.rejects(store.previewServerDataWithCompare('github'), error => {
+      assert.match(error.message, /quickCommands/)
+      assert.doesNotMatch(error.message, /private/)
+      return true
+    })
+  }
+  delete captured.decoded
+  const { comparison: [unreadable] } = await store.previewServerDataWithCompare('github')
+  assert.equal(unreadable.encrypted, true)
+  assert.equal(unreadable.serverPreview, file.content)
+  file.content = '[{"_id":42},{"id":"a"},{}]'
+  const { comparison: [legacy] } = await store.previewServerDataWithCompare('github')
+  assert.equal(legacy.serverCount, 3)
+  assert.equal(legacy.common, 2)
+  assert.equal(legacy.onlyServer, 1)
 })

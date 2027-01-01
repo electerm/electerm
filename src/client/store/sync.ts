@@ -25,7 +25,7 @@ import { isPlainRecord, upgradeBackupSettings, validBackupSettings } from './bac
 import parseJsonSafe from '../common/parse-json-safe'
 import { profileRows } from '../common/init-data.ts'
 import { runImportTask } from '../common/import-task'
-import { normalizeImportIds } from '../common/validate-import-ids.ts'
+import { normalizeImportIds, validateImportIds, type ImportRow } from '../common/validate-import-ids.ts'
 import { encodeSyncData, decryptSyncData, isJSONArray } from '../common/sync-data-codec'
 import syncSettings from './sync-settings.ts'
 
@@ -225,6 +225,28 @@ function applyOrder (items: Identified[], order: readonly unknown[] | undefined)
   const index = new Map<unknown, number>()
   for (let i = order.length - 1; i >= 0; i--) index.set(order[i], i)
   items.sort((a, b) => (index.get(a.id) ?? -1) - (index.get(b.id) ?? -1))
+}
+
+async function previewRows (content: string | undefined, pass: string | undefined, name: SyncName) {
+  if (!content) return { serverItems: [], encrypted: false, serverPreview: '' }
+  let decoded: string
+  try {
+    decoded = await decryptSyncData(content, pass, name)
+  } catch (err) {
+    if (isJSONArray(content)) throw err
+    // An unreadable collection must not suggest uploading over an empty table.
+    return { serverItems: [], encrypted: true, serverPreview: content.slice(0, 80) }
+  }
+
+  // Keep decoded values out of the UI and JSON parser errors.
+  let serverItems: unknown
+  try {
+    serverItems = JSON.parse(decoded)
+  } catch {
+    throw new Error(`Invalid remote data for ${name}`)
+  }
+  validateImportIds(serverItems, name)
+  return { serverItems, encrypted: false, serverPreview: '' }
 }
 
 async function replaceData (store: ClientStore, names: SyncName[], fixed: Map<SyncName, Identified[]>, config?: Config) {
@@ -493,7 +515,7 @@ export default function createSyncMethods () {
       // Compare data
       const comparison = []
       const localData: Partial<Record<SyncName, Identified[]>> = {}
-      const serverData: Partial<Record<SyncName, Identified[]>> = {}
+      const serverData: Partial<Record<SyncName, ImportRow[]>> = {}
 
       for (const n of names) {
         // Get local data
@@ -501,36 +523,17 @@ export default function createSyncMethods () {
         localData[n] = localItems
 
         // Get server data
-        let serverStr = serverGist?.files?.[`${n}.json`]?.content
-        let serverItems: Identified[] = []
-        let encrypted = false
-        let serverPreview = ''
-        if (serverStr) {
-          try {
-            serverStr = await decryptSyncData(serverStr, pass, n)
-            const parsed: unknown = JSON.parse(serverStr)
-            if (Array.isArray(parsed)) serverItems = parsed
-          } catch (e) {
-            console.error(`Failed to parse server data for ${n}:`, e)
-            // The server holds ciphertext we cannot read: no sync password
-            // configured here, or a different one. Reporting it as "0 items"
-            // reads as "the server is empty" and invites an upload that would
-            // overwrite the encrypted data — surface the ciphertext instead.
-            // (Plaintext JSON rejected by the fail-closed gate stays at 0.)
-            if (!isJSONArray(serverStr)) {
-              encrypted = true
-              serverPreview = serverStr.slice(0, 80)
-            }
-          }
-        }
+        const content = serverGist?.files?.[`${n}.json`]?.content
+        const { serverItems, encrypted, serverPreview } = await previewRows(content, pass, n)
         serverData[n] = serverItems
 
-        // Find unique items
         const localIds = new Set(localItems.map(item => item.id))
-        const serverIds = new Set(serverItems.map(item => item.id))
-
+        const serverIds = new Set(serverItems.map(item => item.id || item._id))
         const onlyLocal = localItems.filter(item => !serverIds.has(item.id))
-        const onlyServer = serverItems.filter(item => !localIds.has(item.id))
+        const onlyServer = serverItems.filter(item => {
+          const id = item.id || item._id
+          return id == null || !localIds.has(id)
+        })
 
         comparison.push({
           name: n,
