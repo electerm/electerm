@@ -386,14 +386,18 @@ class TrzszSession {
 
   createTransfer () {
     const { TrzszTransfer } = require('trzsz2')
-    this.transfer = new TrzszTransfer((data) => {
+    const transfer = new TrzszTransfer((data) => {
+      // clientError drains input asynchronously. A cancelled session must
+      // never send its delayed failure to a subsequent transfer.
+      if (this.transfer !== transfer) return
       if (typeof data === 'string' && data.startsWith('#ACT:')) {
         this.actionEcho = { action: Buffer.from(data.trimEnd()) }
       }
       this.writeToTerminal(typeof data === 'string' ? data : Buffer.from(data))
     }, false)
 
-    return this.transfer
+    this.transfer = transfer
+    return transfer
   }
 
   _waitForSavePath () {
@@ -450,7 +454,12 @@ class TrzszSession {
 
       const openSaveFile = async (saveParam, fileName, directory, overwrite) => {
         if (!consumeApprovedName(this.allowedNames, fileName)) {
-          throw new Error(`Refusing unapproved file name: ${sanitizeFilename(fileName)}`)
+          // The sender is waiting for a reply to NAME. Report refusal without
+          // sending a local stack trace, even when no file was opened.
+          const { TrzszError } = require('trzsz2')
+          const err = new TrzszError(`Refusing unapproved file name: ${sanitizeFilename(fileName)}`)
+          await transfer.clientError(err).catch(e => log.error('Error notifying trzsz sender', e))
+          throw err
         }
         const writer = await this.openDownloadFile(downloadDir, fileName)
         if (this.transfer !== transfer) {

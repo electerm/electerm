@@ -68,6 +68,13 @@ function quoteRemoteFile (file: string, shell: string): string {
   throw new Error('Cannot safely quote this file name. ' + retry)
 }
 
+function downloadBasenames (files: string[], shell: string) {
+  // Backslashes are literal on POSIX. Leave whitespace and other filename
+  // normalization to the receiver so it treats both sides identically.
+  const separator = ['cmd', 'powershell', 'pwsh'].includes(shell) ? /[/\\]/ : '/'
+  return files.map(file => file.split(separator).at(-1) ?? '')
+}
+
 export function zmodemCommand<D extends TransferDirection> (direction: D, args: McpZmodemArgs[NoInfer<D>], shell: string) {
   const upload = direction === 'upload'
   const files = upload ? args.files : args.remoteFiles
@@ -101,17 +108,15 @@ export async function startZmodem (...[direction, args, policy]: StartArgs) {
   }
 
   const files = upload ? args.files : args.remoteFiles
-  const names = files.map(fromPath => {
-    const parts = fromPath.split(/[/\\]/)
-    return parts[parts.length - 1].trimStart()
-  })
   if (upload) {
-    for (let i = 0; i < files.length; i++) {
+    for (const fromPath of files) {
       if (Date.now() >= policy.expiresAt) throw new Error('Zmodem request timed out')
+      const parts = fromPath.split(/[/\\]/)
+      const name = parts[parts.length - 1].trimStart()
       await store.mcpApproveTransfer({
         direction,
-        fromPath: files[i],
-        toPath: './' + names[i],
+        fromPath,
+        toPath: './' + name,
         host: tab.host
       }, policy)
     }
@@ -141,7 +146,7 @@ export async function startZmodem (...[direction, args, policy]: StartArgs) {
   if ([term.trzszClient, term.zmodemClient, term.xmodemClient].some(c => c?.isActive || c?.pendingMcpSelection)) {
     throw new Error('A transfer is already in progress')
   }
-  client.setMcpSelection(upload ? { files } : { saveFolder, allowedNames: names })
+  client.setMcpSelection(upload ? { files } : { saveFolder, allowedNames: downloadBasenames(files, shell) })
   try {
     term.runQuickCommand(policy.approvedCommand)
   } catch (err) {

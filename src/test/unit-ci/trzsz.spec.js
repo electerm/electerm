@@ -30,7 +30,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { TrzszTransfer } = require('trzsz2')
+const { TrzszError, TrzszTransfer } = require('trzsz2')
 
 const { TrzszSession } = require('../../../src/app/server/trzsz')
 
@@ -296,16 +296,31 @@ describe('trzsz session', () => {
       session.destroy()
     })
 
-    test('a wire file name outside the MCP-approved list is refused', async () => {
+    test('a wire file name outside the MCP-approved list is refused on both ends', { timeout: 4000 }, async () => {
       const { session, peer, events } = makePair()
       session.setSavePath(tmpDir, ['report.txt'])
       session.handleData(TRZSZ_RECEIVE_MAGIC)
       await peer.recvAction()
       await peer.sendConfig({ binary: true, timeout: 1 }, [], undefined, 0)
-      peer.sendFiles([makeRemoteReader('.zshenv', Buffer.from('evil'))]).catch(() => {})
+      await assert.rejects(
+        peer.sendFiles([makeRemoteReader('.zshenv', Buffer.from('evil'))]),
+        err => err.isRemoteFail() && !err.isTraceBack() && /Refusing unapproved file name/.test(err.message)
+      )
       await waitFor(() => events.some(e => e.event === 'session-error'), 'session error')
+      assert.equal(session.isActive(), false)
       assert.equal(fs.existsSync(path.join(tmpDir, '.zshenv')), false)
       assert.match(events.find(e => e.event === 'session-error').error, /Refusing unapproved file name/)
+      session.destroy()
+    })
+
+    test('a delayed refusal cannot write to the next session', async () => {
+      const writes = []
+      const session = new TrzszSession({ write: data => writes.push(data) })
+      const pending = session.createTransfer().clientError(new TrzszError('Refused'))
+      session.endSession()
+      session.createTransfer()
+      await pending
+      assert.deepEqual(writes, [])
       session.destroy()
     })
 

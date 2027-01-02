@@ -275,13 +275,20 @@ const root = path.join(__dirname, '../../..')
 const read = rel => fs.readFileSync(path.join(root, rel), 'utf8')
 
 describe('transfer wiring', () => {
-  test('only loads the approval UI when required, and refuses a failed load or cancellation', async t => {
-    global.window = { pre: { homeOrTmp: HOME }, approved: false }
-    let loadDialog = false
+  async function setupTransfers (t) {
+    const stat = async file => ({ isDirectory: ['/remote', '/tmp/docs', '/remote/docs'].includes(file) })
+    const queue = []
+    global.window = {
+      pre: { homeOrTmp: HOME, basename: path.posix.basename },
+      fs: { statAsync: stat, lstatAsync: stat },
+      refs: new Map(),
+      dialogAvailable: true,
+      approved: false
+    }
     const hook = registerHooks({
       resolve (name, context, next) {
         if (!name.endsWith('/mcp-transfer-approval')) return next(name, context)
-        if (!loadDialog) throw new Error('Dialog unavailable')
+        if (!window.dialogAvailable) throw new Error('Dialog unavailable')
         return { url: 'data:text/javascript,export default () => window.approved', shortCircuit: true }
       }
     })
@@ -290,39 +297,32 @@ describe('transfer wiring', () => {
       delete global.window
     })
     const { default: sftp } = await import('../../client/store/mcp-sftp.ts')
-    const file = { direction: 'download', fromPath: '/report', toPath: '/tmp/report' }
-    const policy = { autoConfirm: true }
-    assert.equal(await sftp.mcpApproveTransfer(file, policy), 'mergeOrOverwriteAll')
-    await assert.rejects(sftp.mcpApproveTransfer(file, { ...policy, strict: true }), /Dialog unavailable/)
-    loadDialog = true
-    const sensitive = { ...file, toPath: '~/.bashrc' }
-    await assert.rejects(sftp.mcpApproveTransfer(sensitive, policy), /refused by the user/)
-    // A folder transfer is gated as a whole, and never auto-confirmed: even an
-    // approved folder must fall through to the ordinary conflict handling.
-    const folder = { direction: 'download', fromPath: '/remote/dir', toPath: '/tmp/out', isDirectory: true }
-    await assert.rejects(sftp.mcpApproveTransfer(folder, policy), /refused by the user/)
-    window.approved = true
-    assert.equal(await sftp.mcpApproveTransfer(sensitive, policy), null)
-    assert.equal(await sftp.mcpApproveTransfer(folder, policy), null)
-  })
-
-  test('queues the screened destination and keeps conflict resolution specific to each transfer', async t => {
-    const localStat = async () => ({ isDirectory: false })
-    global.window = {
-      pre: { homeOrTmp: HOME, basename: path.posix.basename },
-      fs: { statAsync: localStat, lstatAsync: localStat },
-      refs: new Map()
-    }
-    t.after(() => { delete global.window })
-    const { default: sftp } = await import('../../client/store/mcp-sftp.ts')
-    const queue = []
-    window.refs.set('sftp-one', { sftp: { stat: async file => ({ isDirectory: file === '/remote' }) } })
+    window.refs.set('sftp-one', { sftp: { stat } })
     window.store = {
       ...sftp,
       activeTabId: 'one',
       tabs: [{ id: 'one', type: 'ssh', host: 'example.org' }],
       addTransferList: items => queue.push(...items)
     }
+    return { sftp, queue }
+  }
+
+  test('only loads the approval UI when required, and refuses a failed load or cancellation', async t => {
+    const { sftp } = await setupTransfers(t)
+    window.dialogAvailable = false
+    const file = { direction: 'download', fromPath: '/report', toPath: '/tmp/report' }
+    const policy = { autoConfirm: true }
+    assert.equal(await sftp.mcpApproveTransfer(file, policy), 'mergeOrOverwriteAll')
+    await assert.rejects(sftp.mcpApproveTransfer(file, { ...policy, strict: true }), /Dialog unavailable/)
+    window.dialogAvailable = true
+    const sensitive = { ...file, toPath: '~/.bashrc' }
+    await assert.rejects(sftp.mcpApproveTransfer(sensitive, policy), /refused by the user/)
+    window.approved = true
+    assert.equal(await sftp.mcpApproveTransfer(sensitive, policy), null)
+  })
+
+  test('queues the screened destination and keeps conflict resolution specific to each transfer', async t => {
+    const { sftp, queue } = await setupTransfers(t)
     const approve = t.mock.method(window.store, 'mcpApproveTransfer')
     await sftp.mcpSftpUpload({
       localPath: '/tmp/report', remotePath: '/remote', conflictPolicy: 'renameAll'
@@ -355,11 +355,18 @@ describe('transfer wiring', () => {
     assert.ok(src.includes('decideTransferApproval'))
   })
 
-  test('upload and download forward fromFile.isDirectory to the guard', () => {
-    const src = read('src/client/store/mcp-sftp.ts')
-    const forwarded = src.match(/isDirectory: !!fromFile\.isDirectory/g) || []
-    assert.equal(forwarded.length, 2, 'both transfer tools must pass fromFile.isDirectory')
-    assert.ok(src.includes('isDirectory: !!spec.isDirectory'))
+  test('folder uploads and downloads need approval and keep conflicts interactive', async t => {
+    const { sftp, queue } = await setupTransfers(t)
+    const args = { localPath: '/tmp/docs', remotePath: '/remote/docs', conflictPolicy: 'renameAll' }
+    const policy = { autoConfirm: true }
+    await assert.rejects(sftp.mcpSftpUpload(args, policy), /refused by the user/)
+    await assert.rejects(sftp.mcpSftpDownload(args, policy), /refused by the user/)
+    assert.equal(queue.length, 0)
+    window.approved = true
+    await sftp.mcpSftpUpload(args, policy)
+    await sftp.mcpSftpDownload(args, policy)
+    assert.deepEqual(queue.map(item => item.typeFrom), ['local', 'remote'])
+    assert.ok(queue.every(item => !('resolvePolicy' in item)))
   })
 
   test('the write tools are opt-in and default to off', () => {

@@ -108,6 +108,21 @@ test('download gates the destination folder once and hands the approved names to
   assert.equal(await term.trzszClient.openSaveFolderSelect(), 'manual')
 })
 
+test('download preserves literal POSIX names and recognizes Windows path separators', async t => {
+  const { term } = setup(t)
+  for (const [shell, files, names] of [
+    ['bash', ['/tmp/part\\report.txt', '/tmp/   '], ['part\\report.txt', '   ']],
+    ['pwsh', ['C:\\tmp\\report.txt', 'C:/tmp/info.txt'], ['report.txt', 'info.txt']]
+  ]) {
+    window.shell = shell
+    const args = { ...download, tabId: 'one', remoteFiles: files }
+    const approvedCommand = zmodemCommand('download', args, shell)
+    await startZmodem('download', args, { approvedCommand, expiresAt: Date.now() + 30000 })
+    assert.deepEqual(term.zmodemClient.pendingMcpSelection.allowedNames, names)
+    term.zmodemClient.clearMcpSelection()
+  }
+})
+
 test('a refusal on the last upload cancels the entire batch before selection or input', async t => {
   const { term, sent } = setup(t)
   const files = ['notes', '/home/user/.ssh/id_rsa']
