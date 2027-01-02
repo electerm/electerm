@@ -221,11 +221,11 @@ const mv = async (from, to) => {
 }
 
 /**
- * touch file
+ * create an empty file, fails when the name is already taken
  * @param {string} localFolderPath absolute path
  */
 const touch = (localFilePath) => {
-  return fss.writeFile(localFilePath, '')
+  return fss.writeFile(localFilePath, '', { flag: 'wx' })
 }
 
 /**

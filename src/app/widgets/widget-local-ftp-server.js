@@ -30,6 +30,26 @@ function urlHost (host) {
   return bare.includes(':') ? `[${bare}]` : bare
 }
 
+// @electerm/ftp-srv 1.1.0 treats "-a" anywhere in a path as a flag.
+// Only listing commands take options, and only before the path.
+function preserveFileArguments (commands) {
+  const parse = commands.parse.bind(commands)
+  commands.parse = message => {
+    const command = parse(message)
+    const listing = command.directive === 'LIST' || command.directive === 'NLST'
+    if (!command.flags.length || (!listing && command.directive !== 'APPE' && command.directive !== 'MDTM')) {
+      return command
+    }
+    // SIZE already parses the entire argument as a literal filename.
+    const { arg } = parse(message.replace(/^\S+/, 'SIZE'))
+    if (!listing) return { ...command, arg, flags: [] }
+    const parts = arg.split(' ')
+    let start = 0
+    while (/^-\w$/.test(parts[start])) start++
+    return { ...command, arg: parts.slice(start).join(' ') || null, flags: parts.slice(0, start) }
+  }
+}
+
 const widgetInfo = {
   name: 'Local FTP Server',
   description: 'A local FTP server to share files over FTP protocol.',
@@ -207,6 +227,7 @@ function widgetRun (instanceConfig, ctx = {}) {
     }
 
     server.on('connect', ({ connection, newConnectionCount }) => {
+      preserveFileArguments(connection.commands)
       event({
         type: 'connect',
         ok: true,
@@ -241,12 +262,13 @@ function widgetRun (instanceConfig, ctx = {}) {
     return new Promise((resolve, reject) => {
       server.listen()
         .then(() => {
-          const baseUrl = `ftp://${urlHost(bindHost)}:${config.port}`
+          const port = server.server.address().port
+          const baseUrl = `ftp://${urlHost(bindHost)}:${port}`
           // The copyable URL keeps the credentials; the status message and
           // console log must not leak them into notifications or log files.
           const url = config.anonymous
             ? baseUrl
-            : `ftp://${encodeURIComponent(config.username)}:${encodeURIComponent(config.password)}@${urlHost(bindHost)}:${config.port}`
+            : `ftp://${encodeURIComponent(config.username)}:${encodeURIComponent(config.password)}@${urlHost(bindHost)}:${port}`
           const serverInfo = {
             url,
             path: directory

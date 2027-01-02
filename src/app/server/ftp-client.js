@@ -1,5 +1,6 @@
 const loadWindowsIntermediates = require('../lib/windows-intermediates')
 const { isIPv4, isIPv6 } = require('net')
+const { posix } = require('path')
 const tls = require('tls')
 const proxySock = require('./socks')
 const ftp = require('basic-ftp')
@@ -11,6 +12,12 @@ const iconv = require('iconv-lite')
 // basic-ftp counts bytesRead + bytesWritten on each data socket. A plain FTP
 // tunnel has already exchanged proxy messages before the transfer starts.
 const tunnelOverhead = new WeakMap()
+
+// A missing path, an unsupported command or a write-only folder can all
+// prevent a lookup. Connection and transfer failures should still surface.
+function ignoreUnavailableMetadata (error) {
+  if (!(error instanceof ftp.FTPError) || ![500, 501, 502, 504, 550].includes(error.code)) throw error
+}
 
 function passiveStrategy (ignorePasvIp, disableEpsv) {
   return async context => {
@@ -135,7 +142,7 @@ class FtpClientWrapper {
   }
 
   // Distinct names can collapse to the same '?' substitution on legacy
-  // servers. Reject that destination before sending MKD or STOR.
+  // servers. Reject that destination before sending MKD, STOR or APPE.
   encodeDestination (path) {
     if (this.encoding === 'utf-8') return path
     // Some encodings offered by the bookmark form have no iconv-lite
@@ -272,6 +279,22 @@ class FtpClientWrapper {
   async uploadFrom (readable, remotePath) {
     const encodedPath = this.encodeDestination(remotePath)
     return this.enqueue(() => this.client.uploadFrom(readable, encodedPath))
+  }
+
+  // Only a positive result is conclusive. LIST can omit dotfiles, and
+  // some servers answer only one of SIZE and MDTM for a particular file.
+  async hasEntry (remotePath) {
+    const encodedPath = this.encodeDestination(remotePath)
+    const size = await this.enqueue(() => this.client.size(encodedPath)).catch(ignoreUnavailableMetadata)
+    if (size !== undefined || await this.lastMod(remotePath)) return true
+    const list = await this.list(posix.dirname(remotePath)).catch(ignoreUnavailableMetadata)
+    const name = posix.basename(remotePath)
+    return list?.some(item => item.name === name) ?? false
+  }
+
+  async appendFrom (readable, remotePath) {
+    const encodedPath = this.encodeDestination(remotePath)
+    return this.enqueue(() => this.client.appendFrom(readable, encodedPath))
   }
 
   async downloadTo (writable, remotePath) {

@@ -360,12 +360,14 @@ class Ftp extends TerminalBase {
   }
 
   async touch (remotePath) {
-    const emptyStream = new Readable({
-      read () {
-        this.push(null)
+    await this.withOperationClient(async client => {
+      if (await client.hasEntry(remotePath)) {
+        throw new Error(`File already exists: ${remotePath}`)
       }
+      // FTP has no exclusive create. An empty APPE preserves unlisted files
+      // and files created since the checks. Never fall back to STOR.
+      await client.appendFrom(Readable.from([]), remotePath)
     })
-    await this.withOperationClient(client => client.uploadFrom(emptyStream, remotePath))
     return 1
   }
 

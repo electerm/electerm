@@ -78,7 +78,7 @@ class Sftp extends TerminalBase {
     const proto = Object.getPrototypeOf(sshFs)
     const keys = Object.getOwnPropertyNames(proto)
     for (const method of keys) {
-      if (method === 'constructor') {
+      if (method === 'constructor' || method === 'touch') {
         continue
       }
       if (typeof sshFs[method] === 'function') {
@@ -368,31 +368,33 @@ class Sftp extends TerminalBase {
   }
 
   /**
-   * touch a file
+   * create an empty file, fails when the name is already taken
    *
    * @param {String} remotePath
    * https://github.com/mscdex/ssh2/blob/master/SFTP.md
    * @return {Promise}
    */
-  touch (remotePath) {
-    // if (this.enableSsh) {
-    //   return new Promise((resolve, reject) => {
-    //     const { client } = this
-    //     const cmd = `touch "${remotePath}"`
-    //     client.exec(cmd, this.getExecOpts(), err => {
-    //       if (err) reject(err)
-    //       else resolve(1)
-    //     })
-    //   })
-    // }
-    return this.touchFile(remotePath)
+  async touch (remotePath) {
+    if (!this.isSshFsFallback) return this.touchFile(remotePath)
+    // Plain touch updates existing files. Check links too, and use sh's
+    // noclobber option to protect a file created after the check.
+    const script = 'if [ -e "$1" ] || [ -L "$1" ]; then echo exists; else : > "$1" && echo created; fi'
+    const result = await this.sftp.runCmd(`sh -C -c '${script}' sh ${this.escapePosixPath(remotePath)}`)
+    if (result.trim() === 'exists') throw new Error(`File already exists: ${remotePath}`)
+    if (result.trim() !== 'created') throw new Error(`Could not create file: ${remotePath}`)
+    return true
   }
 
   openFile = (remotePath) => {
     return new Promise((resolve, reject) => {
-      this.sftp.open(remotePath, 'w', (err, fd) => {
+      this.sftp.open(remotePath, 'wx', (err, fd) => {
         if (err) {
-          return reject(err)
+          // SFTP v3 has no status for a taken name, OpenSSH sends FAILURE (4).
+          if (err.code !== 4 && err.code !== 11) return reject(err)
+          return this.lstat(remotePath).then(
+            () => reject(new Error(`File already exists: ${remotePath}`)),
+            () => reject(err)
+          )
         }
         resolve(fd)
       })
