@@ -159,8 +159,8 @@ test('custom widget UI talks to the host', async () => {
     assert.equal(importRow.aboveSearch, true, 'own row above the search box')
     assert.equal(importRow.fillsRow, true)
     assert.equal(importRow.rowWidth, importRow.listWidth, 'the row itself is list-wide')
-    assert.equal(importRow.helpIcons, 1, 'wiki help icon sits inside the import button')
-    // the icon must link at the wiki page, not just exist
+    assert.equal(importRow.helpIcons, 1, 'help icon sits inside the import button')
+    // Check the destination of the import guide.
     const helpIcon = page.locator('.widgets-import-row .anticon-question-circle')
     const helpBox = await helpIcon.boundingBox()
     let helpHref = ''
@@ -172,7 +172,7 @@ test('custom widget UI talks to the host', async () => {
         return a ? a.getAttribute('href') : ''
       })
     }
-    assert.equal(helpHref, 'https://github.com/electerm/electerm/wiki/User-widget-guide')
+    assert.equal(helpHref, 'https://electerm.org/blogs/user-widgets/')
     const repoInput = page.getByPlaceholder('owner/repo or https://github.com/owner/repo')
     await helpIcon.click()
     assert.equal(await repoInput.isVisible(), false, 'help does not open the import dialog')

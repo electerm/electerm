@@ -3,7 +3,7 @@ import { Button } from 'antd'
 import { DesktopOutlined } from '@ant-design/icons'
 import type { BookmarkConfig, BookmarkFormValues } from '../../../types/bookmark-form'
 import { formItemLayout } from '../../../common/form-layout.ts'
-import { electermRemoteWikiLink, terminalRemoteType, terminalRemoteLabel } from '../../../common/constants.ts'
+import { electermRemoteHelpLink, terminalRemoteType, terminalRemoteLabel } from '../../../common/constants.ts'
 import HelpIcon from '../../common/help-icon.tsx'
 import { stringifyQuickConnect } from '../../../common/quick-connect-string.ts'
 import { remoteFormValues, staticEndpoint } from '../../electerm-remote/bookmark.ts'
@@ -41,7 +41,7 @@ export default {
       ...commonFields.host,
       label: () => createElement('span', null,
         e('host'),
-        createElement(HelpIcon, { link: electermRemoteWikiLink })
+        createElement(HelpIcon, { link: electermRemoteHelpLink })
       ),
       extra: !window.et.isWebApp && createElement(Button, {
         type: 'link',

@@ -11,7 +11,7 @@
  * or a changed dependency all fail the install instead of being installed.
  *
  * Note this does not make a widget safe: main.js still runs in the main process
- * with full Node privileges (see the wiki's security model). What it gives is a
+ * with full Node privileges (see the user widget guide). What it gives is a
  * verifiable, pinned origin and an explicit install decision in the UI.
  */
 

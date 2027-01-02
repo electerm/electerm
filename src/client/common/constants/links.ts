@@ -1,24 +1,26 @@
-export const sshTunnelHelpLink = 'https://github.com/electerm/electerm/wiki/How-to-use-ssh-tunnel'
-export const proxyHelpLink = 'https://github.com/electerm/electerm/wiki/proxy-format'
-export const regexHelpLink = 'https://github.com/electerm/electerm/wiki/Terminal-keywords-highlight-regular-expression-exmaples'
-export const connectionHoppingWikiLink = 'https://github.com/electerm/electerm/wiki/Connection-Hopping-Behavior-Change-in-electerm-since-v1.50.65'
-export const aiConfigWikiLink = 'https://github.com/electerm/electerm/wiki/AI-model-config-guide'
-export const installCommandHelpLink = 'https://github.com/electerm/electerm/wiki/Install-electerm-command'
-export const sshKeyContentOrPathHelpLink = 'https://github.com/electerm/electerm/wiki/SSH-Key-Content-vs-Key-Path'
-export const serialControlWikiLink = 'https://github.com/electerm/electerm/wiki/Serial-port-control-panel'
-export const electermRemoteWikiLink = 'https://github.com/electerm/electerm/wiki/Electerm-Remote'
-export const notificationWikiLink = 'https://github.com/electerm/electerm/wiki/Terminal-bell-and-notifications'
+export const sshTunnelHelpLink = 'https://electerm.org/blogs/ssh-tunnels/'
+export const proxyHelpLink = 'https://docs.electerm.org/ssh-network/#proxy-url-formats'
+export const regexHelpLink = 'https://docs.electerm.org/terminal/#highlight-keywords-with-regular-expressions'
+export const connectionHoppingHelpLink = 'https://electerm.org/blogs/connection-hopping/'
+export const aiConfigHelpLink = 'https://docs.electerm.org/ai-setup/'
+export const installCommandHelpLink = 'https://electerm.org/blogs/electerm-command-in-path/'
+export const sshKeyContentOrPathHelpLink = 'https://docs.electerm.org/ssh-auth/#make-key-rotation-work'
+export const serialControlHelpLink = 'https://docs.electerm.org/consoles/#use-the-serial-control-panel'
+export const electermRemoteHelpLink = 'https://docs.electerm.org/electerm-remote/'
+export const notificationHelpLink = 'https://docs.electerm.org/terminal/#keep-output-and-recognize-busy-tabs'
 
-export const terminalSettingWikiLinks = {
-  terminalBell: notificationWikiLink,
-  unseenTabOutput: notificationWikiLink,
-  disableWrap: 'https://github.com/electerm/electerm/wiki/Disable-terminal-wrapping',
+export const agentNotificationHelpLink = 'https://docs.electerm.org/ai-agent/#get-notified-when-the-agent-finishes'
+export const workspaceHelpLink = 'https://docs.electerm.org/workspaces/#save-a-workspace-for-a-project'
+export const sftpPathFollowHelpLink = 'https://electerm.org/blogs/sftp-path-follow-terminal/'
+
+export const terminalSettingHelpLinks = {
+  terminalBell: notificationHelpLink,
+  unseenTabOutput: notificationHelpLink,
+  disableWrap: 'https://docs.electerm.org/terminal/#disable-wrapping',
   disableKeywordHighlight: regexHelpLink,
-  showCmdSuggestions: 'https://github.com/electerm/electerm/wiki/Terminal-command-suggestions',
-  backspaceMode: 'https://github.com/electerm/electerm/wiki/Terminal-Backspace-sequence',
-  shiftEnterMode: 'https://github.com/electerm/electerm/wiki/Terminal-Shift-Enter-sequence',
-  mouseEventsRequireAlt:
-    'https://github.com/electerm/electerm/wiki/Mouse-events-require-alt',
-  sftpPathFollowSsh:
-    'https://github.com/electerm/electerm/wiki/Warning-about-sftp-follow-ssh-path-function'
+  showCmdSuggestions: 'https://docs.electerm.org/terminal/#command-suggestions',
+  backspaceMode: 'https://docs.electerm.org/terminal/#backspace-sequence',
+  shiftEnterMode: 'https://docs.electerm.org/terminal/#shift-and-enter',
+  mouseEventsRequireAlt: 'https://electerm.org/blogs/mouse-events-require-alt/',
+  sftpPathFollowSsh: sftpPathFollowHelpLink
 } as const

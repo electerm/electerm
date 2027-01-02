@@ -126,7 +126,7 @@ export default function QuickConnect ({ batch, inputOnly }: Props) {
       className: 'width-100 quick-connect-input',
       onPressEnter: handleConnect,
       placeholder: 'ssh|rdp|vnc|electerm-remote|spice|serial|http|https://[username]:[password]@host:port?opts={...}',
-      prefix: inputOnly ? <HelpIcon link={wiki} /> : undefined
+      prefix: inputOnly ? <HelpIcon link={helpLink} /> : undefined
     } satisfies ComponentProps<typeof Input>
     const iconProps = {
       onClick: handleConnect,
@@ -148,7 +148,7 @@ export default function QuickConnect ({ batch, inputOnly }: Props) {
       </Space.Compact>
     )
   }
-  const wiki = 'https://github.com/electerm/electerm/wiki/quick-connect'
+  const helpLink = 'https://electerm.org/blogs/bookmark-quick-connect/'
 
   // If inputOnly is true, don't show the button, just render input directly
   if (inputOnly) {
@@ -166,7 +166,7 @@ export default function QuickConnect ({ batch, inputOnly }: Props) {
         {...btnProps}
       >
         <span className='mg1r'>{e('quickConnect')}</span>
-        <HelpIcon link={wiki} />
+        <HelpIcon link={helpLink} />
       </Button>
       {renderInput()}
     </>

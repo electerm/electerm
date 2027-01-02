@@ -112,9 +112,9 @@ x6.ai 一个 Key 直连 Claude、GPT、Gemini、Grok 及国产主流模型等 10
 - 同步数据(含书签)到 github/gitee 私人 gist, webdav/custom server/electerm cloud
 - 支持快速输入/镜像输入到一个或多个终端
 - AI助手集成（支持多种 LLM API 格式：OpenAI Chat Completions、OpenAI Responses、Anthropic Messages），协助命令建议、脚本编写、以及解释所选终端内容, 创建书签/主题，以及agent模式直接进行终端操作
-- MCP (Model Context Protocol) 组件，用于AI助手和外部工具集成 - 详见 [MCP Widget Usage Guide](https://github.com/electerm/electerm/wiki/MCP-Widget-Usage-Guide)
-- 支持命令行使用: 请参阅[wiki](https://github.com/electerm/electerm/wiki/Command-line-usage)
-- 深度链接支持: 使用 `telnet://192.168.2.31:34554` 或 `ssh://user@host:22` 等URL打开连接 - 详见 [深度链接支持 wiki](https://github.com/electerm/electerm/wiki/Deep-link-support)
+- MCP (Model Context Protocol) 组件，用于AI助手和外部工具集成 - 详见 [MCP Widget Usage Guide](https://docs.electerm.org/extensions/#connect-an-external-assistant)
+- [命令行使用指南](https://docs.electerm.org/launch/#command-line-options)
+- 深度链接支持: 使用 `telnet://192.168.2.31:34554` 或 `ssh://user@host:22` 等URL打开连接 - 详见 [深度链接指南](https://docs.electerm.org/launch/#open-electerm-from-another-application)
 
 
 ## 安装
@@ -155,11 +155,11 @@ npm i -g electerm
 
 ## 已知问题
 
-[https://github.com/electerm/electerm/wiki/Know-issues](https://github.com/electerm/electerm/wiki/Know-issues)
+[连接与会话问题](https://docs.electerm.org/troubleshooting/#connection-and-session-problems)
 
 ## 疑难解答
 
-[https://github.com/electerm/electerm/wiki/Troubleshoot](https://github.com/electerm/electerm/wiki/Troubleshoot)
+[故障排查指南](https://docs.electerm.org/troubleshooting/)
 
 ## 讨论区
 

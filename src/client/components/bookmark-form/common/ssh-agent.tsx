@@ -74,7 +74,7 @@ export default function SshAgent ({ useProfile }: { useProfile: boolean }) {
           >
             <Input placeholder={e('SSH Agent Path')} />
           </FormItem>
-          <HelpIcon link='https://github.com/electerm/electerm/wiki/ssh-agent' />
+          <HelpIcon link='https://electerm.org/blogs/ssh-features-guide/' />
         </Space>
       </FormItem>
       {!useProfile && <AgentIdentityField />}

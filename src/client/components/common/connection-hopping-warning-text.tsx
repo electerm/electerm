@@ -3,7 +3,7 @@ import {
 } from 'antd'
 import Link from './external-link'
 import {
-  connectionHoppingWikiLink,
+  connectionHoppingHelpLink,
   connectionHoppingWarnKey
 } from '../../common/constants'
 import * as ls from '../../common/safe-local-storage'
@@ -21,7 +21,7 @@ export default function ConnectionHoppingWarningText (props: { closeWarn: () => 
         <span>{e('connectionHoppingWarning')}</span>
       </div>
       <div className='pd1b'>
-        <Link to={connectionHoppingWikiLink}>{connectionHoppingWikiLink}</Link>
+        <Link to={connectionHoppingHelpLink}>{connectionHoppingHelpLink}</Link>
       </div>
       <div className='pd1b'>
         <Button

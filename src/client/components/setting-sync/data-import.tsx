@@ -99,7 +99,7 @@ export default function DataTransport (props: Pick<ClientStore, 'config'>) {
           </Space>
         )}
         <HelpIcon
-          link='https://github.com/electerm/electerm/wiki/Auto-data-Sync'
+          link='https://docs.electerm.org/sync/#set-up-recurring-sync'
         />
       </div>
     </div>

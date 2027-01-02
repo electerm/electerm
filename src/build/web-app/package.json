@@ -5,7 +5,7 @@
   "main": "./client/components/main/main.jsx",
   "license": "MIT",
   "languageRepo": "https://github.com/electerm/electerm-locales",
-  "privacyNoticeLink": "https://github.com/electerm/electerm/wiki/privacy-notice",
+  "privacyNoticeLink": "https://docs.electerm.org/privacy/",
   "docsLink": "https://docs.electerm.org",
   "sponsorLink": "https://electerm.org/sponsor-electerm.html",
   "repository": {

@@ -7,6 +7,7 @@ import {
   BookOutlined
 } from '@ant-design/icons'
 import HelpIcon from '../common/help-icon'
+import { workspaceHelpLink } from '../../common/constants/links'
 import buildMap from '../../common/build-map.ts'
 import { mapBookmarkGroupTree } from '../../common/bookmark-group-tree.ts'
 import type { BookmarkGroup, DataId } from '../../common/bookmark-types'
@@ -167,7 +168,7 @@ export default function StartSessionSelect (props: BookmarkProps & WorkspaceProp
       label: (
         <span>
           <AppstoreOutlined /> {e('workspaces')}
-          <HelpIcon link='https://github.com/electerm/electerm/wiki/Workspace-Feature' />
+          <HelpIcon link={workspaceHelpLink} />
         </span>
       )
     }

@@ -51,7 +51,7 @@ describe('bookmarks', function () {
       await panel.getByText('remote.electerm.org', { exact: true }).click()
       await expect(panel.getByRole('link', { name: '部署自建服务器' })).toBeVisible()
       await panel.getByText('5 min', { exact: true }).getByRole('img').hover()
-      await expect(page.getByRole('tooltip').getByRole('link')).toHaveAttribute('href', 'https://github.com/electerm/electerm/wiki/Electerm-Remote')
+      await expect(page.getByRole('tooltip').getByRole('link')).toHaveAttribute('href', 'https://docs.electerm.org/electerm-remote/')
       await panel.locator('#remote-static-password').fill('test static password')
       await panel.getByRole('button', { name: '保存密码' }).click()
       await expect(panel.getByRole('textbox', { name: '固定链接' })).toBeVisible()

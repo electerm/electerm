@@ -87,7 +87,7 @@ export default function WidgetForm ({ widget, onSubmit, loading, hasRunningInsta
         <h4>
           {info.name}
           {widgetId === 'mcp-server' && (
-            <HelpIcon link='https://github.com/electerm/electerm/wiki/MCP-Widget-Usage-Guide' />
+            <HelpIcon link='https://docs.electerm.org/extensions/#connect-an-external-assistant' />
           )}
         </h4>
         <p>{info.description}</p>

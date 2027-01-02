@@ -838,11 +838,17 @@ test.describe('Agent tool approvals', () => {
       window.pre.openExternal = url => urls.push(url)
       return urls
     })
-    const help = 'https://github.com/electerm/electerm/wiki/Terminal-bell-and-notifications'
+    const help = 'https://docs.electerm.org/ai-agent/#get-notified-when-the-agent-finishes'
     const link = client.getByRole('tooltip').locator(`a[href="${help}"]`)
     for (const control of [notify, sound]) {
       const row = client.locator('.preferences-row').filter({ has: control })
-      await row.getByRole('img', { name: 'question-circle' }).hover()
+      const icon = row.getByRole('img', { name: 'question-circle' })
+      // The settings panel can still be moving when the pointer first enters.
+      await expect(async () => {
+        await control.hover()
+        await icon.hover()
+        await expect(link).toBeVisible({ timeout: 1000 })
+      }).toPass({ timeout: 5000 })
       await link.click()
       await control.hover()
       await expect(link).toBeHidden()

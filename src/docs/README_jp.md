@@ -112,9 +112,9 @@ Electerm をご支援くださっている胜算云に感謝します。胜算�
 - ブックマークを含むデータを github/gitee の secret gist、webdav、カスタムサーバー、electerm cloud に同期
 - 1 つまたはすべてのターミナルへのクイック入力/ミラー入力
 - AI アシスタント連携(複数の LLM API 形式に対応：OpenAI Chat Completions、OpenAI Responses、Anthropic Messages)により、コマンドの提案、スクリプトの作成、選択したターミナル内容の説明、ブックマーク/テーマの作成、およびagentモードによるターミナル操作の直接実行をサポート
-- AI アシスタントや外部ツールと連携するための MCP(Model Context Protocol)ウィジェット — [MCP ウィジェット利用ガイド](https://github.com/electerm/electerm/wiki/MCP-Widget-Usage-Guide)を参照
-- ディープリンク対応: `telnet://192.168.2.31:34554` や `ssh://user@host:22` のような URL から接続を開けます — [ディープリンク対応の wiki](https://github.com/electerm/electerm/wiki/Deep-link-support)を参照
-- コマンドラインからの利用: [wiki](https://github.com/electerm/electerm/wiki/Command-line-usage) を参照
+- AI アシスタントや外部ツールと連携するための MCP(Model Context Protocol)ウィジェット — [MCP ウィジェット利用ガイド](https://docs.electerm.org/extensions/#connect-an-external-assistant)を参照
+- ディープリンク対応: `telnet://192.168.2.31:34554` や `ssh://user@host:22` のような URL から接続を開けます — [ディープリンクガイド](https://docs.electerm.org/launch/#open-electerm-from-another-application)を参照
+- コマンドラインからの利用: [コマンドラインガイド](https://docs.electerm.org/launch/#command-line-options) を参照
 
 ## インストール
 
@@ -155,11 +155,11 @@ npm i -g electerm
 
 ## 既知の問題
 
-[https://github.com/electerm/electerm/wiki/Know-issues](https://github.com/electerm/electerm/wiki/Know-issues)
+[接続とセッションの問題](https://docs.electerm.org/troubleshooting/#connection-and-session-problems)
 
 ## トラブルシューティング
 
-[https://github.com/electerm/electerm/wiki/Troubleshoot](https://github.com/electerm/electerm/wiki/Troubleshoot)
+[トラブルシューティングガイド](https://docs.electerm.org/troubleshooting/)
 
 ## ディスカッション
 

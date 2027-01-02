@@ -419,7 +419,7 @@ export default function AIBookmarkForm (props: Props) {
           <RobotOutlined className='mg1r' />
           {e('createBookmarkByAI')}
         </span>
-        <HelpIcon link='https://github.com/electerm/electerm/wiki/Create-bookmark-by-AI' />
+        <HelpIcon link='https://docs.electerm.org/ai-create/#create-a-bookmark-from-a-description' />
       </div>
       <div className='pd1b'>
         <Alert

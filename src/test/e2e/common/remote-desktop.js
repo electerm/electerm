@@ -5,7 +5,7 @@ const extendClient = require('./client-extend')
 const e = require('./lang')
 
 async function checkRemoteHelp (page, container) {
-  const url = 'https://github.com/electerm/electerm/wiki/Electerm-Remote'
+  const url = 'https://docs.electerm.org/electerm-remote/'
   await page.evaluate(() => {
     window.pre.openExternal = href => { window.remoteHelpUrl = href }
   })

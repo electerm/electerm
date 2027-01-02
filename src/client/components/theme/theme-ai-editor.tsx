@@ -226,7 +226,7 @@ export default function ThemeAiEditor (props: Props) {
           <Button {...generateBtnProps}>
             {e('submit')}
           </Button>
-          <HelpIcon link='https://github.com/electerm/electerm/wiki/Create-theme-by-AI' />
+          <HelpIcon link='https://docs.electerm.org/ai-create/#draft-a-theme' />
         </Space>
       </div>
     </div>

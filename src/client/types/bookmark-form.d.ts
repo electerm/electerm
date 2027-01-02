@@ -132,7 +132,7 @@ type CustomField =
   | { type: 'sshAuthTypeSelector', name: 'authType', props?: Partial<ComponentProps<typeof SshAuthTypeSelector>> }
   | { type: 'sshAuthSelector', name: '__auth__', formItemName: 'password', profileFilter?: ProfileFilter, props?: Partial<ComponentProps<typeof SshAuthSelector>> }
   | { type: 'profileItem', name: '__profile__', profileFilter: ProfileFilter }
-  | { type: 'wiki', name: string, link: string }
+  | { type: 'helpLink', name: string, link: string }
   | { type: 'hostCheck', name: '__hostCheck__' }
   | { type: 'serialPathSelector', name: 'path', props?: Partial<ComponentProps<typeof SerialPathSelector>> }
   | { type: 'vvFile', name: '__vv__' }

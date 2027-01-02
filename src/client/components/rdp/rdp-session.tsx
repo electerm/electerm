@@ -749,7 +749,7 @@ export default class RdpSession extends PureComponent<RemoteSessionProps, RdpSta
           {window.translate('fileTransfers')}{count ? ` (${count})` : ''}
         </Button>
         <HelpIcon
-          link='https://github.com/electerm/electerm/wiki/RDP-File-Transfer'
+          link='https://docs.electerm.org/desktops/#transfer-files-through-the-rdp-clipboard'
           className='mg2r mg1l'
         />
       </>

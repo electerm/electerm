@@ -21,7 +21,7 @@ import {
 } from '@ant-design/icons'
 import classnames from 'classnames'
 import { parseSerialInput } from '../../common/serial-input'
-import { serialControlWikiLink } from '../../common/constants'
+import { serialControlHelpLink } from '../../common/constants'
 import type { TerminalSocket } from '../../types/socket'
 import HelpIcon from '../common/help-icon'
 import { getTerminalRef } from '../common/ref'
@@ -379,9 +379,9 @@ export default function SerialControl ({ tabId, encode, compact }: Props) {
         <Button size='small' icon={<ThunderboltOutlined />} onClick={onBreak}>
           Break
         </Button>
-        {/* the panel is a row of one letter buttons and leds: the wiki page
+        {/* the panel is a row of one letter buttons and leds: the guide
             is where the words are, next to the buttons that need them */}
-        <HelpIcon link={serialControlWikiLink} />
+        <HelpIcon link={serialControlHelpLink} />
       </Space>
       <div className='font12'>
         {statusLines.map(n => led(n, true, 'mg2r'))}

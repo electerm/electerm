@@ -226,7 +226,7 @@ test('desktop bell permission is requested from settings, never from a bell', as
     await options.getByText(labels.unseenTabOutputUntilViewed, { exact: true }).click()
     await expect(bell.locator('label')).toHaveText(labels.terminalBell)
     await expect(bell).toContainText(labels.terminalBellTabIcon)
-    const guide = 'https://github.com/electerm/electerm/wiki/Terminal-bell-and-notifications'
+    const guide = 'https://docs.electerm.org/terminal/#keep-output-and-recognize-busy-tabs'
     const link = page.getByRole('tooltip').locator(`a[href="${guide}"]`)
     async function openHelp (row, touch = false) {
       const icon = row.getByRole('img', { name: 'question-circle' })

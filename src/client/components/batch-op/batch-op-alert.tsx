@@ -1,13 +1,13 @@
 import { Alert } from 'antd'
 import ExternalLink from '../common/external-link'
 
-const batchOpWikiLink = 'https://github.com/electerm/electerm/wiki/batch-operation'
+const batchOpHelpLink = 'https://docs.electerm.org/automation/#run-a-repeatable-batch-operation'
 
 export default function BatchOpAlert () {
   const description = (
     <>
       <p>Actions: <code>connect, command, sftp_upload, sftp_download</code></p>
-      <div><ExternalLink to={batchOpWikiLink}>{batchOpWikiLink}</ExternalLink></div>
+      <div><ExternalLink to={batchOpHelpLink}>{batchOpHelpLink}</ExternalLink></div>
     </>
   )
 
