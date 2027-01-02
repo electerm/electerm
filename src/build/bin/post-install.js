@@ -11,6 +11,7 @@ const { createLocalEnv } = require('./create-local-env')
 const root = resolve(__dirname, '../../..')
 initConfig(root)
 createLocalEnv(root)
+require('./patch-novnc')(resolve(root, 'node_modules'))
 
 const platform = os.platform()
 const isWin = platform === 'win32'
