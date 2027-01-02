@@ -16,6 +16,28 @@ const fileTypes = {
 // path.resolve drops a final slash or "/.", even when the entry is a file.
 const directoryOnly = /(?:^|\/)\.?$/
 
+// Code 550 also covers permission errors and missing paths. Accept only
+// explicit directory replies, including the Node FTP server's rmdir error.
+const directoryNotEmpty = /^directory not empty\.?$/i
+
+function removalReason (error, remotePath, client) {
+  if (!(error instanceof FTPError) || error.code !== 550 || !error.message.startsWith('550 ')) throw error
+  const text = error.message.slice(4)
+  // Non-UTF-8 control replies still contain the encoded command path.
+  const prefix = (client.encodeString?.(remotePath) ?? remotePath) + ': '
+  const reason = text.startsWith(prefix) ? text.slice(prefix.length) : text
+  const match = /^ENOTEMPTY: directory not empty, rmdir '([^\r\n]+)'$/i.exec(reason)
+  if (!match) return reason
+
+  // Node reports its local path, including the server root. A different
+  // suffix can mean it resolved a link to another folder.
+  const local = client.decodeString?.(match[1]) ?? match[1]
+  const reported = /^(?:[a-z]:\\|\\\\)/i.test(local) ? local.replaceAll('\\', '/') : local
+  const expected = '/' + remotePath.split('/').filter(part => part && part !== '.').join('/')
+  if (!reported.endsWith(expected)) throw error
+  return 'Directory not empty'
+}
+
 async function listedEntry (remotePath, client, optional = false) {
   const parent = path.dirname(remotePath)
   const name = path.basename(remotePath)
@@ -306,7 +328,25 @@ class Ftp extends TerminalBase {
     await Promise.all([downloadPromise, uploadPromise])
   }
 
+  // Some servers list links as directories. DELE can unlink them without
+  // following them. Never descend just because that operation failed.
   async removeDirectoryRecursively (remotePath, client) {
+    try {
+      await client.remove(remotePath)
+      return
+    } catch (err) {
+      const reason = removalReason(err, remotePath, client)
+      if (!/^Is a directory\.?$/i.test(reason) && !directoryNotEmpty.test(reason)) throw err
+    }
+
+    // RMD removes an empty folder without listing it. Only an explicit
+    // nonempty-directory response permits visiting the children.
+    try {
+      await client.removeEmptyDir(remotePath)
+      return
+    } catch (err) {
+      if (!directoryNotEmpty.test(removalReason(err, remotePath, client))) throw err
+    }
     const contents = await this.list(remotePath, client)
     for (const item of contents) {
       const itemPath = `${remotePath}/${item.name}`
