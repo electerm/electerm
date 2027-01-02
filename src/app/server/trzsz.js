@@ -5,7 +5,9 @@ const fs = require('fs')
 const { open } = require('fs/promises')
 const path = require('path')
 const log = require('../common/log')
+const generate = require('../common/uid')
 const sanitizeFilename = require('../common/sanitize-filename')
+const { createApprovedNames, consumeApprovedName } = require('../common/approved-file-names')
 
 const TRZSZ_STATE = {
   IDLE: 'idle',
@@ -103,7 +105,9 @@ class TrzszSession {
     this.transferSize = 0
     this.transferredBytes = 0
     this.startTime = 0
+    this.receiveId = null
     this.savePath = null
+    this.allowedNames = null
     this.pendingFiles = []
     this.fileReaders = []
     this.fileWriters = []
@@ -384,14 +388,18 @@ class TrzszSession {
 
   createTransfer () {
     const { TrzszTransfer } = require('trzsz2')
-    this.transfer = new TrzszTransfer((data) => {
+    const transfer = new TrzszTransfer((data) => {
+      // clientError drains input asynchronously. A cancelled session must
+      // never send its delayed failure to a subsequent transfer.
+      if (this.transfer !== transfer) return
       if (typeof data === 'string' && data.startsWith('#ACT:')) {
         this.actionEcho = { action: Buffer.from(data.trimEnd()) }
       }
       this.writeToTerminal(typeof data === 'string' ? data : Buffer.from(data))
     }, false)
 
-    return this.transfer
+    this.transfer = transfer
+    return transfer
   }
 
   _waitForSavePath () {
@@ -410,8 +418,10 @@ class TrzszSession {
       this.totalBytes = 0
       this.transferStartTime = 0
       this.state = TRZSZ_STATE.RECEIVING
+      this.receiveId = generate()
       this.sendToClient({
         event: 'receive-start',
+        receiveId: this.receiveId,
         message: 'TRZSZ receive session started'
       })
       this._runReceiverHandshake()
@@ -428,7 +438,7 @@ class TrzszSession {
       await transfer.recvConfig()
       if (this.transfer !== transfer) return
       await this._waitForSavePath()
-      if (this.state !== TRZSZ_STATE.RECEIVING) return
+      if (this.transfer !== transfer || this.state !== TRZSZ_STATE.RECEIVING) return
       await this._startFileReceiving()
     } catch (err) {
       if (this._cancelling || this.transfer !== transfer) return
@@ -447,6 +457,14 @@ class TrzszSession {
       }
 
       const openSaveFile = async (saveParam, fileName, directory, overwrite) => {
+        if (!consumeApprovedName(this.allowedNames, fileName)) {
+          // The sender is waiting for a reply to NAME. Report refusal without
+          // sending a local stack trace, even when no file was opened.
+          const { TrzszError } = require('trzsz2')
+          const err = new TrzszError(`Refusing unapproved file name: ${sanitizeFilename(fileName)}`)
+          await transfer.clientError(err).catch(e => log.error('Error notifying trzsz sender', e))
+          throw err
+        }
         const writer = await this.openDownloadFile(downloadDir, fileName)
         if (this.transfer !== transfer) {
           await writer.deleteFile()
@@ -532,8 +550,10 @@ class TrzszSession {
     })
   }
 
-  setSavePath (savePath) {
+  setSavePath (savePath, allowedNames) {
+    if (this.state !== TRZSZ_STATE.RECEIVING || this.savePath || !savePath) return
     this.savePath = savePath
+    this.allowedNames = createApprovedNames(allowedNames)
     if (this._savePathResolve) {
       this._savePathResolve(savePath)
       this._savePathResolve = null
@@ -592,7 +612,9 @@ class TrzszSession {
     this.magicSuffix = null
     this.readingMagicLine = false
     this.actionEcho = null
+    this.receiveId = null
     this.savePath = null
+    this.allowedNames = null
     this.completedFiles = []
     this.totalBytes = 0
     this.transferStartTime = 0
@@ -662,9 +684,12 @@ class TrzszManager {
 
   handleMessage (pid, msg, term, ws) {
     const session = this.getSession(pid, term, ws)
+    // A folder picker can finish after this receive or during its successor.
+    if (msg.receiveId && msg.receiveId !== session.receiveId) return
     switch (msg.event) {
       case 'set-save-path':
-        session.setSavePath(msg.path)
+        if (!msg.receiveId) return
+        session.setSavePath(msg.path, msg.allowedNames)
         break
       case 'send-files':
         session.setSendFiles(msg.files)

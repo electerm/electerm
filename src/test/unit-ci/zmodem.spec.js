@@ -19,6 +19,7 @@ const path = require('node:path')
 const { Sender, Receiver, createZrinit } = require('zmodem2')
 
 const {
+  ZmodemManager,
   ZmodemSession,
   ZMODEM_STATE,
   ZMODEM_HEADER,
@@ -156,6 +157,21 @@ describe('zmodem session', () => {
       // text before the header stays visible to the user
       assert.strictEqual(wsSent.length, 1)
       assert.ok(wsSent[0].toString().includes('sz is about to send'))
+    })
+
+    test('a save reply belongs to the receive that requested it', t => {
+      const manager = new ZmodemManager()
+      const events = []
+      const session = manager.getSession('tab', new Wire().makeTerm(), { s: msg => events.push(msg) })
+      t.after(() => manager.destroySession('tab'))
+      session.handleData(zrqinitFrame())
+      const { receiveId } = events.find(e => e.event === 'receive-start')
+      const reply = { event: 'set-save-path', path: tmpDir, allowedNames: ['report.txt'] }
+      manager.handleMessage('tab', { ...reply, receiveId: 'previous' })
+      assert.equal(session.state, ZMODEM_STATE.WAITING_SAVE_PATH)
+      manager.handleMessage('tab', { ...reply, receiveId })
+      assert.equal(session.state, ZMODEM_STATE.RECEIVING)
+      assert.equal(session.allowedNames.get('report.txt'), 1)
     })
 
     test('detects a header split across chunks', () => {
@@ -542,6 +558,34 @@ describe('zmodem session', () => {
       assert.strictEqual(s.isActive(), false)
       assert.strictEqual(remoteFinished, true)
       assert.ok(eventsOf('session-end').length === 1)
+    })
+
+    test('a wire file name outside the MCP-approved list is refused', () => {
+      const wire = new Wire()
+      const s = makeSession(wire)
+      s.handleData(zrqinitFrame())
+      s.setSavePath(tmpDir, ['report.txt'])
+      s.handleFileStart('.zshenv', 6, 0)
+      assert.equal(fs.existsSync(path.join(tmpDir, '.zshenv')), false)
+      const errors = eventsOf('transfer-error')
+      assert.equal(errors.length, 1)
+      assert.match(errors[0].message, /Refusing unapproved file name/)
+      assert.strictEqual(s.isActive(), false)
+      s.destroy()
+    })
+
+    test('an approved wire name is written to the folder', async () => {
+      const s = makeSession(new Wire())
+      s.handleData(zrqinitFrame())
+      s.setSavePath(tmpDir, ['report.txt'])
+      s.handleFileStart('report.txt', 5, 0)
+      const closed = once(s.downloadStream, 'close')
+      s.handleFileData(Buffer.from('hello'))
+      s.handleFileComplete()
+      await closed
+      assert.equal(fs.readFileSync(path.join(tmpDir, 'report.txt'), 'utf8'), 'hello')
+      assert.equal(eventsOf('transfer-error').length, 0)
+      s.destroy()
     })
 
     test('concurrent same-name downloads preserve both payloads', async () => {

@@ -37,11 +37,11 @@ interface ProgressOptions {
   formatSize?(bytes: number): string
 }
 
-type ReceiveRequest = { directory?: string }
+type ReceiveRequest = { directory?: string, allowedNames?: string[] }
 type SelectedFile = Awaited<ReturnType<typeof getLocalFileInfo>> & { filePath: string }
 type TransferCommand =
-  | { event: 'cancel' | 'start-send' | 'start-receive' }
-  | { event: 'set-save-path', path: string, name?: string }
+  | { event: 'cancel' | 'start-send' | 'start-receive', receiveId?: string }
+  | { event: 'set-save-path', path: string, name?: string, allowedNames?: string[], receiveId?: string }
   | { event: 'send-files', files: SelectedFile[] }
 
 /**
@@ -50,6 +50,7 @@ type TransferCommand =
 export class TransferClientBase<ServerEvent extends { event: string } = TransferEvent, Size extends number | null = number> {
   declare terminal: TransferHost | null
   declare socket: TerminalSocket | null
+  declare sendControl?: TransferHost['sendControl']
   declare isActive: boolean
   declare currentTransfer: CurrentTransfer<Size> | null
   declare savePath: string | null
@@ -58,6 +59,7 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
   declare pendingReceive?: ReceiveRequest | null
   declare pendingMcpSelection?: McpSelection | null
   declare mcpSelectionTimer?: ReturnType<typeof setTimeout>
+  declare stopWatchingMcpPrompt?: () => void
 
   constructor (terminal: TransferHost) {
     this.terminal = terminal
@@ -75,7 +77,16 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
    */
   init (socket: TerminalSocket) {
     this.socket = socket
+    // Capture the original sender for this socket. The pane can reconnect,
+    // and its ordinary socket.send also broadcasts keyboard input.
+    this.sendControl = this.terminal?.sendControl
+    socket.addEventListener('close', this.onSocketClose)
     this.setupMessageHandler()
+  }
+
+  private onSocketClose = (event: Event) => {
+    // A disconnected pane can stay mounted with no further prompt or events.
+    if (event.target === this.socket) this.destroy()
   }
 
   /**
@@ -124,10 +135,12 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
    */
   sendToServer (msg: TransferCommand) {
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-      this.socket.send(JSON.stringify({
+      const data = JSON.stringify({
         action: this.getActionName(),
         ...msg
-      }))
+      })
+      if (this.sendControl) this.sendControl(data)
+      else this.socket.send(data)
     }
   }
 
@@ -229,13 +242,36 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
 
   // Keep automatic selections on the specific terminal and protocol that
   // requested them. A missing remote binary may never start a handshake.
-  setMcpSelection (selection: McpSelection) {
+  setMcpSelection (selection: McpSelection, commandFinished?: () => boolean) {
+    this.clearMcpSelection()
     this.pendingMcpSelection = selection
+    if ('saveFolder' in selection && selection.allowedNames) {
+      // A slow sz/tsz must never fall back to the global folder on a timer.
+      // A fresh shell integration prompt also works when the row wraps after
+      // a resize. Shells without integration need the rendered prompt check.
+      const release = () => {
+        if (this.pendingMcpSelection === selection) this.clearMcpSelection()
+      }
+      const offPrompt = this.terminal?.cmdAddon?.onPrompt(release)
+      const parsed = commandFinished && this.terminal?.term?.onWriteParsed(() => {
+        // Let the prompt tracker finish capturing this row first.
+        queueMicrotask(() => {
+          if (this.pendingMcpSelection === selection && commandFinished()) release()
+        })
+      })
+      this.stopWatchingMcpPrompt = () => {
+        offPrompt?.()
+        parsed?.dispose()
+      }
+      return
+    }
     this.mcpSelectionTimer = setTimeout(() => this.clearMcpSelection(), 30000)
   }
 
   clearMcpSelection () {
     clearTimeout(this.mcpSelectionTimer)
+    this.stopWatchingMcpPrompt?.()
+    this.stopWatchingMcpPrompt = undefined
     this.pendingMcpSelection = null
   }
 
@@ -299,28 +335,34 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
   }
 
   // XMODEM overrides this with a synchronous acknowledgement.
-  onReceiveStart (banner?: string): void | Promise<void> {
-    return this.startDownload(banner)
+  onReceiveStart (receiveId?: string, banner?: string): void | Promise<void> {
+    return this.startDownload(receiveId, banner)
   }
 
   // Read the current global folder for each sz or tsz download, even on existing tabs.
-  private async startDownload (banner?: string) {
+  private async startDownload (receiveId?: string, banner?: string) {
     this.isActive = true
     this.writeBanner('RECEIVE', banner)
 
     // The folder check or picker may outlive this transfer and even its successor.
-    const request = { directory: window.store.config.terminalDownloadDirectory }
+    const request: ReceiveRequest = { directory: window.store.config.terminalDownloadDirectory }
     this.pendingReceive = request
     const savePath = await this.openSaveFolderSelect(request)
     if (request !== this.pendingReceive) return
     this.pendingReceive = null
+    const reply = receiveId ? { receiveId } : {}
     if (!savePath) {
-      this.sendToServer({ event: 'cancel' })
+      this.sendToServer({ event: 'cancel', ...reply })
       this.onSessionEnd()
       return
     }
     this.savePath = savePath
-    this.sendToServer({ event: 'set-save-path', path: savePath })
+    this.sendToServer({
+      event: 'set-save-path',
+      ...reply,
+      path: savePath,
+      ...(Array.isArray(request.allowedNames) ? { allowedNames: request.allowedNames } : {})
+    })
   }
 
   /**
@@ -333,6 +375,9 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
   openSaveFolderSelect = async (request?: ReceiveRequest) => {
     const selection = this.pendingMcpSelection
     const saveFolder = selection && 'saveFolder' in selection ? selection.saveFolder : undefined
+    if (request && saveFolder && selection && 'allowedNames' in selection && Array.isArray(selection.allowedNames)) {
+      request.allowedNames = selection.allowedNames
+    }
     this.clearMcpSelection()
     if (saveFolder) return saveFolder
     if (window._apiControlSelectFolder) {
@@ -380,7 +425,9 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
   destroy () {
     this.pendingReceive = null
     this.clearMcpSelection()
+    this.sendControl = undefined
     if (this.socket && this.messageHandler) {
+      this.socket.removeEventListener('close', this.onSocketClose)
       this.socket.removeEventListener('message', this.messageHandler)
       this.messageHandler = null
     }

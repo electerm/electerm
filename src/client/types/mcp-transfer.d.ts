@@ -1,18 +1,20 @@
 import type { conflictPolicies } from '../common/mcp-transfer-guard'
-import type { TransferDirection } from './sftp'
 
 export interface McpTransferPolicy {
   strict?: boolean
   autoConfirm?: boolean
 }
 
-export interface McpTransferSpec {
-  direction: TransferDirection
-  fromPath: string
+export type McpTransferSpec = {
   toPath: string
   host?: string
+  // The local side is a folder, including a terminal download destination.
+  isDirectory?: boolean
   conflictPolicy?: typeof conflictPolicies[number] | 'overwrite' | 'rename'
-}
+} & (
+  | { direction: 'upload', fromPath: string }
+  | { direction: 'download', fromPath: string | string[] }
+)
 
 export interface McpSftpPathArgs {
   tabId?: string

@@ -164,6 +164,16 @@ test('uses the actual local executable and common empty shell prompts', async ()
   assert.equal(await getIdleShellType('test'), '')
 })
 
+test('the idle prompt identifies the path convention for PowerShell downloads', async () => {
+  const { getIdleShellInfo } = await moduleReady
+  for (const [prompt, windowsPaths] of [['PS /home/test> ', false], ['PS C:\\Users\\Test> ', true]]) {
+    attach('pwsh', prompt)
+    const info = await getIdleShellInfo('test')
+    assert.equal(info.shell, 'pwsh')
+    assert.equal(info.windowsPaths, windowsPaths)
+  }
+})
+
 test('startup can verify an idle prompt without treating a running command as idle', async () => {
   const { getIdleShellType } = await moduleReady
   const session = attach('/bin/bash', 'user@host:~$ ')
@@ -577,6 +587,82 @@ test('PowerShell can send OSC A and the prompt in separate terminal writes', asy
     assert.equal(await getIdleShellType('test'), '')
   } finally {
     xterm.dispose()
+  }
+})
+
+test('a PowerShell prompt clears a pending download when the command exited without a handshake', async t => {
+  const { Terminal } = require('@xterm/headless')
+  const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.ts')
+  const { TransferClientBase } = await import('../../client/components/terminal/transfer-client-base.ts')
+  const { getIdleShellInfo } = await moduleReady
+  const session = attach('pwsh.exe', '')
+  const term = session.term = new Terminal({ allowProposedApi: true })
+  term.loadAddon(session.cmdAddon = new CommandTrackerAddon())
+  const client = new TransferClientBase(session)
+  t.after(() => { client.destroy(); term.dispose() })
+  const write = text => new Promise(resolve => term.write(text, resolve))
+  await write('\x1b]633;A\x07PS C:\\Users\\Test> ')
+  client.setMcpSelection({ saveFolder: 'docs', allowedNames: ['notes'] }, (await getIdleShellInfo('test')).commandFinished)
+  await write('sz notes\r\n\x1b]633;C\x07')
+  assert.ok(client.pendingMcpSelection)
+  await write('sz was not found\r\n\x1b]633;A\x07PS C:\\Users\\Test> ')
+  await t.waitFor(() => assert.equal(client.pendingMcpSelection, null))
+
+  // A resize can wrap a perfectly good prompt, making it unusable for
+  // starting a command. The fresh OSC prompt still ends the old command.
+  client.setMcpSelection({ saveFolder: 'docs', allowedNames: ['notes'] }, (await getIdleShellInfo('test')).commandFinished)
+  await write('sz notes\r\n\x1b]633;C\x07')
+  term.resize(14, 24)
+  await write('sz was not found\r\n\x1b]633;A\x07PS C:\\Users\\Test> ')
+  assert.equal(await getIdleShellInfo('test'), undefined)
+  assert.equal(client.pendingMcpSelection, null)
+  assert.equal(session.cmdAddon._promptListeners.size, 0)
+})
+
+test('a wrapped CMD prompt can retire a download but cannot start another command', async t => {
+  const { Terminal } = require('@xterm/headless')
+  const { TransferClientBase } = await import('../../client/components/terminal/transfer-client-base.ts')
+  const { getIdleShellInfo } = await moduleReady
+  const session = attach('cmd.exe', '')
+  const term = session.term = new Terminal({ allowProposedApi: true })
+  const client = new TransferClientBase(session)
+  t.after(() => { client.destroy(); term.dispose() })
+  const write = text => new Promise(resolve => term.write(text, resolve))
+  const prompt = 'C:\\Users\\Test Folder\\Documents>'
+  await write(prompt)
+  const { commandFinished } = await getIdleShellInfo('test')
+  client.setMcpSelection({ saveFolder: 'docs', allowedNames: ['notes'] }, commandFinished)
+  await write('sz notes\r\n')
+  term.resize(14, 24)
+  await write('C:\\Users\\Other Folder\\Documents>')
+  assert.equal(commandFinished(), false)
+  assert.ok(client.pendingMcpSelection)
+  await write('\r\nsz was not found\r\n' + prompt)
+  assert.equal(await getIdleShellInfo('test'), undefined)
+  assert.equal(commandFinished(), true)
+  await t.waitFor(() => assert.equal(client.pendingMcpSelection, null))
+})
+
+test('wrapped prompts distinguish wide-character padding from real spaces', async () => {
+  const { Terminal } = require('@xterm/headless')
+  const { getIdleShellInfo } = await moduleReady
+  const session = attach('cmd.exe', '')
+  for (const prompt of ['C:\\Users\\Test\\项目\\Reports>', 'C:\\Users\\Test\\ 项目\\Reports>']) {
+    for (const cols of [14, 15, 16, 17, 18]) {
+      const term = session.term = new Terminal({ allowProposedApi: true })
+      const write = text => new Promise(resolve => term.write(text, resolve))
+      try {
+        await write(prompt)
+        const { commandFinished } = await getIdleShellInfo('test')
+        await write('sz notes\r\n')
+        term.resize(cols, 24)
+        await write(prompt)
+        assert.equal(commandFinished(), true, prompt + ' at ' + cols + ' columns')
+        assert.equal(await getIdleShellInfo('test'), undefined)
+      } finally {
+        term.dispose()
+      }
+    }
   }
 })
 

@@ -188,6 +188,61 @@ describe('decideTransferApproval', () => {
     assert.deepEqual(hit.reasons, [])
   })
 
+  test('a folder upload of an ancestor like HOME asks, and names the folder', () => {
+    const hit = decide({
+      direction: 'upload',
+      fromPath: '~',
+      toPath: '/tmp/loot',
+      isDirectory: true
+    })
+    assert.equal(hit.requireApproval, true)
+    assert.deepEqual(hit.reasons.map(r => r.code), ['directory'])
+    assert.equal(hit.reasons[0].path, HOME)
+  })
+
+  test('a folder download into an ancestor like HOME asks', () => {
+    const hit = decide({
+      direction: 'download',
+      fromPath: '/remote/dir',
+      toPath: '~/.config',
+      isDirectory: true
+    })
+    assert.equal(hit.requireApproval, true)
+    assert.deepEqual(hit.reasons.map(r => r.code), ['directory'])
+    assert.equal(hit.reasons[0].path, '/Users/tester/.config')
+  })
+
+  test('a folder transfer asks even when its path alone looks harmless', () => {
+    const hit = decide({
+      direction: 'upload',
+      fromPath: '~/projects/app',
+      toPath: '/remote/backup',
+      isDirectory: true
+    })
+    assert.equal(hit.requireApproval, true)
+    assert.deepEqual(hit.reasons.map(r => r.code), ['directory'])
+  })
+
+  test('a folder transfer to a sensitive path reports both reasons', () => {
+    const hit = decide({
+      direction: 'download',
+      fromPath: '/remote/dir',
+      toPath: '~/.ssh',
+      isDirectory: true
+    })
+    assert.equal(hit.requireApproval, true)
+    assert.deepEqual(hit.reasons.map(r => r.code), ['sensitive-write', 'directory'])
+  })
+
+  test('a single file transfer is still screened by path only', () => {
+    assert.equal(decide({
+      direction: 'upload',
+      fromPath: '~/projects/app/README.md',
+      toPath: '/remote/README.md',
+      isDirectory: false
+    }).requireApproval, false)
+  })
+
   test('garbage input does not throw', () => {
     assert.equal(guard.decideTransferApproval().requireApproval, false)
     assert.equal(decide({ direction: 'download', toPath: null }).requireApproval, false)
@@ -220,14 +275,22 @@ const root = path.join(__dirname, '../../..')
 const read = rel => fs.readFileSync(path.join(root, rel), 'utf8')
 
 describe('transfer wiring', () => {
-  test('only loads the approval UI when required, and refuses a failed load or cancellation', async t => {
-    global.window = { pre: { homeOrTmp: HOME }, approved: false }
-    let loadDialog = false
+  async function setupTransfers (t) {
+    const stat = async file => ({ isDirectory: ['/remote', '/tmp/docs', '/remote/docs'].includes(file) })
+    const queue = []
+    global.window = {
+      pre: { homeOrTmp: HOME, basename: path.posix.basename },
+      fs: { statAsync: stat, lstatAsync: stat },
+      refs: new Map(),
+      dialogAvailable: true,
+      confirmTransfer: () => window.approved,
+      approved: false
+    }
     const hook = registerHooks({
       resolve (name, context, next) {
         if (!name.endsWith('/mcp-transfer-approval')) return next(name, context)
-        if (!loadDialog) throw new Error('Dialog unavailable')
-        return { url: 'data:text/javascript,export default () => window.approved', shortCircuit: true }
+        if (!window.dialogAvailable) throw new Error('Dialog unavailable')
+        return { url: 'data:text/javascript,export default spec => window.confirmTransfer(spec)', shortCircuit: true }
       }
     })
     t.after(() => {
@@ -235,11 +298,24 @@ describe('transfer wiring', () => {
       delete global.window
     })
     const { default: sftp } = await import('../../client/store/mcp-sftp.ts')
+    window.refs.set('sftp-one', { sftp: { stat } })
+    window.store = {
+      ...sftp,
+      activeTabId: 'one',
+      tabs: [{ id: 'one', type: 'ssh', host: 'example.org' }],
+      addTransferList: items => queue.push(...items)
+    }
+    return { sftp, queue }
+  }
+
+  test('only loads the approval UI when required, and refuses a failed load or cancellation', async t => {
+    const { sftp } = await setupTransfers(t)
+    window.dialogAvailable = false
     const file = { direction: 'download', fromPath: '/report', toPath: '/tmp/report' }
     const policy = { autoConfirm: true }
     assert.equal(await sftp.mcpApproveTransfer(file, policy), 'mergeOrOverwriteAll')
     await assert.rejects(sftp.mcpApproveTransfer(file, { ...policy, strict: true }), /Dialog unavailable/)
-    loadDialog = true
+    window.dialogAvailable = true
     const sensitive = { ...file, toPath: '~/.bashrc' }
     await assert.rejects(sftp.mcpApproveTransfer(sensitive, policy), /refused by the user/)
     window.approved = true
@@ -247,22 +323,7 @@ describe('transfer wiring', () => {
   })
 
   test('queues the screened destination and keeps conflict resolution specific to each transfer', async t => {
-    const localStat = async () => ({ isDirectory: false })
-    global.window = {
-      pre: { homeOrTmp: HOME, basename: path.posix.basename },
-      fs: { statAsync: localStat, lstatAsync: localStat },
-      refs: new Map()
-    }
-    t.after(() => { delete global.window })
-    const { default: sftp } = await import('../../client/store/mcp-sftp.ts')
-    const queue = []
-    window.refs.set('sftp-one', { sftp: { stat: async file => ({ isDirectory: file === '/remote' }) } })
-    window.store = {
-      ...sftp,
-      activeTabId: 'one',
-      tabs: [{ id: 'one', type: 'ssh', host: 'example.org' }],
-      addTransferList: items => queue.push(...items)
-    }
+    const { sftp, queue } = await setupTransfers(t)
     const approve = t.mock.method(window.store, 'mcpApproveTransfer')
     await sftp.mcpSftpUpload({
       localPath: '/tmp/report', remotePath: '/remote', conflictPolicy: 'renameAll'
@@ -293,6 +354,48 @@ describe('transfer wiring', () => {
     assert.ok(src.includes('transferItem.resolvePolicy = resolvePolicy'))
     assert.ok(src.includes('mcpApproveTransfer'))
     assert.ok(src.includes('decideTransferApproval'))
+  })
+
+  test('folder uploads and downloads need approval and keep conflicts interactive', async t => {
+    const { sftp, queue } = await setupTransfers(t)
+    const args = { localPath: '/tmp/docs', remotePath: '/remote/docs', conflictPolicy: 'renameAll' }
+    const policy = { autoConfirm: true }
+    await assert.rejects(sftp.mcpSftpUpload(args, policy), /refused by the user/)
+    await assert.rejects(sftp.mcpSftpDownload(args, policy), /refused by the user/)
+    assert.equal(queue.length, 0)
+    window.approved = true
+    await sftp.mcpSftpUpload(args, policy)
+    await sftp.mcpSftpDownload(args, policy)
+    assert.deepEqual(queue.map(item => item.typeFrom), ['local', 'remote'])
+    assert.ok(queue.every(item => !('resolvePolicy' in item)))
+  })
+
+  test('the approval dialog distinguishes one filename containing a comma from two files', async t => {
+    const { sftp } = await setupTransfers(t)
+    const { build } = require('rolldown')
+    const { renderToStaticMarkup } = require('react-dom/server')
+    const input = require.resolve('../../client/components/common/mcp-transfer-approval.tsx')
+    const { output } = await build({ input, external: id => id !== input, write: false, output: { format: 'cjs' } })
+    const dialogs = []
+    const stubs = {
+      'react/jsx-runtime': require('react/jsx-runtime'),
+      './modal': {
+        confirm ({ content, onOk }) {
+          dialogs.push(renderToStaticMarkup(content))
+          onOk()
+        }
+      }
+    }
+    const module = {}
+    require('node:vm').runInNewContext(output[0].code, { module, window, require: name => stubs[name] || {} })
+    window.confirmTransfer = module.exports
+    for (const fromPath of [['notes, receipts.txt'], ['notes', 'receipts.txt']]) {
+      await sftp.mcpApproveTransfer({ direction: 'download', fromPath, toPath: '/tmp/docs', isDirectory: true })
+    }
+    assert.equal(dialogs.length, 2)
+    assert.deepEqual(dialogs.map(html => html.match(/<li>/g).length), [1, 2])
+    assert.match(dialogs[0], /notes, receipts\.txt/)
+    assert.match(dialogs[1], /notes<.*>receipts\.txt/)
   })
 
   test('the write tools are opt-in and default to off', () => {

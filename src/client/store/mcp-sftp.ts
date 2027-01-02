@@ -102,7 +102,8 @@ export default {
   // instructions hidden in a file it was just asked to summarise. So:
   //
   //   1. a destination that the host executes (shell rc, ssh trust store,
-  //      autostart) or a source that holds credentials always asks first;
+  //      autostart) or a source that holds credentials always asks first, and
+  //      so does any folder transfer, whose descendants can be either;
   //   2. whitelist mode asks for every transfer;
   //   3. an overwrite falls through to the ordinary transfer conflict dialog,
   //      because no resolution policy is attached to the transfer item;
@@ -114,10 +115,11 @@ export default {
     const options = transferOptions || {}
     const verdict = decideTransferApproval({
       direction: spec.direction,
-      fromPath: spec.fromPath,
+      fromPath: spec.direction === 'upload' ? spec.fromPath : undefined,
       toPath: spec.toPath,
       strict: !!options.strict,
-      homeDir: window.pre && window.pre.homeOrTmp
+      homeDir: window.pre && window.pre.homeOrTmp,
+      isDirectory: !!spec.isDirectory
     })
     const sensitive = verdict.reasons.some(reason => reason.code !== 'strict-mode')
     if (verdict.requireApproval) {
@@ -130,8 +132,9 @@ export default {
         host: spec.host
       })
       if (!approved) {
+        const source = Array.isArray(spec.fromPath) ? JSON.stringify(spec.fromPath) : spec.fromPath
         throw new Error(
-          `MCP ${spec.direction} refused by the user: ${spec.fromPath} -> ${spec.toPath}`
+          `MCP ${spec.direction} refused by the user: ${source} -> ${spec.toPath}`
         )
       }
     }
@@ -185,6 +188,7 @@ export default {
       direction: 'upload',
       fromPath: localPath,
       toPath,
+      isDirectory: !!fromFile.isDirectory,
       conflictPolicy: args.conflictPolicy,
       host: tab.host
     }, transferOptions)
@@ -236,6 +240,7 @@ export default {
       direction: 'download',
       fromPath: remotePath,
       toPath: localPath,
+      isDirectory: !!fromFile.isDirectory,
       conflictPolicy: args.conflictPolicy,
       host: tab.host
     }, transferOptions)

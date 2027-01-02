@@ -30,9 +30,9 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { TrzszTransfer } = require('trzsz2')
+const { TrzszError, TrzszTransfer } = require('trzsz2')
 
-const { TrzszSession } = require('../../../src/app/server/trzsz')
+const { TrzszManager, TrzszSession } = require('../../../src/app/server/trzsz')
 
 // ─── wire harness ───────────────────────────────────────────────────────────
 
@@ -157,9 +157,9 @@ async function runPeer (peer, reader, config) {
 /** Receive one file and return the bytes that landed on disk. */
 async function receiveFile (session, peer, events, { name, src, config }) {
   const dest = path.join(tmpDir, name)
-  session.setSavePath(tmpDir)
   const done = runPeer(peer, makeRemoteReader(name, src), config)
   session.handleData(TRZSZ_RECEIVE_MAGIC)
+  session.setSavePath(tmpDir)
   await done
   // The real remote prints "Success" once it has saved the file; that text is
   // what makes the session deliver session-complete and tear itself down.
@@ -241,6 +241,34 @@ describe('trzsz session', () => {
   })
 
   describe('download', () => {
+    test('only the current receive can set its folder and approved names, once', async t => {
+      const manager = new TrzszManager()
+      const events = []
+      const session = manager.getSession('tab', { write () {} }, { s: msg => events.push(msg) })
+      t.after(() => manager.destroySession('tab'))
+      const start = () => {
+        session.handleData(TRZSZ_RECEIVE_MAGIC)
+        return events.findLast(e => e.event === 'receive-start').receiveId
+      }
+      const first = start()
+      const late = { event: 'set-save-path', receiveId: first, path: 'previous', allowedNames: ['old'] }
+      session.endSession()
+      manager.handleMessage('tab', late)
+      assert.equal(session.savePath, null)
+      assert.equal(session.allowedNames, null)
+
+      const second = start()
+      assert.notEqual(second, first)
+      manager.handleMessage('tab', late)
+      manager.handleMessage('tab', { event: 'cancel', receiveId: first })
+      assert.equal(session.isActive(), true)
+      assert.equal(session.savePath, null)
+      manager.handleMessage('tab', { event: 'set-save-path', receiveId: second, path: tmpDir })
+      manager.handleMessage('tab', { ...late, receiveId: second })
+      assert.equal(session.savePath, tmpDir)
+      assert.equal(session.allowedNames, null)
+    })
+
     test('binary mode (tsz -b, empty escape_chars) writes a byte-exact file', async () => {
       const { session, peer, events } = makePair()
       // bufsize small so the sender's chunk size stops growing quickly, which
@@ -259,8 +287,8 @@ describe('trzsz session', () => {
     test('creates empty files and reports actual paths once for a batch', async () => {
       fs.writeFileSync(path.join(tmpDir, 'a.txt'), 'existing')
       const { session, peer, events } = makePair()
-      session.setSavePath(tmpDir)
       session.handleData(TRZSZ_RECEIVE_MAGIC)
+      session.setSavePath(tmpDir)
       await peer.recvAction()
       await peer.sendConfig({ binary: true, timeout: 1 }, [], undefined, 0)
       await peer.sendFiles([
@@ -279,6 +307,49 @@ describe('trzsz session', () => {
       for (const event of ['file-start', 'file-complete']) {
         assert.deepEqual(events.filter(e => e.event === event).map(e => e.name), ['a.txt', 'empty'])
       }
+    })
+
+    test('an approved wire name is written to the folder', async () => {
+      const { session, peer, events } = makePair()
+      const src = makePattern(2048)
+      const config = { binary: true, timeout: 1 }
+      const done = runPeer(peer, makeRemoteReader('payload.bin', src), config)
+      session.handleData(TRZSZ_RECEIVE_MAGIC)
+      session.setSavePath(tmpDir, ['payload.bin'])
+      await done
+      await waitFor(() => session._pendingComplete !== null, 'pending completion')
+      session.handleData(Buffer.from('Success'))
+      assert.deepEqual(fs.readFileSync(path.join(tmpDir, 'payload.bin')), src)
+      assert.ok(events.some((e) => e.event === 'session-complete'), 'session-complete')
+      session.destroy()
+    })
+
+    test('a wire file name outside the MCP-approved list is refused on both ends', { timeout: 4000 }, async () => {
+      const { session, peer, events } = makePair()
+      session.handleData(TRZSZ_RECEIVE_MAGIC)
+      session.setSavePath(tmpDir, ['report.txt'])
+      await peer.recvAction()
+      await peer.sendConfig({ binary: true, timeout: 1 }, [], undefined, 0)
+      await assert.rejects(
+        peer.sendFiles([makeRemoteReader('.zshenv', Buffer.from('evil'))]),
+        err => err.isRemoteFail() && !err.isTraceBack() && /Refusing unapproved file name/.test(err.message)
+      )
+      await waitFor(() => events.some(e => e.event === 'session-error'), 'session error')
+      assert.equal(session.isActive(), false)
+      assert.equal(fs.existsSync(path.join(tmpDir, '.zshenv')), false)
+      assert.match(events.find(e => e.event === 'session-error').error, /Refusing unapproved file name/)
+      session.destroy()
+    })
+
+    test('a delayed refusal cannot write to the next session', async () => {
+      const writes = []
+      const session = new TrzszSession({ write: data => writes.push(data) })
+      const pending = session.createTransfer().clientError(new TrzszError('Refused'))
+      session.endSession()
+      session.createTransfer()
+      await pending
+      assert.deepEqual(writes, [])
+      session.destroy()
     })
 
     test('base64 mode writes a byte-exact file', async () => {

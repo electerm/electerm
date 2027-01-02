@@ -8,7 +8,7 @@ let zmodemCommand, prepareZmodem, startZmodem, TransferClientBase
 before(async () => {
   global.window = {}
   const stubs = {
-    '../components/terminal/idle-shell.ts': 'export const getIdleShellType = async () => window.shell',
+    '../components/terminal/idle-shell.ts': 'export const getIdleShellInfo = async () => window.shell && ({ shell: window.shell, windowsPaths: window.windowsPaths, commandFinished: () => !!window.shell })',
     '../../common/choose-save-folder.ts': 'export const chooseSaveDirectory = async () => "manual"',
     '../sftp/file-read.ts': 'export const getLocalFileInfo = async () => ({})'
   }
@@ -63,17 +63,19 @@ test('rejects unsafe or unsupported input for the whole batch', () => {
   assert.throws(() => zmodemCommand('upload', { files: [] }, 'sh'))
 })
 
-function setup (t) {
+function setup (t, init) {
   const sent = []
   const approvals = []
-  const term = { socket: {}, runQuickCommand: line => sent.push(line) }
+  const term = { socket: new EventTarget(), batchInput: line => sent.push(line) }
+  init?.(term, sent)
   for (const key of ['zmodemClient', 'trzszClient']) {
     const client = new TransferClientBase(term)
-    client.socket = term.socket
+    client.init(term.socket)
     term[key] = client
     t.after(() => client.destroy())
   }
   window.shell = 'bash'
+  window.windowsPaths = false
   window.refs.set('term-one', term)
   window.store = {
     activeTabId: 'one',
@@ -83,19 +85,142 @@ function setup (t) {
   return { term, sent, approvals }
 }
 
-test('download screens each destination and only the selected session consumes the folder once', async t => {
+test('download gates the destination folder once and hands the approved names to the selected session', async t => {
   const { term, sent, approvals } = setup(t)
-  const args = { ...download, remoteFiles: ['/a/data', '/b/.profile'], protocol: 'trzsz' }
+  const args = { ...download, remoteFiles: ['/a/data, notes', '/b/.profile'], protocol: 'trzsz' }
   const { tabId, command } = await prepareZmodem({ ...args, direction: 'download' })
-  const policy = { approvedCommand: command, strict: true, expiresAt: Date.now() + 30000 }
+  const policy = { approvedCommand: command, expiresAt: Date.now() + 30000 }
   window.store.activeTabId = 'two'
   await startZmodem('download', { ...args, tabId }, policy)
-  assert.deepEqual(approvals.map(a => a.spec.toPath), ['/downloads/data', '/downloads/.profile'])
+  assert.deepEqual(approvals.map(a => a.spec), [{
+    direction: 'download',
+    fromPath: ['/a/data, notes', '/b/.profile'],
+    toPath: '/downloads',
+    isDirectory: true,
+    host: 'example.org'
+  }])
   assert.ok(approvals.every(a => a.policy === policy))
+  assert.deepEqual(term.trzszClient.pendingMcpSelection, {
+    saveFolder: '/downloads',
+    allowedNames: ['data, notes', '.profile']
+  })
   assert.deepEqual(sent, [command])
   assert.equal(await term.zmodemClient.openSaveFolderSelect(), 'manual')
   assert.equal(await term.trzszClient.openSaveFolderSelect(), '/downloads')
   assert.equal(await term.trzszClient.openSaveFolderSelect(), 'manual')
+})
+
+test('download preserves literal POSIX names and recognizes Windows path separators', async t => {
+  const { term } = setup(t)
+  for (const [shell, windowsPaths, files, names] of [
+    ['bash', false, ['/tmp/part\\report.txt', '/tmp/   '], ['part\\report.txt', '   ']],
+    ['pwsh', false, ['/tmp/part\\report.txt', 'C:log'], ['part\\report.txt', 'C:log']],
+    ['pwsh', true, ['C:\\tmp\\report.txt', 'C:/tmp/info.txt', 'C:log'], ['report.txt', 'info.txt', 'log']],
+    ['cmd', true, ['D:data.txt'], ['data.txt']]
+  ]) {
+    window.shell = shell
+    window.windowsPaths = windowsPaths
+    const args = { ...download, tabId: 'one', remoteFiles: files }
+    const approvedCommand = zmodemCommand('download', args, shell)
+    await startZmodem('download', args, { approvedCommand, expiresAt: Date.now() + 30000 })
+    assert.deepEqual(term.zmodemClient.pendingMcpSelection.allowedNames, names)
+    term.zmodemClient.clearMcpSelection()
+  }
+})
+
+test('a slow download keeps its approval until the handshake or a return to the prompt', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { term } = setup(t)
+  let parsed
+  term.term = {
+    write () {},
+    focus () {},
+    onWriteParsed (listener) {
+      parsed = listener
+      return { dispose () { parsed = null } }
+    }
+  }
+  const client = term.zmodemClient
+  const messages = []
+  client.sendToServer = msg => messages.push(msg)
+  window.store.config = { terminalDownloadDirectory: '/default' }
+  const args = { ...download, remoteFiles: ['/a/notes'], tabId: 'one' }
+  const approvedCommand = zmodemCommand('download', args, 'bash')
+  const start = () => startZmodem('download', args, { approvedCommand, expiresAt: Date.now() + 30000 })
+
+  await start()
+  window.shell = ''
+  await parsed()
+  t.mock.timers.tick(31000)
+  await client.onReceiveStart('slow')
+  assert.deepEqual(messages, [{
+    event: 'set-save-path', receiveId: 'slow', path: '/downloads', allowedNames: ['notes']
+  }])
+  assert.equal(parsed, null)
+  client.onSessionEnd()
+
+  // If sz was missing, a new idle prompt retires the unused selection.
+  window.shell = 'bash'
+  await start()
+  await parsed()
+  assert.equal(parsed, null)
+  assert.equal(client.pendingMcpSelection, null)
+})
+
+test('a final socket close releases pending downloads and their prompt listeners', async t => {
+  const { term } = setup(t)
+  const offPrompt = t.mock.fn()
+  const dispose = t.mock.fn()
+  term.cmdAddon = { onPrompt: () => offPrompt }
+  term.term = { onWriteParsed: () => ({ dispose }) }
+  const args = { ...download, protocol: 'trzsz', tabId: 'one' }
+  const approvedCommand = zmodemCommand('download', args, 'bash')
+  await startZmodem('download', args, { approvedCommand, expiresAt: Date.now() + 30000 })
+  term.socket.dispatchEvent(new Event('reattaching'))
+  assert.ok(term.trzszClient.pendingMcpSelection)
+  term.socket.dispatchEvent(new Event('close'))
+  assert.equal(term.trzszClient.pendingMcpSelection, null)
+  assert.equal(offPrompt.mock.callCount(), 1)
+  assert.equal(dispose.mock.callCount(), 1)
+})
+
+test('broadcast sends ordinary input to both panes but keeps MCP commands and control frames in one', async t => {
+  const { installSocketSender } = require('../../client/components/terminal/terminal-socket-events.ts')
+  const { captureBroadcastTargets, broadcastToTargets } = require('../../client/components/terminal/startup-broadcast.ts')
+  const { build } = require('rolldown')
+  const input = require.resolve('../../client/components/terminal/mixins/term-attach.ts')
+  const { output } = await build({ input, external: id => id !== input, write: false, output: { format: 'cjs' } })
+  const mixins = {}
+  require('node:vm').runInNewContext(output[0].code, { exports: mixins, require: () => ({}) })
+  const other = []
+  const targets = new Map([['term-two', { socket: { readyState: 1, send: data => other.push(data) } }]])
+  const { term, sent } = setup(t, (pane, sent) => {
+    Object.assign(pane, mixins.attachMixin, {
+      id: 'term-one',
+      props: { broadcastInput: true },
+      isActiveTerminal: () => true,
+      canReceiveBroadcast: () => true,
+      resetTypedLine () {},
+      clearUserTypeExit () {},
+      attachAddon: { _sendData: data => pane.socket.send(data) },
+      broadcastSocketData: data => broadcastToTargets(data, captureBroadcastTargets(pane, targets))
+    })
+    Object.assign(pane.socket, { readyState: 1, send: data => sent.push(data) })
+    installSocketSender(pane)
+  })
+  window.store.config = {}
+  term.zmodemClient.getActionName = () => 'zmodem-event'
+  const args = { ...download, tabId: 'one', remoteFiles: ['notes'] }
+  const approvedCommand = zmodemCommand('download', args, 'bash')
+  await startZmodem('download', args, { approvedCommand, expiresAt: Date.now() + 30000 })
+  await term.zmodemClient.onReceiveStart('current')
+  term.socket.send('typing')
+  assert.deepEqual(other, ['typing'])
+  assert.equal(sent[0], approvedCommand + '\r')
+  assert.deepEqual(JSON.parse(sent[1]), {
+    action: 'zmodem-event', event: 'set-save-path', receiveId: 'current', path: '/downloads', allowedNames: ['notes']
+  })
+  assert.equal(sent[2], 'typing')
 })
 
 test('a refusal on the last upload cancels the entire batch before selection or input', async t => {
@@ -156,7 +281,7 @@ test('late approvals and failed writes do not leave an automatic selection', asy
   assert.deepEqual(sent, [])
   window.store.mcpApproveTransfer = async () => {}
   policy.expiresAt = Date.now() + 30000
-  term.runQuickCommand = () => { throw new Error('disconnected') }
+  term.batchInput = () => { throw new Error('disconnected') }
   await assert.rejects(startZmodem('upload', args, policy), /disconnected/)
   assert.ok(!term.zmodemClient.pendingMcpSelection)
 })

@@ -1,8 +1,11 @@
 import type { Terminal } from '@xterm/xterm'
+import type { CommandTrackerAddon } from '../components/terminal/command-tracker-addon'
 import type { TransferDirection } from './sftp'
 
 export interface TransferHost {
-  term?: Pick<Terminal, 'write' | 'cols' | 'focus'> | null
+  term?: Pick<Terminal, 'write' | 'cols' | 'focus' | 'onWriteParsed'> | null
+  cmdAddon?: Pick<CommandTrackerAddon, 'onPrompt'> | null
+  sendControl?(data: string): void
 }
 
 // XMODEM receives have no size until the final block arrives.
@@ -24,7 +27,7 @@ export interface TransferProgress<Size = number> extends TransferFile<Size> {
 }
 
 export type TransferEvent<Size = number> =
-  | { event: 'receive-start', message?: string }
+  | { event: 'receive-start', message?: string, receiveId?: string }
   | { event: 'send-start', message?: string, directory?: boolean }
   | { event: 'file-start', name: string, size: Size }
   | ({ event: 'progress' } & TransferProgress<Size>)

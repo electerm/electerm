@@ -121,6 +121,15 @@ for (const command of ['sz', 'tsz']) {
       assert.equal(window.api.openDialog.mock.callCount(), 0)
     })
 
+    test('an explicit MCP download forwards the approved file names', async t => {
+      const { client, sent } = setup(t, clients[command], tmpdir())
+      client.setMcpSelection({ saveFolder: 'approved', allowedNames: ['report.txt'] })
+      client.handleServerEvent({ event: 'receive-start', receiveId: 'current' })
+      await t.waitFor(() => assert.equal(sent.length, 1))
+      assert.deepEqual(sent, [{ event: 'set-save-path', receiveId: 'current', path: 'approved', allowedNames: ['report.txt'] }])
+      assert.equal(window.api.openDialog.mock.callCount(), 0)
+    })
+
     for (const [result, directory] of [['success', tmpdir()], ['failure', __filename]]) {
       test(`ignores a cancelled folder check's late ${result} during the next transfer`, async t => {
         const { client, sent } = setup(t, clients[command], directory)

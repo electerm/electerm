@@ -62,10 +62,11 @@ interface TransferRequest {
   toPath?: string
   strict?: boolean
   homeDir?: string
+  isDirectory?: boolean
 }
 
 interface ApprovalReason {
-  code: 'sensitive-read' | 'sensitive-write' | 'strict-mode'
+  code: 'sensitive-read' | 'sensitive-write' | 'strict-mode' | 'directory'
   path: string
 }
 
@@ -156,6 +157,8 @@ export const sensitiveReadPath = (localPath: unknown, homeDir?: unknown) => {
  * @param {string} spec.toPath destination path (remote for upload, local for download)
  * @param {boolean} spec.strict whitelist mode: every MCP-side write is reviewed
  * @param {string} spec.homeDir used to expand a leading `~`
+ * @param {boolean} spec.isDirectory true when the local side is a folder and the
+ *   transfer walks its whole subtree
  * @returns {{requireApproval: boolean, reasons: Array<{code: string, path: string}>}}
  */
 export const decideTransferApproval = ({
@@ -163,7 +166,8 @@ export const decideTransferApproval = ({
   fromPath,
   toPath,
   strict,
-  homeDir
+  homeDir,
+  isDirectory
 }: TransferRequest = {}) => {
   const reasons: ApprovalReason[] = []
   if (direction === 'download') {
@@ -176,6 +180,16 @@ export const decideTransferApproval = ({
     if (hit) {
       reasons.push({ code: 'sensitive-read', path: hit })
     }
+  }
+  // A folder transfer walks the whole subtree, so matching only the folder
+  // path itself misses every sensitive descendant: uploading `$HOME` carries
+  // `~/.ssh` and `~/.aws`, downloading into `$HOME` can overwrite `~/.bashrc`.
+  // There is no folder path that makes recursion safe, so every one asks.
+  if (isDirectory && (direction === 'upload' || direction === 'download')) {
+    reasons.push({
+      code: 'directory',
+      path: normalizeLocalPath(direction === 'upload' ? fromPath : toPath, homeDir)
+    })
   }
   if (strict) {
     reasons.push({ code: 'strict-mode', path: '' })
