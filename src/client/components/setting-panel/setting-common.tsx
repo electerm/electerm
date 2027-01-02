@@ -189,7 +189,7 @@ export default function commonGroups ({ config, store, save }: GroupOptions): Se
     {
       title: e('advanced'),
       rows: [
-        { key: 'customCss', wide: true, multiline: true, help: 'https://github.com/electerm/electerm/wiki/Custom-CSS-examples' },
+        { key: 'customCss', wide: true, multiline: true, help: 'https://docs.electerm.org/appearance/#apply-a-small-css-change' },
         { key: 'debug', label: e('troubleShoot') + ' (DEBUG)' }, 'disableDeveloperTool',
         desktop && {
           key: 'registerDeepLink',

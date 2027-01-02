@@ -4,7 +4,7 @@ import { UndoOutlined } from '@ant-design/icons'
 import { backspaceModes } from '../../common/setting-options'
 import { shiftEnterSequence } from '../../common/terminal-key-sequences'
 import HelpIcon from '../common/help-icon'
-import { terminalSettingWikiLinks } from '../../common/constants'
+import { terminalSettingHelpLinks } from '../../common/constants'
 import defaultSettings from '../../common/default-setting'
 import type { StoreConfig } from '../../types/platform'
 import type { TerminalSnapshot } from '../../types/tab-move'
@@ -65,7 +65,7 @@ export default function SessionMenuSettings ({
       <div className='session-setting-row'>
         <div>
           {control}
-          <HelpIcon link={terminalSettingWikiLinks[name]} />
+          <HelpIcon link={terminalSettingHelpLinks[name]} />
         </div>
         {resetButton(name, label)}
       </div>

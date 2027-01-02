@@ -25,9 +25,9 @@ const rdpConfig = {
       label: e('auth'),
       fields: [
         {
-          type: 'wiki',
+          type: 'helpLink',
           name: 'rdp-limitation-warning',
-          link: 'https://github.com/electerm/electerm/wiki/RDP-limitation'
+          link: 'https://docs.electerm.org/desktops/#rdp-compatibility'
         },
         commonFields.category,
         commonFields.colorTitle,

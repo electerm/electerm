@@ -31,7 +31,7 @@ const maxNameLength = 60
 const { TextArea } = Input
 const e = window.translate
 
-const wiki = 'https://github.com/electerm/electerm/wiki/Create-quick-command-by-AI'
+const helpLink = 'https://docs.electerm.org/ai-create/#draft-a-quick-command'
 
 export interface GeneratedQuickCommand {
   name: string
@@ -257,7 +257,7 @@ export default function QuickCommandAiEditor (props: Props) {
           <Button {...generateBtnProps}>
             {e('submit')}
           </Button>
-          <HelpIcon link={wiki} />
+          <HelpIcon link={helpLink} />
         </Space>
       </div>
       {

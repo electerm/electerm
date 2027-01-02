@@ -2,7 +2,7 @@ import { startTransition, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, ConfigProvider, Empty, Input, InputNumber, Segmented, Select, Switch } from 'antd'
 import { CodeOutlined, SlidersOutlined } from '@ant-design/icons'
 import { isSettingAvailable } from '../../common/setting-options'
-import { terminalSettingWikiLinks } from '../../common/constants'
+import { terminalSettingHelpLinks } from '../../common/constants'
 import { pageSettings, resolveField, type defaultValidationMessages, type SettingField } from './page-settings'
 import { applySettingsPatch, hasSetting, settingValue } from './settings-patch'
 import { useSettingsLocale } from './settings-antd-locale'
@@ -20,7 +20,7 @@ import type {
 } from '../../types/settings-page'
 
 const e = window.translate
-const wikiLinks: Partial<Record<RowKey, string>> = terminalSettingWikiLinks
+const helpLinks: Partial<Record<RowKey, string>> = terminalSettingHelpLinks
 type LabeledRow<K extends RowKey = RowKey> = SettingRow<K> & { label: string }
 type EditorProps = SettingsPageProps & { validationMessages: typeof defaultValidationMessages }
 
@@ -180,7 +180,7 @@ function SettingsEditor ({ terminal, config, store, validationMessages }: Editor
             {visibleSections.map((group, i) => (
               <SettingsSection key={group.title} id={'preferences-section-' + i} title={group.title}>
                 {group.rows.map(row => {
-                  const help = row.help || wikiLinks[row.key]
+                  const help = row.help || helpLinks[row.key]
                   return (
                     <div key={row.key} data-setting={row.key} className={'preferences-row' + (row.wide ? ' stacked' : '')}>
                       {!row.selfLabeled && (

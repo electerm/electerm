@@ -59,7 +59,7 @@ const wideFieldTypes = new Set([
   'quickCommands',
   'triggers',
   'watchers',
-  'wiki',
+  'helpLink',
   'alert',
   'info',
   'warning'
@@ -155,7 +155,7 @@ export function renderFormItem (
 function renderCustomItem (item: BookmarkField, form: BookmarkForm, ctxProps: FieldContext) {
   const { type, name } = item
   switch (type) {
-    case 'wiki':
+    case 'helpLink':
       return (
         <Alert
           key={name}

@@ -208,11 +208,10 @@ export default function SyncForm (props: Props) {
         <Alert
           title={
             <span>
-              Gitee data sync is not recommended. For more information, please refer to the
-              <Link to='https://github.com/electerm/electerm/wiki/gitee-data-sync-warning' className='mg1l'>
-                wiki
+              Gitee may sync only part of your data.
+              <Link to='https://docs.electerm.org/sync/#gitee-sync-warning' className='mg1l'>
+                See sync options
               </Link>
-              .
             </span>
           }
           type='warning'

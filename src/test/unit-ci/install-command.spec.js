@@ -783,7 +783,7 @@ describe('install-command: testability guard', () => {
     }
   })
 
-  test('the control links to the wiki page for the feature', async () => {
+  test('the control links to the installation guide', async () => {
     const src = fs.readFileSync(
       path.join(ROOT, 'src/client/components/setting-panel/install-command.tsx'),
       'utf8'
@@ -792,8 +792,8 @@ describe('install-command: testability guard', () => {
     const { installCommandHelpLink } = await import('../../client/common/constants/links.ts')
     assert.equal(
       installCommandHelpLink,
-      'https://github.com/electerm/electerm/wiki/Install-electerm-command',
-      'the wiki URL is a contract - a typo here ships a 404'
+      'https://electerm.org/blogs/electerm-command-in-path/',
+      'the link must point to the published installation guide'
     )
   })
 })

@@ -8,7 +8,7 @@ import { maskIPv4 } from '../../common/is-ip.ts'
 import { errorText } from '../../common/error-text.ts'
 import * as remoteDesktop from '../../services/remote-desktop.ts'
 import type { HostPreferences, RemoteDesktopReplies, RemoteInvitation } from '../../types/remote-desktop'
-import { electermRemoteWikiLink, terminalRemoteLabel } from '../../common/constants'
+import { electermRemoteHelpLink, terminalRemoteLabel } from '../../common/constants'
 import HelpIcon from '../common/help-icon'
 import { SettingsHeader, SettingsSection } from '../setting-panel/settings-layout'
 import { TrustedServers, VerifyServer } from './server-trust'
@@ -126,7 +126,7 @@ export default auto(function RemoteSettings () {
   if (!otherWindow) return <HostSettings />
   return (
     <div className='preferences remote-settings'>
-      <SettingsHeader title={terminalRemoteLabel} action={<HelpIcon link={electermRemoteWikiLink} />} />
+      <SettingsHeader title={terminalRemoteLabel} action={<HelpIcon link={electermRemoteHelpLink} />} />
       <SettingsSection>
         <div className='preferences-row'>
           <strong role='status'>{hostStatusLabel(step)} · in another window</strong>
@@ -213,7 +213,7 @@ const HostSettings = auto(function HostSettings () {
   const diagnostic = internet ? serverError : addressError || (missing ? e('remoteLanUnavailable') : error)
   return (
     <div className='preferences remote-settings'>
-      <SettingsHeader title={terminalRemoteLabel} action={<HelpIcon link={electermRemoteWikiLink} />} />
+      <SettingsHeader title={terminalRemoteLabel} action={<HelpIcon link={electermRemoteHelpLink} />} />
       <SettingsSection>
         <div className='preferences-row stacked'>
           <Radio.Group
@@ -238,7 +238,7 @@ const HostSettings = auto(function HostSettings () {
           )}
           {internet && typeof diagnostic === 'string' && (
             <Space>
-              {network === 'official' && <span>5 min<HelpIcon link={electermRemoteWikiLink} /></span>}
+              {network === 'official' && <span>5 min<HelpIcon link={electermRemoteHelpLink} /></span>}
               {serverLink()}
             </Space>
           )}

@@ -2,7 +2,7 @@ import type { TerminalHost, TerminalProps } from './index'
 import type { ITerminalOptions } from '@xterm/xterm'
 import message from '../../common/message'
 import ExternalLink from '../../common/external-link.tsx'
-import { isWin, rendererTypes } from '../../../common/constants.ts'
+import { isWin, rendererTypes, sftpPathFollowHelpLink } from '../../../common/constants.ts'
 import {
   getWebglCircuitSnapshot,
   resetWebglCircuit
@@ -133,7 +133,7 @@ export const configMixin = {
   warnSftpFollowUnsupported () {
     message.warning(
       <span>
-        Fish shell/windows shell is not supported for SFTP follow SSH path feature. See: <ExternalLink to='https://github.com/electerm/electerm/wiki/Warning-about-sftp-follow-ssh-path-function'>wiki</ExternalLink>
+        SFTP path following does not support fish or Windows shells. <ExternalLink to={sftpPathFollowHelpLink}>Learn more</ExternalLink>
       </span>
       , 7)
   }

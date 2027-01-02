@@ -11,6 +11,7 @@ import {
 import LayoutSelect from './layout-select'
 import WorkspaceSelect from './workspace-select'
 import HelpIcon from '../common/help-icon'
+import { workspaceHelpLink } from '../../common/constants/links'
 
 const e = window.translate
 
@@ -32,7 +33,7 @@ export default function LayoutMenu (props: { layout: string }) {
       label: (
         <span>
           <AppstoreOutlined /> {e('workspaces')}
-          <HelpIcon link='https://github.com/electerm/electerm/wiki/Workspace-Feature' />
+          <HelpIcon link={workspaceHelpLink} />
         </span>
       )
     }

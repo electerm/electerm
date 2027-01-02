@@ -26,7 +26,7 @@ import {
   PaperClipOutlined
 } from '@ant-design/icons'
 import {
-  aiConfigWikiLink,
+  aiConfigHelpLink,
   aiChatModeLsKey
 } from '../../common/constants'
 import { getItem, setItem } from '../../common/safe-local-storage.ts'
@@ -507,7 +507,7 @@ export default function AIChat (props: AIChatProps) {
               onClick={toggleConfig}
               className='toggle-ai-setting-icon'
             />
-            <HelpIcon link={aiConfigWikiLink} />
+            <HelpIcon link={aiConfigHelpLink} />
           </Flex>
           <Flex className='ai-chat-toolbar' align='center' gap={2}>
             <Button

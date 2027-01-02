@@ -34,7 +34,7 @@ const e = window.translate
 const keySelectOptions = keyOptions.map(k => ({ value: k, label: k }))
 
 // the whole steps / recording / grouping guide, opened by the ? next to "steps"
-const helpLink = 'https://github.com/electerm/electerm/wiki/quick-commands'
+const helpLink = 'https://docs.electerm.org/quick-commands/'
 
 type StepType = NonNullable<CommandStep['type']>
 

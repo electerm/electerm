@@ -9,7 +9,7 @@ import { isEmpty } from 'lodash-es'
 
 const e = window.translate
 const passiveModeHelp = {
-  label: createElement(HelpIcon, { link: 'https://github.com/electerm/electerm/wiki/FTP-passive-mode' }),
+  label: createElement(HelpIcon, { link: 'https://docs.electerm.org/files/#ftp-passive-mode' }),
   labelPosition: 'before' as const,
   labelClickToggle: false
 }

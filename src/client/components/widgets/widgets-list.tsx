@@ -38,7 +38,7 @@ import {
 
 const e = window.translate
 
-const WIDGET_WIKI = 'https://github.com/electerm/electerm/wiki/User-widget-guide'
+const WIDGET_HELP_URL = 'https://electerm.org/blogs/user-widgets/'
 
 interface Props {
   activeItemId?: DataId
@@ -271,7 +271,7 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }: 
           >
             {e('import')}
             <span onClick={event => event.stopPropagation()}>
-              <HelpIcon link={WIDGET_WIKI} />
+              <HelpIcon link={WIDGET_HELP_URL} />
             </span>
           </Button>
         </div>

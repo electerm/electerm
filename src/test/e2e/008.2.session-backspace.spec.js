@@ -233,7 +233,7 @@ test('keyword highlighting updates open terminals and respects per-session overr
   }
 })
 
-test('each session setting opens its bilingual wiki page', async () => {
+test('session help opens the English guide in both English and Chinese', async () => {
   const root = mkdtempSync(join(tmpdir(), 'electerm-session-help-'))
   let app
   try {
@@ -245,16 +245,15 @@ test('each session setting opens its bilingual wiki page', async () => {
       window.pre.openExternal = url => urls.push(url)
       return urls
     })
-    const topics = [
-      'Disable-terminal-wrapping',
-      'Terminal-keywords-highlight-regular-expression-exmaples',
-      'Terminal-command-suggestions',
-      'Mouse-events-require-alt',
-      'Terminal-Backspace-sequence',
-      'Terminal-Shift-Enter-sequence'
+    const urls = [
+      'https://docs.electerm.org/terminal/#disable-wrapping',
+      'https://docs.electerm.org/terminal/#highlight-keywords-with-regular-expressions',
+      'https://docs.electerm.org/terminal/#command-suggestions',
+      'https://electerm.org/blogs/mouse-events-require-alt/',
+      'https://docs.electerm.org/terminal/#backspace-sequence',
+      'https://docs.electerm.org/terminal/#shift-and-enter'
     ]
     const menu = page.locator('.session-menu-settings:visible')
-    const urls = topics.map(topic => 'https://github.com/electerm/electerm/wiki/' + topic)
     for (const [language, width] of [['en_us', 1200], ['zh_cn', 375]]) {
       await page.evaluate(language => window.store.setConfig({ language }), language)
       await page.setViewportSize({ width, height: 800 })

@@ -13,7 +13,7 @@ import { CheckCircleOutlined, ReloadOutlined } from '@ant-design/icons'
 import equal from 'fast-deep-equal'
 import Link from '../common/external-link'
 import {
-  aiConfigWikiLink
+  aiConfigHelpLink
 } from '../../common/constants'
 import Password from '../common/password'
 import message from '../common/message'
@@ -322,7 +322,7 @@ export default function AIConfigForm ({ initialValues, onSubmit, onApply, applie
     <>
       <Alert
         title={
-          <Link to={aiConfigWikiLink}>WIKI: {aiConfigWikiLink}</Link>
+          <Link to={aiConfigHelpLink}>{e('help')}</Link>
         }
         type='info'
         className='mg2t mg1b'

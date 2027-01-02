@@ -92,7 +92,7 @@ export default function QuickCommandForm ({
   const templatesStr = templates.map(t => {
     return `{{${t}}}`
   }).join(', ')
-  const wiki = 'https://github.com/electerm/electerm/wiki/quick-command-templates'
+  const helpLink = 'https://electerm.org/blogs/quick-command-steps/'
   const aiDisabled = isAIDisabled()
   const saveButton = (
     <Button type='primary' htmlType='submit' form={formId} block={!!saveContainer} disabled={disableSubmit}>
@@ -140,7 +140,7 @@ export default function QuickCommandForm ({
         <b className='mg1r'>{e('templates')}:</b>
         <span className='mg1r'>{templatesStr}</span>
         <HelpIcon
-          link={wiki}
+          link={helpLink}
         />
       </p>
     </>

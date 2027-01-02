@@ -112,9 +112,9 @@ Thank you to Shengsuanyun for sponsoring Electerm! Shengsuanyun gives AI-native 
 - Sync data including bookmarks to github/gitee secret gist/webdav/custom server/electerm cloud
 - Quick input/mirror input to one or all terminals.
 - AI assistant integration (supporting multiple LLM API formats — OpenAI Chat Completions, OpenAI Responses, and Anthropic Messages) to help with command suggestions, script writing, and explaining selected terminal content, create bookmarks/themes, and agent mode to directly do terminal operations
-- MCP (Model Context Protocol) widget for AI assistants and external tools integration - see [MCP Widget Usage Guide](https://github.com/electerm/electerm/wiki/MCP-Widget-Usage-Guide)
-- Deep link support: Open connections with URLs like `telnet://192.168.2.31:34554` or `ssh://user@host:22` - see [Deep link support wiki](https://github.com/electerm/electerm/wiki/Deep-link-support)
-- Command line usage: check [wiki](https://github.com/electerm/electerm/wiki/Command-line-usage)
+- MCP (Model Context Protocol) widget for AI assistants and external tools integration - see [MCP Widget Usage Guide](https://docs.electerm.org/extensions/#connect-an-external-assistant)
+- Deep link support: Open connections with URLs like `telnet://192.168.2.31:34554` or `ssh://user@host:22` - see [Deep link guide](https://docs.electerm.org/launch/#open-electerm-from-another-application)
+- [Command-line usage](https://docs.electerm.org/launch/#command-line-options)
 
 ## Install
 
@@ -155,11 +155,11 @@ npm i -g electerm
 
 ## Known issues
 
-[https://github.com/electerm/electerm/wiki/Know-issues](https://github.com/electerm/electerm/wiki/Know-issues)
+[Connection and session problems](https://docs.electerm.org/troubleshooting/#connection-and-session-problems)
 
 ## Troubleshoot
 
-[https://github.com/electerm/electerm/wiki/Troubleshoot](https://github.com/electerm/electerm/wiki/Troubleshoot)
+[Troubleshooting guide](https://docs.electerm.org/troubleshooting/)
 
 ## Discussion
 

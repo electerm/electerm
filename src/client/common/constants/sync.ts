@@ -24,11 +24,11 @@ export const allowedSyncTypes = (): SyncType[] => {
 }
 
 export const syncTokenCreateUrls = {
-  gitee: 'https://gitee.com/github-zxdong262/electerm/wikis/Create%20personal%20access%20token?sort_id=3028409',
-  github: 'https://github.com/electerm/electerm/wiki/Create-personal-access-token',
-  custom: 'https://github.com/electerm/electerm/wiki/Custom-sync-server',
+  gitee: 'https://docs.electerm.org/sync/#gitee-access-token',
+  github: 'https://docs.electerm.org/sync/#github-token-and-gist',
+  custom: 'https://docs.electerm.org/sync/#custom-sync-server',
   cloud: 'https://sync.electerm.org',
-  webdav: 'https://github.com/electerm/electerm/wiki/WebDAV-sync'
+  webdav: 'https://docs.electerm.org/sync/#webdav-sync'
 } satisfies Record<SyncType, string>
 
 export const syncDataMaps = {

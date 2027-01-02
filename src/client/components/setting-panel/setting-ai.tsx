@@ -2,7 +2,7 @@ import type { StoreConfig } from '../../types/platform'
 import { useSyncExternalStore, type ComponentProps } from 'react'
 import { Button, Switch } from 'antd'
 import { getAIConfigsLabel } from '../../common/ai-feature'
-import { notificationWikiLink } from '../../common/constants'
+import { agentNotificationHelpLink } from '../../common/constants'
 import { requestNotificationPermission } from '../../common/desktop-notification'
 import AiCache from '../ai/ai-cache'
 import AgentApprovalModeSelect from '../ai/agent-approval-mode-select'
@@ -65,7 +65,7 @@ export default function SettingAI ({ autoCompress, config }: { autoCompress: boo
         <SwitchRow
           id='agentCompletionNotification'
           label={e('agentCompletionNotification')}
-          help={notificationWikiLink}
+          help={agentNotificationHelpLink}
           checked={notify}
           onChange={checked => {
             if (checked) requestNotificationPermission(window.Notification)
@@ -75,7 +75,7 @@ export default function SettingAI ({ autoCompress, config }: { autoCompress: boo
         <SwitchRow
           id='agentNotificationSound'
           label={e('agentNotificationSound')}
-          help={notificationWikiLink}
+          help={agentNotificationHelpLink}
           checked={config.agentNotificationSound !== false}
           disabled={!notify}
           onChange={checked => window.store.setConfig({ agentNotificationSound: checked })}

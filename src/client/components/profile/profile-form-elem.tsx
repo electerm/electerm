@@ -60,10 +60,10 @@ export default function ProfileFormElem (props: ProfileProps) {
     form,
     store: props.store
   }
-  const profileDefaultWikiLink = 'https://github.com/electerm/electerm/wiki/Default-Profile'
+  const profileDefaultHelpLink = 'https://docs.electerm.org/bookmarks/#reuse-settings-across-hosts'
   const defaultLabel = (
     <span>
-      {e('default')} <HelpIcon link={profileDefaultWikiLink} />
+      {e('default')} <HelpIcon link={profileDefaultHelpLink} />
     </span>
   )
   return (
