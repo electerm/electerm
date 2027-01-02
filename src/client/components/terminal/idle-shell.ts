@@ -81,24 +81,33 @@ function isInteractiveArgument (shell: string, arg: unknown) {
   return ['-nologo', '-noprofile'].includes(arg.toLowerCase())
 }
 
-export async function getIdleShellType (tabId: DataId, { afterExpect = false, duringStartup = false } = {}) {
+export async function getIdleShellInfo (tabId: DataId, { afterExpect = false, duringStartup = false } = {}) {
   const session = getTerminalRef(tabId)
-  if (!session?.attachAddon) return ''
+  if (!session?.attachAddon) return
   let line = promptLine(session, afterExpect, duringStartup)
-  if (!line) return ''
+  if (!line) return
   let shell = ''
   if (session.isLocal()) {
     const exec = session.startupQueue.getLocalExec()
     // A shell executable launched with a script can draw an unrelated prompt.
     shell = shellName(exec.shell)
-    if (!Array.isArray(exec.args) || !exec.args.every(arg => isInteractiveArgument(shell, arg))) return ''
+    if (!Array.isArray(exec.args) || !exec.args.every(arg => isInteractiveArgument(shell, arg))) return
   } else if (session.isSsh() && session.pid) {
     const { attachAddon, pid } = session
     shell = await getAccountShell(attachAddon, pid)
-    if (getTerminalRef(tabId) !== session || session.attachAddon !== attachAddon || session.pid !== pid) return ''
+    if (getTerminalRef(tabId) !== session || session.attachAddon !== attachAddon || session.pid !== pid) return
     line = promptLine(session, afterExpect, duringStartup)
   }
-  return isShellPrompt(session, line, shell, afterExpect) ? shell : ''
+  if (!isShellPrompt(session, line, shell, afterExpect)) return
+  // PowerShell runs on both platforms. Its validated prompt shows either
+  // a drive-qualified directory or a Unix path, independent of the client OS.
+  const windowsPaths = shell === 'cmd' ||
+    ((shell === 'pwsh' || shell === 'powershell') && /^PS [A-Za-z]:/.test(line))
+  return { shell, windowsPaths }
+}
+
+export async function getIdleShellType (tabId: DataId, options?: PromptOptions) {
+  return (await getIdleShellInfo(tabId, options))?.shell || ''
 }
 
 // The current prompt may still belong to cd or another earlier submission.

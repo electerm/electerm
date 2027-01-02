@@ -51,7 +51,7 @@ const reasonText = (code: TransferDialog['reasons'][number]['code']) => {
     case 'directory':
       return t(
         'mcpTransferDirectory',
-        'This is a folder transfer. A folder can contain shell rc files, ssh keys or autostart entries, so it is reviewed as a whole before anything is sent.'
+        'This transfer uses a local folder. Check which files will be sent or saved there. They may include shell startup files, SSH keys or autostart entries.'
       )
     default:
       return ''
@@ -77,11 +77,19 @@ export default function confirmMcpTransfer ({
     const body = (
       <div className='mcp-transfer-confirm'>
         <div className='mcp-transfer-row'>
-          <span>{t('mcpTransferIntro', 'An MCP client asked electerm to transfer a file. Nothing has been transferred yet.')}</span>
+          <span>{t('mcpTransferIntro', 'An MCP client requested a file transfer. Nothing has been transferred yet.')}</span>
         </div>
         <div className='mcp-transfer-row'>
-          <span className='mcp-transfer-label'>{fromLabel}</span>
-          <span className='mcp-transfer-path'>{fromPath}</span>
+          <span className='mcp-transfer-label'>{fromLabel}{Array.isArray(fromPath) && ` (${fromPath.length})`}</span>
+          {Array.isArray(fromPath)
+            ? (
+              <ol className='mcp-transfer-sources'>
+                {fromPath.map((path, index) => (
+                  <li key={index}><bdi className='mcp-transfer-path'>{path}</bdi></li>
+                ))}
+              </ol>
+              )
+            : <span className='mcp-transfer-path'>{fromPath}</span>}
         </div>
         <div className='mcp-transfer-row'>
           <span className='mcp-transfer-label'>{toLabel}</span>

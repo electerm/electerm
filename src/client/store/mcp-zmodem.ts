@@ -1,5 +1,5 @@
 import { getTerminalRef } from '../components/common/ref.ts'
-import { getIdleShellType } from '../components/terminal/idle-shell.ts'
+import { getIdleShellInfo } from '../components/terminal/idle-shell.ts'
 import { quotePosixShellArg } from '../components/terminal/ssh-reload-state.ts'
 import type {
   McpPrepareZmodemArgs,
@@ -68,11 +68,13 @@ function quoteRemoteFile (file: string, shell: string): string {
   throw new Error('Cannot safely quote this file name. ' + retry)
 }
 
-function downloadBasenames (files: string[], shell: string) {
+function downloadBasenames (files: string[], windowsPaths: boolean) {
   // Backslashes are literal on POSIX. Leave whitespace and other filename
   // normalization to the receiver so it treats both sides identically.
-  const separator = ['cmd', 'powershell', 'pwsh'].includes(shell) ? /[/\\]/ : '/'
-  return files.map(file => file.split(separator).at(-1) ?? '')
+  return files.map(file => {
+    const path = windowsPaths ? file.replace(/^[a-z]:/i, '').replace(/\\/g, '/') : file
+    return path.slice(path.lastIndexOf('/') + 1)
+  })
 }
 
 export function zmodemCommand<D extends TransferDirection> (direction: D, args: McpZmodemArgs[NoInfer<D>], shell: string) {
@@ -90,9 +92,9 @@ export function zmodemCommand<D extends TransferDirection> (direction: D, args: 
 
 export async function prepareZmodem (args: McpPrepareZmodemArgs) {
   const tabId = args.tabId || window.store.activeTabId
-  const shell: string = tabId && await getIdleShellType(tabId)
-  if (!shell) throw new Error(retry)
-  return { tabId, command: zmodemCommand(args.direction, args, shell) }
+  const prompt = tabId && await getIdleShellInfo(tabId)
+  if (!prompt) throw new Error(retry)
+  return { tabId, command: zmodemCommand(args.direction, args, prompt.shell) }
 }
 
 export async function startZmodem (...[direction, args, policy]: StartArgs) {
@@ -127,7 +129,7 @@ export async function startZmodem (...[direction, args, policy]: StartArgs) {
     // let the receiver accept only the names approved here.
     await store.mcpApproveTransfer({
       direction,
-      fromPath: files.join(', '),
+      fromPath: files,
       toPath: saveFolder,
       isDirectory: true,
       host: tab.host
@@ -136,17 +138,17 @@ export async function startZmodem (...[direction, args, policy]: StartArgs) {
 
   // Approval can take time. Never type into a replacement connection, a
   // partially edited line or a different shell after the dialog closes.
-  const shell: string = await getIdleShellType(tabId)
+  const prompt = await getIdleShellInfo(tabId)
   if (Date.now() >= policy.expiresAt) throw new Error('Zmodem request timed out')
-  if (!shell || !store.tabs.includes(tab) || getTerminalRef(tabId) !== term ||
+  if (!prompt || !store.tabs.includes(tab) || getTerminalRef(tabId) !== term ||
       client.socket !== term.socket || term.socket?.moving || term.socket?.attached === false ||
-      zmodemCommand(direction, args, shell) !== policy.approvedCommand) {
+      zmodemCommand(direction, args, prompt.shell) !== policy.approvedCommand) {
     throw new Error(retry)
   }
   if ([term.trzszClient, term.zmodemClient, term.xmodemClient].some(c => c?.isActive || c?.pendingMcpSelection)) {
     throw new Error('A transfer is already in progress')
   }
-  client.setMcpSelection(upload ? { files } : { saveFolder, allowedNames: downloadBasenames(files, shell) })
+  client.setMcpSelection(upload ? { files } : { saveFolder, allowedNames: downloadBasenames(files, prompt.windowsPaths) })
   try {
     term.runQuickCommand(policy.approvedCommand)
   } catch (err) {

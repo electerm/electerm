@@ -283,13 +283,14 @@ describe('transfer wiring', () => {
       fs: { statAsync: stat, lstatAsync: stat },
       refs: new Map(),
       dialogAvailable: true,
+      confirmTransfer: () => window.approved,
       approved: false
     }
     const hook = registerHooks({
       resolve (name, context, next) {
         if (!name.endsWith('/mcp-transfer-approval')) return next(name, context)
         if (!window.dialogAvailable) throw new Error('Dialog unavailable')
-        return { url: 'data:text/javascript,export default () => window.approved', shortCircuit: true }
+        return { url: 'data:text/javascript,export default spec => window.confirmTransfer(spec)', shortCircuit: true }
       }
     })
     t.after(() => {
@@ -367,6 +368,34 @@ describe('transfer wiring', () => {
     await sftp.mcpSftpDownload(args, policy)
     assert.deepEqual(queue.map(item => item.typeFrom), ['local', 'remote'])
     assert.ok(queue.every(item => !('resolvePolicy' in item)))
+  })
+
+  test('the approval dialog distinguishes one filename containing a comma from two files', async t => {
+    const { sftp } = await setupTransfers(t)
+    const { build } = require('rolldown')
+    const { renderToStaticMarkup } = require('react-dom/server')
+    const input = require.resolve('../../client/components/common/mcp-transfer-approval.tsx')
+    const { output } = await build({ input, external: id => id !== input, write: false, output: { format: 'cjs' } })
+    const dialogs = []
+    const stubs = {
+      'react/jsx-runtime': require('react/jsx-runtime'),
+      './modal': {
+        confirm ({ content, onOk }) {
+          dialogs.push(renderToStaticMarkup(content))
+          onOk()
+        }
+      }
+    }
+    const module = {}
+    require('node:vm').runInNewContext(output[0].code, { module, window, require: name => stubs[name] || {} })
+    window.confirmTransfer = module.exports
+    for (const fromPath of [['notes, receipts.txt'], ['notes', 'receipts.txt']]) {
+      await sftp.mcpApproveTransfer({ direction: 'download', fromPath, toPath: '/tmp/docs', isDirectory: true })
+    }
+    assert.equal(dialogs.length, 2)
+    assert.deepEqual(dialogs.map(html => html.match(/<li>/g).length), [1, 2])
+    assert.match(dialogs[0], /notes, receipts\.txt/)
+    assert.match(dialogs[1], /notes<.*>receipts\.txt/)
   })
 
   test('the write tools are opt-in and default to off', () => {

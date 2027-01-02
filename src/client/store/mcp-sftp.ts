@@ -115,7 +115,7 @@ export default {
     const options = transferOptions || {}
     const verdict = decideTransferApproval({
       direction: spec.direction,
-      fromPath: spec.fromPath,
+      fromPath: spec.direction === 'upload' ? spec.fromPath : undefined,
       toPath: spec.toPath,
       strict: !!options.strict,
       homeDir: window.pre && window.pre.homeOrTmp,
@@ -132,8 +132,9 @@ export default {
         host: spec.host
       })
       if (!approved) {
+        const source = Array.isArray(spec.fromPath) ? JSON.stringify(spec.fromPath) : spec.fromPath
         throw new Error(
-          `MCP ${spec.direction} refused by the user: ${spec.fromPath} -> ${spec.toPath}`
+          `MCP ${spec.direction} refused by the user: ${source} -> ${spec.toPath}`
         )
       }
     }

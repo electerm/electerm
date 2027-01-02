@@ -8,7 +8,7 @@ let zmodemCommand, prepareZmodem, startZmodem, TransferClientBase
 before(async () => {
   global.window = {}
   const stubs = {
-    '../components/terminal/idle-shell.ts': 'export const getIdleShellType = async () => window.shell',
+    '../components/terminal/idle-shell.ts': 'export const getIdleShellInfo = async () => window.shell && ({ shell: window.shell, windowsPaths: window.windowsPaths })',
     '../../common/choose-save-folder.ts': 'export const chooseSaveDirectory = async () => "manual"',
     '../sftp/file-read.ts': 'export const getLocalFileInfo = async () => ({})'
   }
@@ -74,6 +74,7 @@ function setup (t) {
     t.after(() => client.destroy())
   }
   window.shell = 'bash'
+  window.windowsPaths = false
   window.refs.set('term-one', term)
   window.store = {
     activeTabId: 'one',
@@ -85,14 +86,14 @@ function setup (t) {
 
 test('download gates the destination folder once and hands the approved names to the selected session', async t => {
   const { term, sent, approvals } = setup(t)
-  const args = { ...download, remoteFiles: ['/a/data', '/b/.profile'], protocol: 'trzsz' }
+  const args = { ...download, remoteFiles: ['/a/data, notes', '/b/.profile'], protocol: 'trzsz' }
   const { tabId, command } = await prepareZmodem({ ...args, direction: 'download' })
   const policy = { approvedCommand: command, expiresAt: Date.now() + 30000 }
   window.store.activeTabId = 'two'
   await startZmodem('download', { ...args, tabId }, policy)
   assert.deepEqual(approvals.map(a => a.spec), [{
     direction: 'download',
-    fromPath: '/a/data, /b/.profile',
+    fromPath: ['/a/data, notes', '/b/.profile'],
     toPath: '/downloads',
     isDirectory: true,
     host: 'example.org'
@@ -100,7 +101,7 @@ test('download gates the destination folder once and hands the approved names to
   assert.ok(approvals.every(a => a.policy === policy))
   assert.deepEqual(term.trzszClient.pendingMcpSelection, {
     saveFolder: '/downloads',
-    allowedNames: ['data', '.profile']
+    allowedNames: ['data, notes', '.profile']
   })
   assert.deepEqual(sent, [command])
   assert.equal(await term.zmodemClient.openSaveFolderSelect(), 'manual')
@@ -110,11 +111,14 @@ test('download gates the destination folder once and hands the approved names to
 
 test('download preserves literal POSIX names and recognizes Windows path separators', async t => {
   const { term } = setup(t)
-  for (const [shell, files, names] of [
-    ['bash', ['/tmp/part\\report.txt', '/tmp/   '], ['part\\report.txt', '   ']],
-    ['pwsh', ['C:\\tmp\\report.txt', 'C:/tmp/info.txt'], ['report.txt', 'info.txt']]
+  for (const [shell, windowsPaths, files, names] of [
+    ['bash', false, ['/tmp/part\\report.txt', '/tmp/   '], ['part\\report.txt', '   ']],
+    ['pwsh', false, ['/tmp/part\\report.txt', 'C:log'], ['part\\report.txt', 'C:log']],
+    ['pwsh', true, ['C:\\tmp\\report.txt', 'C:/tmp/info.txt', 'C:log'], ['report.txt', 'info.txt', 'log']],
+    ['cmd', true, ['D:data.txt'], ['data.txt']]
   ]) {
     window.shell = shell
+    window.windowsPaths = windowsPaths
     const args = { ...download, tabId: 'one', remoteFiles: files }
     const approvedCommand = zmodemCommand('download', args, shell)
     await startZmodem('download', args, { approvedCommand, expiresAt: Date.now() + 30000 })

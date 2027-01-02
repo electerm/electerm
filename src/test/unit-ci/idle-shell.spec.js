@@ -164,6 +164,14 @@ test('uses the actual local executable and common empty shell prompts', async ()
   assert.equal(await getIdleShellType('test'), '')
 })
 
+test('the idle prompt identifies the path convention for PowerShell downloads', async () => {
+  const { getIdleShellInfo } = await moduleReady
+  for (const [prompt, windowsPaths] of [['PS /home/test> ', false], ['PS C:\\Users\\Test> ', true]]) {
+    attach('pwsh', prompt)
+    assert.deepEqual(await getIdleShellInfo('test'), { shell: 'pwsh', windowsPaths })
+  }
+})
+
 test('startup can verify an idle prompt without treating a running command as idle', async () => {
   const { getIdleShellType } = await moduleReady
   const session = attach('/bin/bash', 'user@host:~$ ')
