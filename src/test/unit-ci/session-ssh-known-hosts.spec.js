@@ -21,12 +21,16 @@ function createHostKey (label) {
   return Buffer.from(`${pair.public} ${label}`.trim().split(/\s+/)[1], 'base64')
 }
 
+function hashHost (host) {
+  const salt = crypto.randomBytes(20)
+  const digest = crypto.createHmac('sha1', salt).update(host).digest('base64')
+  return `|1|${salt.toString('base64')}|${digest}`
+}
+
 describe('ssh known_hosts verification', () => {
   test('matches hashed host entries', () => {
-    const salt = crypto.randomBytes(20)
     const host = 'example.test'
-    const digest = crypto.createHmac('sha1', salt).update(host).digest('base64')
-    const token = `|1|${salt.toString('base64')}|${digest}`
+    const token = hashHost(host)
     assert.equal(matchesKnownHostField(token, host, 22), true)
     assert.equal(matchesKnownHostField(token, 'other.test', 22), false)
   })
@@ -221,6 +225,20 @@ describe('ssh known_hosts verification', () => {
     }
   })
 
+  test('unsupported markers are preserved but never count as saved keys', async t => {
+    const dir = await fs.promises.mkdtemp(join(os.tmpdir(), 'electerm-known-hosts-'))
+    t.after(() => fs.promises.rm(dir, { recursive: true, force: true }))
+    const knownHostsPath = join(dir, 'known_hosts')
+    const options = { host: 'Example.Test', port: 22, knownHostsPath }
+    const hostKey = createHostKey('unsupported')
+    const line = `@other example.test ssh-ed25519 ${hostKey.toString('base64')}\n`
+    await fs.promises.writeFile(knownHostsPath, line)
+    assert.equal((await checkKnownHosts({ ...options, hostKey })).status, 'not-found')
+    await replaceKnownHost({ ...options, hostKey: createHostKey('new') })
+    assert.ok((await fs.promises.readFile(knownHostsPath, 'utf8')).startsWith(line))
+    assert.equal((await checkKnownHosts({ ...options, hostKey })).status, 'mismatch')
+  })
+
   test('replaceKnownHost keeps @cert-authority entries', async () => {
     const tempDir = await fs.promises.mkdtemp(join(os.tmpdir(), 'electerm-known-hosts-'))
     try {
@@ -323,9 +341,7 @@ describe('ssh known_hosts verification', () => {
     const hostKey = createHostKey('saved')
     const changedKey = createHostKey('changed')
     const key = `ssh-ed25519 ${hostKey.toString('base64')}`
-    const salt = crypto.randomBytes(20)
-    const digest = crypto.createHmac('sha1', salt).update('example.test').digest('base64')
-    const hashed = `|1|${salt.toString('base64')}|${digest}`
+    const hashed = hashHost('example.test')
     const status = async (host, hostKey) => (await checkKnownHosts({ host, port: 22, hostKey, knownHostsPath })).status
 
     for (const saved of ['example.test', 'Example.Test', '*.TEST', hashed]) {
@@ -336,6 +352,73 @@ describe('ssh known_hosts verification', () => {
         await fs.promises.writeFile(knownHostsPath, `@revoked ${saved} ${key}\n`)
         assert.equal(await status(host, hostKey), 'revoked', `${host} against ${saved}`)
       }
+    }
+  })
+
+  test('ASCII case folding keeps distinct internationalized hosts separate', async t => {
+    const dir = await fs.promises.mkdtemp(join(os.tmpdir(), 'electerm-known-hosts-'))
+    t.after(() => fs.promises.rm(dir, { recursive: true, force: true }))
+    const knownHostsPath = join(dir, 'known_hosts')
+    // Unicode lowercasing turns the capital sigma here into a final sigma.
+    const first = { host: 'ΟΣ-1.TEST', port: 22, knownHostsPath, hostKey: createHostKey('first') }
+    const second = { ...first, host: 'ος-1.test', hostKey: createHostKey('second') }
+    await appendKnownHost(first)
+    assert.equal((await checkKnownHosts(second)).status, 'not-found')
+    assert.equal(matchesKnownHostField('ΟΣ-*.TEST', second.host, 22), false)
+    assert.equal(matchesKnownHostField('ΟΣ-*.TEST', 'ΟΣ-1.test', 22), true)
+
+    await appendKnownHost(second)
+    await replaceKnownHost({ ...second, hostKey: createHostKey('replacement') })
+    assert.equal((await checkKnownHosts(first)).status, 'match')
+    assert.equal((await checkKnownHosts(second)).status, 'mismatch')
+  })
+
+  test('hashes of the original spelling still match, including revocations', async t => {
+    const dir = await fs.promises.mkdtemp(join(os.tmpdir(), 'electerm-known-hosts-'))
+    t.after(() => fs.promises.rm(dir, { recursive: true, force: true }))
+    const knownHostsPath = join(dir, 'known_hosts')
+    const hostKey = createHostKey('saved')
+    const host = 'Example.Test'
+    for (const [port, name] of [[22, host], [22, `[${host}]:22`], [2222, `[${host}]:2222`]]) {
+      const saved = `${hashHost(name)} ssh-ed25519 ${hostKey.toString('base64')}\n`
+      const options = { host, port, hostKey, knownHostsPath }
+      await fs.promises.writeFile(knownHostsPath, saved)
+      assert.equal((await checkKnownHosts(options)).status, 'match')
+      await fs.promises.writeFile(knownHostsPath, '@revoked ' + saved)
+      assert.equal((await checkKnownHosts(options)).status, 'revoked')
+    }
+  })
+
+  test('IPv6 addresses ignore hex case but keep interface names distinct', () => {
+    for (const [port, token] of [
+      [22, 'FE80::1%NIC1'],
+      [22, 'FE80::*NIC1'],
+      [22, 'FE80::1?NIC1'],
+      [2222, '[FE80::1%NIC1]:2222'],
+      [2222, '[FE80::*NIC1]:2222']
+    ]) {
+      assert.equal(matchesKnownHostField(token, '[fe80::1%NIC1]', port), true)
+      assert.equal(matchesKnownHostField(token, 'fe80::1%nic1', port), false)
+    }
+  })
+
+  test('updating a key preserves other aliases and wildcard matches', async t => {
+    const dir = await fs.promises.mkdtemp(join(os.tmpdir(), 'electerm-known-hosts-'))
+    t.after(() => fs.promises.rm(dir, { recursive: true, force: true }))
+    const knownHostsPath = join(dir, 'known_hosts')
+    const oldKey = createHostKey('shared')
+    const newKey = createHostKey('new')
+    for (const [port, field] of [[22, 'example.test,other.test'], [22, '*.test,!skip.test'], [2222, '[*.test]:2222']]) {
+      const options = { host: 'Example.Test', port, knownHostsPath }
+      const line = `${field} ssh-ed25519 ${oldKey.toString('base64')} shared key\n`
+      await fs.promises.writeFile(knownHostsPath, line)
+      await replaceKnownHost({ ...options, hostKey: newKey })
+      const status = async (host, hostKey) => (await checkKnownHosts({ ...options, host, hostKey })).status
+      assert.equal(await status('other.test', oldKey), 'match', field)
+      assert.equal(await status('example.test', oldKey), 'mismatch', field)
+      assert.equal(await status('example.test', newKey), 'match', field)
+      if (port === 22) assert.equal(await status('skip.test', oldKey), 'not-found', field)
+      assert.match(await fs.promises.readFile(knownHostsPath, 'utf8'), / shared key\n/)
     }
   })
 

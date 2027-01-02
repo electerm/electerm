@@ -4,16 +4,23 @@ const os = require('os')
 const { dirname, join } = require('path')
 const { parseKey } = require('@electerm/ssh2/lib/protocol/keyParser.js')
 
-// Host names ignore case. OpenSSH also saves and hashes them in lower case.
-function normalizeHost (host = '') {
+function foldHostCase (name) {
+  // Fold only ASCII. Unicode lowercasing can merge distinct DNS names, and
+  // an IPv6 zone after '%' can be a case-sensitive interface name.
+  const zone = name.indexOf('%')
+  const end = zone === -1 ? name.length : zone
+  return name.slice(0, end).replace(/[A-Z]/g, letter => letter.toLowerCase()) + name.slice(end)
+}
+
+function unbracketHost (host) {
   if (typeof host !== 'string') {
     return ''
   }
-  const name = host.toLowerCase()
-  if (name.startsWith('[') && name.endsWith(']')) {
-    return name.slice(1, -1)
-  }
-  return name
+  return host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host
+}
+
+function normalizeHost (host) {
+  return foldHostCase(unbracketHost(host))
 }
 
 function getKnownHostsPath () {
@@ -21,25 +28,47 @@ function getKnownHostsPath () {
 }
 
 function getKnownHostCandidates (host, port) {
-  const normalizedHost = normalizeHost(host)
+  const original = unbracketHost(host)
   const normalizedPort = Number(port) || 22
-  const candidates = [`[${normalizedHost}]:${normalizedPort}`]
-  // An entry without a port is the server on port 22
-  if (normalizedPort === 22) {
-    candidates.unshift(normalizedHost)
+  const candidates = []
+  // OpenSSH hashes lowercase names. Also try hashes made from the exact input.
+  for (const name of new Set([foldHostCase(original), original])) {
+    if (normalizedPort === 22 && name) candidates.push(name)
+    candidates.push(`[${name}]:${normalizedPort}`)
   }
-  return candidates.filter(Boolean)
+  return candidates
 }
 
-function escapeRegExp (value) {
-  return value.replace(/[|\\{}()[\]^$+?.*]/g, '\\$&')
+function hasWildcard (token) {
+  return token.includes('*') || token.includes('?')
 }
 
-function wildcardToRegExp (value) {
-  const pattern = escapeRegExp(value)
-    .replace(/\\\*/g, '.*')
-    .replace(/\\\?/g, '.')
-  return new RegExp(`^${pattern}$`)
+function matchesWildcard (pattern, folded, candidate) {
+  // A wildcard can consume '%', so use the candidate's position to decide
+  // when to switch back to the original, case-sensitive pattern.
+  const zone = candidate.indexOf('%')
+  let pos = 0
+  let index = 0
+  let star = -1
+  let retry = 0
+  while (pos < candidate.length) {
+    const literal = zone !== -1 && pos > zone ? pattern[index] : folded[index]
+    if (literal === '*') {
+      star = index++
+      retry = pos
+    } else if (literal === '?' || literal === candidate[pos]) {
+      index++
+      pos++
+    } else if (star !== -1) {
+      // Let the most recent '*' consume one more character.
+      index = star + 1
+      pos = ++retry
+    } else {
+      return false
+    }
+  }
+  while (pattern[index] === '*') index++
+  return index === pattern.length
 }
 
 function matchesHashedHost (entry, candidate) {
@@ -67,16 +96,9 @@ function matchesHostToken (token, candidates) {
   if (token.startsWith('|1|')) {
     return candidates.some(candidate => matchesHashedHost(token, candidate))
   }
-  const name = token.toLowerCase()
-  const matcher = name.includes('*') || name.includes('?')
-    ? wildcardToRegExp(name)
-    : null
-  return candidates.some(candidate => {
-    if (matcher) {
-      return matcher.test(candidate)
-    }
-    return name === candidate
-  })
+  const name = foldHostCase(token)
+  if (!hasWildcard(token)) return candidates.includes(name)
+  return candidates.some(candidate => matchesWildcard(token, name, candidate))
 }
 
 function matchesKnownHostField (hostField, host, port) {
@@ -115,6 +137,9 @@ function parseKnownHostsLine (line) {
       return null
     }
     marker = parts.shift()
+    if (marker !== '@cert-authority' && marker !== '@revoked') {
+      return null
+    }
   }
   const [hosts, keyType, keyData] = parts
   if (!hosts || !keyType || !keyData) {
@@ -244,22 +269,27 @@ async function removeKnownHost (options) {
   if (!content) {
     return
   }
-  const lines = content.split(/\r?\n/)
-  const filtered = lines.filter(line => {
+  const candidates = getKnownHostCandidates(host, port)
+  const filtered = content.split(/\r?\n/).flatMap(line => {
     const entry = parseKnownHostsLine(line)
-    if (!entry) {
-      return true
+    if (!entry || entry.marker || entry.keyType !== keyType ||
+        !matchesHostCandidates(entry.hosts, candidates)) {
+      return line
     }
-    if (entry.marker === '@cert-authority' || entry.marker === '@revoked') {
+    // Remove exact aliases individually. A matching wildcard still protects
+    // other hosts, so exclude just the endpoint being updated.
+    let exclude = false
+    const remaining = entry.hosts.split(',').filter(token => {
+      if (token.startsWith('!') || !matchesHostToken(token, candidates)) return true
+      if (!hasWildcard(token)) return false
+      exclude = true
       return true
+    })
+    if (exclude) remaining.unshift('!' + candidates[0])
+    if (!remaining.some(token => !token.startsWith('!'))) {
+      return []
     }
-    if (!matchesKnownHostField(entry.hosts, host, port)) {
-      return true
-    }
-    if (entry.keyType !== keyType) {
-      return true
-    }
-    return false
+    return line.replace(entry.hosts, () => remaining.join(','))
   })
   await fs.promises.writeFile(knownHostsPath, filtered.join('\n'), {
     mode: 0o600
