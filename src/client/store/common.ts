@@ -1,5 +1,5 @@
 import handleError from '../common/error-handler'
-import Modal from '../components/common/modal'
+import confirmQuit from '../components/tabs/confirm-quit'
 import { debounce } from 'lodash-es'
 import { mobileBreakpoint, splitMap } from '../common/constants/layout.ts'
 import { settingSyncId } from '../common/constants/settings.ts'
@@ -12,7 +12,6 @@ import type { ExitAction } from '../types/ipc'
 
 type StoreUpdate = Partial<StoreState> & { screenWidth?: number, screenHeight?: number }
 
-const e = window.translate
 const { assign } = Object
 
 function getLangName (lang: string = window.store?.config.language || window.initLanguage || 'en_us') {
@@ -101,36 +100,26 @@ export default {
       window.store.isTransporting
     ) {
       evt.returnValue = false
-      const mod = Modal.confirm({
+      confirmQuit({
         onCancel: () => {
           window.confirmExit = false
-          mod.destroy()
         },
         onOk: () => {
           window.confirmExit = true
           if (window.exitFunction) window.store[window.exitFunction]()
-        },
-        title: e('quit'),
-        okText: e('ok'),
-        cancelText: e('cancel'),
-        content: ''
+        }
       })
     }
   },
 
   beforeExitApp (evt: unknown, name: ExitAction) {
-    const mod = Modal.confirm({
+    confirmQuit({
       onCancel: () => {
         appWindow.cancelExit()
-        mod.destroy()
       },
       onOk: () => {
         appWindow.confirmExit(name)
-      },
-      title: e('quit'),
-      okText: e('ok'),
-      cancelText: e('cancel'),
-      content: ''
+      }
     })
   },
 

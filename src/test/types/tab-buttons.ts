@@ -3,6 +3,7 @@ import AddBtn from '../../client/components/tabs/add-btn'
 import type AddBtnMenu from '../../client/components/tabs/add-btn-menu'
 import AppDrag from '../../client/components/tabs/app-drag'
 import confirmCloseTabs from '../../client/components/tabs/confirm-close-tabs'
+import confirmQuit from '../../client/components/tabs/confirm-quit'
 import LayoutMenu from '../../client/components/tabs/layout-menu'
 import { getLayoutIcon } from '../../client/components/tabs/layout-select'
 import NoSessionPanel from '../../client/components/tabs/no-session'
@@ -38,6 +39,9 @@ confirmCloseTabs(list.tabs, onNewTab)
 createElement(SessionList, { ...list, tabs: store.history })
 // @ts-expect-error Confirmation takes the action to run after the dialog closes.
 confirmCloseTabs(list.tabs, store.closeTab)
+confirmQuit({ onOk: onNewTab, onCancel: onNewTab })
+// @ts-expect-error Cancelling must be handled: the window is waiting for it.
+confirmQuit({ onOk: onNewTab })
 
 createElement(LayoutMenu, { layout: store.layout })
 createElement(getLayoutIcon('twoColumns'))
