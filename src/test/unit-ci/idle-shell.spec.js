@@ -588,6 +588,25 @@ test('PowerShell can send OSC A and the prompt in separate terminal writes', asy
   }
 })
 
+test('a PowerShell prompt clears a pending download when the command exited without a handshake', async t => {
+  const { Terminal } = require('@xterm/headless')
+  const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.ts')
+  const { TransferClientBase } = await import('../../client/components/terminal/transfer-client-base.ts')
+  const { getIdleShellInfo } = await moduleReady
+  const session = attach('pwsh.exe', '')
+  const term = session.term = new Terminal({ allowProposedApi: true })
+  term.loadAddon(session.cmdAddon = new CommandTrackerAddon())
+  const client = new TransferClientBase(session)
+  t.after(() => { client.destroy(); term.dispose() })
+  const write = text => new Promise(resolve => term.write(text, resolve))
+  await write('\x1b]633;A\x07PS C:\\Users\\Test> ')
+  client.setMcpSelection({ saveFolder: 'docs', allowedNames: ['notes'] }, async () => !!(await getIdleShellInfo('test')))
+  await write('sz notes\r\n\x1b]633;C\x07')
+  assert.ok(client.pendingMcpSelection)
+  await write('sz was not found\r\n\x1b]633;A\x07PS C:\\Users\\Test> ')
+  await t.waitFor(() => assert.equal(client.pendingMcpSelection, null))
+})
+
 test('tracks a custom OSC prompt through xterm and invalidates it when input or the foreground program changes', async () => {
   const { Terminal } = require('@xterm/headless')
   const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.ts')

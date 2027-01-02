@@ -238,7 +238,9 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
       // Release an unused approval when the command returns to an idle prompt.
       if (commandFinished) {
         this.mcpPromptListener = this.terminal?.term?.onWriteParsed(async () => {
-          const done = await commandFinished().catch(() => false)
+          // The OSC prompt tracker can register its own onWriteParsed listener
+          // after ours. Let it capture this row before checking the prompt.
+          const done = await Promise.resolve().then(commandFinished).catch(() => false)
           if (done && this.pendingMcpSelection === selection) this.clearMcpSelection()
         })
       }
