@@ -1,3 +1,6 @@
+// Load package.json from the source tree when fs imports runtime-constants.
+process.env.NODE_ENV = 'development'
+
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { execFile } = require('node:child_process')
