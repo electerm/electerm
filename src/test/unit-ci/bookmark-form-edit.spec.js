@@ -16,6 +16,33 @@ const displayed = {
   watchers: []
 }
 
+test('editing a color-only bookmark preserves its marker and allows choosing the group icon', async () => {
+  const { createBaseInitValues } = await import('../../client/components/bookmark-form/common/init-values.ts')
+  const { bookmarkEditFields } = await import('../../client/components/bookmark-form/common/edit-fields.ts')
+  const group = { id: 'servers', bookmarkIds: ['saved', 7], icon: 'icon:cloud' }
+  const bookmarkGroups = [group]
+  const formData = { id: 'saved', color: '#123456', icon: '' }
+  const initial = createBaseInitValues({ formData, bookmarkGroups }, 'ssh')
+  assert.equal(initial.icon, '')
+  assert.equal(initial.color, formData.color)
+  assert.deepEqual(bookmarkEditFields(initial, { ...initial, icon: group.icon }, connectionKeys), { icon: group.icon })
+
+  const local = createBaseInitValues({ formData: { id: 7, color: '#abcdef' }, bookmarkGroups }, 'local')
+  assert.equal(local.icon, undefined)
+  assert.equal(local.color, '#abcdef')
+})
+
+test('new bookmarks inherit the group icon unless the draft already has an icon', async () => {
+  const { createBaseInitValues } = await import('../../client/components/bookmark-form/common/init-values.ts')
+  const { newBookmarkIdPrefix } = await import('../../client/common/constants/bookmark.ts')
+  const group = { id: 'servers', bookmarkIds: [], icon: 'icon:cloud' }
+  const props = { bookmarkGroups: [group], currentBookmarkGroupId: group.id }
+  const formData = { id: newBookmarkIdPrefix + ':1' }
+  assert.equal(createBaseInitValues({ ...props, formData }, 'ssh').icon, group.icon)
+  const custom = { ...formData, icon: 'icon:ubuntu' }
+  assert.equal(createBaseInitValues({ ...props, formData: custom }, 'ssh').icon, custom.icon)
+})
+
 test('unmounted controls keep composite settings, skip conditional fields and respect cleared values', async () => {
   const { includeDeferredFields } = await import('../../client/components/bookmark-form/common/edit-fields.ts')
   const tabs = [{

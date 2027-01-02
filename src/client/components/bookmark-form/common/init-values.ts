@@ -24,27 +24,20 @@ export function createBaseInitValues<T extends ConnectionType> (
   const { formData = {}, bookmarkGroups = [], currentBookmarkGroupId } = props
   const id = formData.id || ''
 
-  // Determine bookmark group ID
-  const initBookmarkGroupId = !isNewBookmarkId(id)
-    ? findBookmarkGroupId(bookmarkGroups, id)
-    : currentBookmarkGroupId
-
-  // Start with defaults and formData
+  const isNew = isNewBookmarkId(id)
   const saved: BookmarkFormValues = deepCopy(formData)
   const base = {
     ...defaults,
     ...saved,
     type: sessionType,
-    category: initBookmarkGroupId
+    category: isNew ? currentBookmarkGroupId : findBookmarkGroupId(bookmarkGroups, id)
   }
 
-  // Only set default color if no color exists (for new bookmarks)
   if (!base.color) {
     base.color = getColorFromCategory(bookmarkGroups, base.category)
   }
-  // same for the icon: a bookmark filed under a group starts with the group's
-  // icon, and can still be changed or removed on its own
-  if (!base.icon) {
+  // On a saved bookmark, an empty or missing icon means show the color marker.
+  if (isNew && !base.icon) {
     base.icon = getIconFromCategory(bookmarkGroups, base.category)
   }
 
