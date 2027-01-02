@@ -220,9 +220,11 @@ npm run lint
 npm run fix
 ```
 
-Edit the ESLint and TypeScript configs in `src/build/init/`. `npm install` copies
-them to the project root. Use `npm run init-config` to refresh the copies after
-editing the templates or installing with `--ignore-scripts`.
+Place new config files directly in `src/build/init/`. `npm install` copies missing
+files to the project root and preserves existing files. The installer uses
+`.sample.env` to create `.env` separately. After installing with `--ignore-scripts`,
+use `npm run init-config` to copy missing configs. To pick up a template change,
+remove the corresponding root copy first if you no longer need its local edits.
 
 ## Test
 

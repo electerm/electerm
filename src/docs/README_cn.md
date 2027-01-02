@@ -220,8 +220,9 @@ npm run lint
 npm run fix
 ```
 
-请在 `src/build/init/` 中修改 ESLint 和 TypeScript 配置。`npm install` 会将它们复制到项目根目录。
-修改模板或使用 `--ignore-scripts` 安装依赖后，运行 `npm run init-config` 更新根目录中的副本。
+将新配置文件直接放入 `src/build/init/`。`npm install` 只会将项目根目录中缺少的文件复制过去，保留已有文件。
+安装脚本会单独使用 `.sample.env` 创建 `.env`。使用 `--ignore-scripts` 安装依赖后，可运行 `npm run init-config` 补齐缺少的配置。
+如果要应用模板更新且无需保留本地修改，请先删除根目录中的对应副本，再运行该命令。
 
 ## 测试
 
