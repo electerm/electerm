@@ -140,6 +140,7 @@ export default class FileSection extends React.Component<Props> {
     const text = files.map(f => prefix + fileEntryPath(f)).join('\n')
     copyToClipboard(text)
     window.store.fileOperation = isCut ? fileOperationsMap.mv : fileOperationsMap.cp
+    window.store.fileOperationText = text
     if (file.type === typeMap.remote) {
       const source = transferSource(this.props.tab)
       window.store.copiedRemoteFiles = {
@@ -156,6 +157,8 @@ export default class FileSection extends React.Component<Props> {
     const { file } = this
     const files = targetFiles || (this.isSelected(file.id) ? this.props.getSelectedFiles() : [file])
     copyToClipboard(files.map(fileEntryPath).join('\n'))
+    // A copied path is only text, even the path of the file that was cut.
+    window.store.fileOperation = fileOperationsMap.cp
   }
 
   onCut = (targetFiles?: readonly PaneFile[]) => {
@@ -171,15 +174,20 @@ export default class FileSection extends React.Component<Props> {
   onPaste = async () => {
     const { type } = this.file
     const path = this.props[`${type}Path`]
-    const { tab, fileOperation } = this.props
+    const { tab } = this.props
     const text = readClipboard()
     if (text === null) return
+    // A cut lasts only while the clipboard holds what was cut. Text copied
+    // since, here or elsewhere, must never be moved.
+    const operation = text === window.store.fileOperationText
+      ? this.props.fileOperation
+      : fileOperationsMap.cp
     // A remote path only means something on the server it was copied from, so
     // on another server a paste does what a drag from the source tab does.
     // Nothing is known about text that was not copied in this window.
     const copied = window.store.copiedRemoteFiles
     if (copied?.text !== text) {
-      return this.props.addTransferList(pasteTransfers(text, type, path, transferSource(tab), fileOperation))
+      return this.props.addTransferList(pasteTransfers(text, type, path, transferSource(tab), operation))
     }
 
     const targetRoute = fileRoute(getSftpRef(tab.id)?.sftp)
@@ -209,7 +217,7 @@ export default class FileSection extends React.Component<Props> {
       fileRoute: copied.route,
       // Refresh the local target pane after a download from another tab.
       localTabId: from === tab ? undefined : tab.id
-    }, fileOperation))
+    }, operation))
   }
 
   onDragStart = (e: React.DragEvent) => {

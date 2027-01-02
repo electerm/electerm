@@ -89,12 +89,18 @@ function createWindow (settings) {
     })
   }
 
+  const entry = (type, p) => {
+    const at = p.lastIndexOf('/')
+    return { type, path: p.slice(0, at), name: p.slice(at + 1) }
+  }
+
   function copyFrom (tabId, type, paths, isCut) {
-    const files = paths.map(p => {
-      const at = p.lastIndexOf('/')
-      return { type, path: p.slice(0, at), name: p.slice(at + 1) }
-    })
-    pane(tabId, type, '/srv').onCopy(files, isCut)
+    pane(tabId, type, '/srv').onCopy(paths.map(p => entry(type, p)), isCut)
+  }
+
+  // the "Copy file path" menu item
+  function copyPath (tabId, type, path) {
+    pane(tabId, type, '/srv').onCopyPath([entry(type, path)])
   }
 
   async function paste (tabId, type, dir) {
@@ -103,8 +109,32 @@ function createWindow (settings) {
     return jobs.map(j => [j.operation, j.tabId, j.fromPath, j.toPath])
   }
 
-  return { tabs, channels, clipboard, copyFrom, paste, between, warnings, jobs }
+  return { tabs, channels, clipboard, copyFrom, copyPath, paste, between, warnings, jobs }
 }
+
+test('a path copied after a cut is not moved', async () => {
+  const win = createWindow({ a: one })
+  const report = '/home/me/report.txt'
+  // "Copy file path" on another file, and on the cut file itself
+  for (const path of ['/home/me/keys.txt', report]) {
+    win.copyFrom('a', 'local', [report], true)
+    win.copyPath('a', 'local', path)
+    assert.deepEqual(await win.paste('a', 'local', '/tmp'), [['cp', 'a', path, '/tmp/' + path.split('/').pop()]])
+  }
+})
+
+test('a cut does not apply to text copied elsewhere', async () => {
+  const win = createWindow({ a: one })
+  // a path from the terminal or an editor, a file copied in another window
+  for (const [type, text] of [['local', '/home/me/keys.txt'], ['remote', 'remote:/etc/hosts']]) {
+    win.copyFrom('a', type, ['/srv/x'], true)
+    win.clipboard.text = text
+    const path = text.replace('remote:', '')
+    assert.deepEqual(await win.paste('a', type, '/tmp'), [['cp', 'a', path, '/tmp/' + path.split('/').pop()]])
+  }
+  win.copyFrom('a', 'local', ['/srv/x', '/srv/y'], true)
+  assert.deepEqual(await win.paste('a', 'local', '/tmp'), [['mv', 'a', '/srv/x', '/tmp/x'], ['mv', 'a', '/srv/y', '/tmp/y']])
+})
 
 test('on the same server a paste is a copy or move there, whichever tab it is', async () => {
   const win = createWindow({ a: one, a2: one })
