@@ -1,5 +1,6 @@
 const { FTPError, FileType } = require('basic-ftp')
 const FtpClientWrapper = require('./ftp-client')
+const { ftpAccount } = require('./file-route')
 const { RemoteFileCopies } = require('./open-remote-file')
 const { TerminalBase } = require('./session-base')
 const { commonExtends } = require('./session-common')
@@ -167,7 +168,10 @@ class Ftp extends TerminalBase {
     }
     await this.testConnection()
     globalState.setSession(this.pid, this)
-    this.account = { username: this.initOptions.user ?? 'anonymous', canOpenFile: true }
+    this.account = {
+      ...ftpAccount(this.initOptions),
+      canOpenFile: true
+    }
     return returnAccount ? this.account : 'ok'
   }
 

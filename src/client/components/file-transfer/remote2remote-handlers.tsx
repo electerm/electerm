@@ -12,6 +12,8 @@ const handlerRefId = 'remote2remote-handlers'
 
 type Source = PaneFile & { tabId: DataId }
 interface Target {
+  sourceRoute?: string
+  targetRoute?: string
   targetPathBase: string
   targetTab: Pick<StoreTab, 'id' | 'host' | 'title' | 'type'>
 }
@@ -31,9 +33,11 @@ export default class Remote2RemoteHandlers extends Component {
     this.handlers.clear()
   }
 
-  createHandler = ({ fromFile, targetPathBase, targetTab }: Target & { fromFile: Source }) => {
+  createHandler = ({ fromFile, targetPathBase, targetTab, sourceRoute, targetRoute }: Target & { fromFile: Source }) => {
     const handler = new Remote2RemoteHandler({
       fromFile,
+      sourceRoute,
+      targetRoute,
       // `fromFile.name` comes straight off the source server's READDIR, so it
       // is attacker-controlled. It is written to the target host as the victim
       // below, so it must not be able to leave `targetPathBase`.
@@ -56,9 +60,9 @@ export default class Remote2RemoteHandlers extends Component {
     if (transfer.remote2remoteId) this.handlers.get(transfer.remote2remoteId)?.onStepEnd(transfer.id, success)
   }
 
-  onRemote2RemoteDrop = ({ fromFiles, targetPathBase, targetTab }: Target & { fromFiles: readonly Source[] }) => {
+  onRemote2RemoteDrop = ({ fromFiles, ...target }: Target & { fromFiles: readonly Source[] }) => {
     for (const fromFile of fromFiles) {
-      this.createHandler({ fromFile, targetPathBase, targetTab })
+      this.createHandler({ fromFile, ...target })
     }
   }
 

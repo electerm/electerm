@@ -6,6 +6,7 @@ import type { FileTransfer, Side, TransferDecision, TransferFile } from '../../m
 import type { DataId } from '../../common/bookmark-types'
 import type { TransferHandle, TransferOptions } from '../../types/sftp'
 import type { StoreConfig } from '../../types/platform'
+import { errorText } from '../../common/error-text.ts'
 import { typeMap, fileOperationsMap, fileActions } from '../../common/constants'
 import format, { transferProgress } from './transfer-speed-format'
 import { transferChannel, renameTarget } from './transfer-actions.ts'
@@ -17,6 +18,7 @@ import {
   getRemoteFileInfo,
   getFolderFromFilePath
 } from '../sftp/file-read'
+import { fileRoute } from '../sftp/file-route.ts'
 import { refsTransfers, refsStatic, getSftpRef } from '../common/ref'
 import { notification } from '../common/notification'
 import './transfer.styl'
@@ -28,12 +30,6 @@ interface Props extends Pick<FileTransfer, 'inited' | 'pausing'> {
 }
 
 type Update = Parameters<TransferOptions['onEnd']>[0] & Pick<FileTransfer, 'status' | 'error'> & { skipped?: boolean }
-
-function requireSftp (tabId: DataId) {
-  const sftp = getSftpRef(tabId)?.sftp
-  if (!sftp) throw new Error('File transfer connection unavailable')
-  return sftp
-}
 
 export default class TransportAction extends Component<Props> {
   declare id: string
@@ -98,13 +94,27 @@ export default class TransportAction extends Component<Props> {
     refsTransfers.remove(this.id)
   }
 
+  // A tab can reconnect while waiting for a queue slot, a conflict
+  // decision or the next batch of a recursive FTP transfer.
+  getPanel (tabId: DataId) {
+    const panel = getSftpRef(tabId)
+    const expected = this.props.transfer.fileRoute
+    return !expected || fileRoute(panel?.sftp) === expected ? panel : undefined
+  }
+
+  requireSftp (tabId: DataId) {
+    const sftp = this.getPanel(tabId)?.sftp
+    if (!sftp) throw new Error('File transfer connection unavailable')
+    return sftp
+  }
+
   localCheckExist = (path: string) => {
     return getLocalFileInfo(path)
       .catch(() => null)
   }
 
   remoteCheckExist = (path: string, tabId: DataId) => {
-    const sftp = getSftpRef(tabId)?.sftp
+    const sftp = this.getPanel(tabId)?.sftp
     if (!sftp) {
       console.log('remoteCheckExist error', 'sftp not exist')
       return false
@@ -139,7 +149,7 @@ export default class TransportAction extends Component<Props> {
 
     const tr = transferHistoryEntry(fileTransfers[index], Date.now(), { error: errorMsg })
     if (!this.props.config.disableTransferHistory) store.addTransferHistory(tr)
-    if (tr.remote2remoteId || this.props.config.disableTransferHistory) {
+    if (this.props.transfer.fileRoute || tr.remote2remoteId || this.props.config.disableTransferHistory) {
       store.onError(new Error(errorMsg + ': ' + tr.fromPath))
     }
     refsStatic.get('transfer-queue')?.addToQueue(
@@ -192,13 +202,13 @@ export default class TransportAction extends Component<Props> {
     if (!config.disableTransferHistory) {
       const fromFile = transfer.fromFile || this.fromFile
       const size = update.size ?? update.transferred ?? fromFile?.size ?? 0
-      window.store.addTransferHistory(transferHistoryEntry(transfer, finishTime, {
-        startTime: this.startTime,
-        size,
-        speed: format(size, this.startTime)
-      }))
+      const result = update.status === 'exception'
+        ? { error: update.error || 'File transfer failed' }
+        : { startTime: this.startTime, size, speed: format(size, this.startTime) }
+      window.store.addTransferHistory(transferHistoryEntry(transfer, finishTime, result))
     }
     this.endRemoteStep(!update.skipped && update.status !== 'exception')
+    if (transfer.fileRoute && !this.getPanel(this.tabId)) return this.cancel()
     this.cancel(typeTo === typeMap.local ? this.localList : this.remoteList)
   }
 
@@ -266,12 +276,9 @@ export default class TransportAction extends Component<Props> {
       if (!window.fs[operation]) return this.onError(new Error('Local file operation unavailable'))
       return window.fs[operation](fromPath, finalToPath)
         .then(() => this.onEnd())
-        .catch(e => {
-          this.onEnd()
-          this.onError(e)
-        })
+        .catch(this.onError)
     }
-    const panel = getSftpRef(tabId)
+    const panel = this.getPanel(tabId)
     if (!panel?.sftp) return this.onError(new Error('File transfer connection unavailable'))
     const sftp = panel.sftp
     return sftp[operation](fromPath, finalToPath)
@@ -284,17 +291,14 @@ export default class TransportAction extends Component<Props> {
         }
         this.onEnd()
       })
-      .catch(e => {
-        this.onEnd()
-        this.onError(e)
-      })
+      .catch(this.onError)
   }
 
   transferFile = async (transfer = this.props.transfer, onEnd = this.onEnd) => {
     const fromFile = transfer.fromFile || this.fromFile
     if (!fromFile) throw new Error('Missing transfer source')
     const { action, ...channel } = transferChannel(transfer, fromFile, this.newPath || transfer.toPath)
-    const sftp = requireSftp(this.tabId)
+    const sftp = this.requireSftp(this.tabId)
     const transport = await sftp[action]({
       ...channel,
       isDirectory: !!fromFile.isDirectory,
@@ -336,15 +340,28 @@ export default class TransportAction extends Component<Props> {
       return this.cancel()
     }
 
+    if (transfer.fileRoute && !this.getPanel(this.tabId)) {
+      return this.onError(new Error('File transfer connection unavailable or changed'))
+    }
+
     const t = Date.now()
     this.update({
       startTime: t
     })
     this.startTime = t
 
-    const fromFile = transfer.fromFile
-      ? transfer.fromFile
-      : await this.checkExist(typeFrom, fromPath, this.tabId)
+    // The worker may still be connected after the server goes offline.
+    // Preserve the source error instead of treating it as a missing path.
+    const remotePaste = transfer.fileRoute && typeFrom === typeMap.remote
+    let fromFile
+    try {
+      fromFile = transfer.fromFile || (remotePaste
+        ? await getRemoteFileInfo(this.requireSftp(this.tabId), fromPath)
+        : await this.checkExist(typeFrom, fromPath, this.tabId))
+    } catch (error) {
+      return this.tagTransferError(id, errorText(error))
+    }
+    if (this.onCancel) return
     if (!fromFile) {
       return this.tagTransferError(id, 'file not exist')
     }
@@ -444,14 +461,14 @@ export default class TransportAction extends Component<Props> {
   }
 
   list = async (type: Side, path: string, tabId: DataId) => {
-    const sftp = getSftpRef(tabId)
+    const sftp = this.getPanel(tabId)
     return sftp?.[`${type}List` as const](true, path)
   }
 
   handleRename = renameTarget
 
   transferFileAsSubTransfer = async (transfer: FtpChild) => {
-    const sftp = requireSftp(this.tabId)
+    const sftp = this.requireSftp(this.tabId)
     return transferFtpFile(sftp, transfer, size => {
       // FTP discovers nested folders as it goes. Report bytes without guessing a total.
       this.transferred += size
@@ -491,12 +508,13 @@ export default class TransportAction extends Component<Props> {
       tabId
     } = transfer
     if (typeTo === typeMap.local) {
+      if (transfer.fileRoute) this.requireSftp(tabId)
       if (!window.fs.mkdir) throw new Error('Local directory creation unavailable')
       return window.fs.mkdir(toPath)
         .then(() => true)
         .catch(() => false)
     }
-    const sftp = requireSftp(tabId)
+    const sftp = this.requireSftp(tabId)
     // FTP ensureDir accepts existing directories. Surface a rejected
     // destination instead of treating it as a successful empty upload.
     await sftp.mkdir(toPath)

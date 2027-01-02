@@ -839,6 +839,7 @@ export default class Sftp extends Component<PaneProps, PaneState> {
           this.canPage = account?.listPage
           client.canDiscardDirectory = account?.discardDirectory
           client.canOpenFile = account?.canOpenFile
+          client.account = account
           this.sftp = client
           this.remoteEditors = createRemoteEditors(client)
           // Older servers acknowledge with "ok". Keep their history in this

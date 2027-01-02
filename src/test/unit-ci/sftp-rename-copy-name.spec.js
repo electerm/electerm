@@ -7,7 +7,7 @@ let code
 before(async () => {
   const input = require.resolve('../../client/components/file-transfer/transfer.tsx')
   // Exercise the real channel, FTP batching and destination path helpers.
-  const real = /ftp-folder|transfer-actions|constants\/transfer|build-const|safe-join|file-read|resolve|uid|sanitize-filename|models\/transfer\.[jt]s$/
+  const real = /error-text|file-route|ftp-folder|transfer-actions|constants\/transfer|build-const|safe-join|file-read|resolve|uid|sanitize-filename|models\/transfer\.[jt]s$/
   const { output } = await build({ input, external: id => id !== input && !real.test(id), write: false, output: { format: 'cjs' } })
   code = output[0].code
 })
@@ -18,21 +18,37 @@ function createJob (transfer, sep = '/') {
   const copied = []
   const cp = async (from, to) => copied.push(to)
   const sftp = { cp }
+  const history = []
+  const errors = []
+  const store = {
+    fileTransfers: [transfer],
+    addTransferHistory: item => history.push(item),
+    onError: e => errors.push(e.message),
+    remoteList () {},
+    localList () {}
+  }
   const stubs = {
+    'json-deep-copy': require('json-deep-copy'),
+    'lodash-es': { isFunction: f => typeof f === 'function' },
+    './transfer-speed-format': () => '1KB/s',
     react: require('react'),
     nanoid: { nanoid: () => 'ID' },
-    '../common/ref': { getSftpRef: () => ({ sftp }), refsTransfers: { add () {}, remove () {} } },
+    '../common/ref': {
+      getSftpRef: () => ({ sftp }),
+      refsTransfers: { add () {}, remove () {} },
+      refsStatic: { get () {} }
+    },
     '../../common/constants': {
       typeMap: { local: 'local', remote: 'remote' },
       fileOperationsMap: { cp: 'cp' },
       fileActions: { rename: 'rename' }
     }
   }
-  runInNewContext(code, { module, TextEncoder, window: { fs: { cp }, pre: { sep } }, require: name => stubs[name] || {} })
+  runInNewContext(code, { module, TextEncoder, window: { store, fs: { cp }, pre: { sep } }, require: name => stubs[name] || {} })
   const Transfer = module.exports
-  const job = new Transfer({ transfer: { tabId: 'tab', ...transfer } })
-  job.update = job.onEnd = job.startTransfer = () => {}
-  return { job, copied, sftp }
+  const job = new Transfer({ transfer: { tabId: 'tab', ...transfer }, config: { disableTransferHistory: false } })
+  job.update = job.startTransfer = () => {}
+  return { job, copied, sftp, history, errors }
 }
 
 // copy an entry and paste it into the folder it is in
@@ -49,6 +65,70 @@ function renameOnConflict (typeTo, toPath, sep) {
   job.onDecision('rename')
   return job.newPath
 }
+
+test('a reconnect cannot switch the server of a queued paste or a pending conflict', async () => {
+  const transfer = {
+    typeFrom: 'remote',
+    typeTo: 'remote',
+    operation: 'cp',
+    fileRoute: 'original',
+    fromPath: '/src/a',
+    toPath: '/dest/a',
+    fromFile: { name: 'a', size: 42 }
+  }
+  for (const queued of [true, false]) {
+    const { job, sftp, copied, errors, history } = createJob(transfer)
+    sftp.account = { fileRoute: 'replacement' }
+    if (queued) await job.initTransfer()
+    else await job.onDecision('rename')
+    assert.deepEqual(copied, [])
+    assert.equal(errors.length, 1)
+    assert.match(errors[0], /connection unavailable/)
+    assert.equal(history.length, 1)
+    assert.equal(history[0].error, errors[0])
+    assert.equal(history[0].speed, undefined)
+    assert.equal(history[0].fileRoute, undefined)
+  }
+  const { job, sftp, copied } = createJob(transfer)
+  sftp.account = { fileRoute: 'original' }
+  await job.onDecision('rename')
+  assert.deepEqual(copied, ['/dest/a(rename-ID)'])
+})
+
+test('an open file worker reports an offline source when pasting into another local pane', async () => {
+  const { job, sftp, errors, history } = createJob({
+    id: 'paste',
+    typeFrom: 'remote',
+    typeTo: 'local',
+    localTabId: 'destination',
+    fileRoute: 'original',
+    fromPath: '/srv/a',
+    toPath: '/tmp/a'
+  })
+  sftp.ws = { connected: true }
+  sftp.account = { fileRoute: 'original' }
+  sftp.stat = async () => { throw new Error('ECONNREFUSED') }
+  await job.initTransfer()
+  assert.deepEqual(errors, ['ECONNREFUSED: /srv/a'])
+  assert.equal(history[0].error, 'ECONNREFUSED')
+})
+
+test('staged transfers and FTP children reject a different connection in the same tab', async () => {
+  for (const typeTo of ['local', 'remote']) {
+    const { job, sftp } = createJob({
+      typeFrom: typeTo === 'local' ? 'remote' : 'local',
+      typeTo,
+      fileRoute: 'original',
+      fromPath: '/src/a',
+      toPath: '/dest/a',
+      fromFile: { name: 'a' }
+    })
+    sftp.account = { fileRoute: 'replacement' }
+    await assert.rejects(job.transferFile(), /connection unavailable/)
+    await assert.rejects(job.transferFileAsSubTransfer(job.props.transfer), /connection unavailable/)
+    await assert.rejects(job.mkdir(), /connection unavailable/)
+  }
+})
 
 test('an FTP folder job stays active after one file fails until its siblings finish', async () => {
   const { job } = createJob({})

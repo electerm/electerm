@@ -1,14 +1,97 @@
 const { test, expect, _electron: electron } = require('@playwright/test')
 const { Server, utils } = require('@electerm/ssh2')
 const { once } = require('node:events')
-const { existsSync, mkdtempSync, mkdirSync, symlinkSync, writeFileSync } = require('node:fs')
+const { existsSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } = require('node:fs')
 const { rm } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
+const net = require('node:net')
+const { startProxy, connected } = require('../common/connect-proxy')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
 const {
   attachSftp, startTestSshServer, stopTestSshServer, ensureKnownHostsEntry, TEST_USERNAME, TEST_PASSWORD
 } = require('../integration/lib/ssh-test-server')
+
+test('a cut survives a global proxy change between two SFTP connections to the same address', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'sftp-paste-'))
+  const options = isolatedAppOptions(root)
+  const direct = join(root, 'direct')
+  const proxied = join(root, 'proxied')
+  mkdirSync(direct)
+  mkdirSync(join(proxied, 'inbox'), { recursive: true })
+  writeFileSync(join(direct, 'app.conf'), 'source')
+  writeFileSync(join(proxied, 'app.conf'), 'other')
+  const source = await startTestSshServer({ port: 0, rootDir: direct })
+  const target = await startTestSshServer({ port: 0, rootDir: proxied })
+  let app, closeProxy
+  try {
+    const port = source.address().port
+    ensureKnownHostsEntry(port, undefined, options.env.HOME)
+    const proxy = await startProxy({ after: fn => { closeProxy = fn } }, (req, socket) => {
+      if (req.url !== '127.0.0.1:' + port) return socket.destroy()
+      const peer = net.connect(target.address().port, '127.0.0.1', () => {
+        socket.write(connected)
+        socket.pipe(peer).pipe(socket)
+      })
+      socket.on('close', () => peer.destroy())
+      peer.on('error', () => socket.destroy())
+    })
+    app = await electron.launch(options)
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded)
+    await page.evaluate(() => {
+      let clipboard = ''
+      window.pre.writeClipboard = text => { clipboard = text }
+      window.pre.readClipboard = () => clipboard
+    })
+    const open = startDirectory => page.evaluate(tab => window.store.addTab(tab), {
+      type: 'ssh',
+      host: '127.0.0.1',
+      port,
+      username: TEST_USERNAME,
+      password: TEST_PASSWORD,
+      enableSftp: true,
+      enableSsh: false,
+      startDirectory,
+      startDirectoryLocal: options.env.HOME
+    })
+    const item = (side, name) => page.locator('.session-current .sftp-' + side + '-section .real-file-item[title="' + name + '"]')
+    const first = await open('/')
+    await item('remote', 'app.conf').click()
+    await page.keyboard.press('ControlOrMeta+x')
+    expect(await page.evaluate(() => window.pre.readClipboard())).toBe('remote:/app.conf')
+    await page.evaluate(proxy => window.store.setConfig({ enableGlobalProxy: true, proxy }), proxy)
+    const second = await open('/inbox')
+    const blank = side => page.locator('.session-current .sftp-' + side + '-section .virtual-file-unit')
+    const pasteSide = () => page.evaluate(id => window.refs.get('sftp-' + id).getShortcutTarget(), second)
+    await expect(page.locator('.session-current .sftp-remote-section .sftp-title input')).toHaveValue('/inbox')
+    await item('local', 'Documents').click()
+    // No entry to select in the empty destination. A blank click must
+    // switch the shortcut target even after the other side had focus.
+    await blank('remote').click()
+    await expect.poll(pasteSide).toBe('remote')
+    await page.keyboard.press('ControlOrMeta+v')
+    await expect(item('remote', 'app.conf')).toBeVisible({ timeout: 15000 })
+    expect(readFileSync(join(proxied, 'inbox', 'app.conf'), 'utf8')).toBe('source')
+    expect(readFileSync(join(proxied, 'app.conf'), 'utf8')).toBe('other')
+    expect(readFileSync(join(direct, 'app.conf'), 'utf8')).toBe('source')
+    await item('remote', 'app.conf').click()
+    await blank('local').click()
+    await expect.poll(pasteSide).toBe('local')
+    await page.keyboard.press('ControlOrMeta+v')
+    await expect(item('local', 'app.conf')).toBeVisible({ timeout: 15000 })
+    expect(readFileSync(join(options.env.HOME, 'app.conf'), 'utf8')).toBe('source')
+    await page.evaluate(id => window.store.delTab(id), first)
+    await page.keyboard.press('ControlOrMeta+v')
+    await expect(page.getByText('Cannot paste:', { exact: false })).toBeVisible()
+  } finally {
+    await app?.close()
+    await closeProxy?.()
+    await stopTestSshServer(source)
+    await stopTestSshServer(target)
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  }
+})
 
 test('synchronized browsing opens matching folders together and preserves both panes on failure', async () => {
   const root = mkdtempSync(join(tmpdir(), 'sftp-browsing-'))

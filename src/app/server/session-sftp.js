@@ -1,6 +1,7 @@
 /**
  * terminal/sftp/serial class
  */
+const { sftpFileRoute } = require('./file-route')
 const {
   readRemoteFile,
   writeRemoteFile
@@ -68,7 +69,7 @@ class Sftp extends TerminalBase {
     if (!returnAccount) return result
     // Replacing a partial listing briefly needs two open directories.
     const listPage = !this.isSshFsFallback && Number(this.sftp.maxOpenHandles) !== 1
-    return { username: this.client.config.username, listPage, discardDirectory: listPage, canOpenFile: !this.isSshFsFallback }
+    return { username: this.client.config.username, fileRoute: this.fileRoute, listPage, discardDirectory: listPage, canOpenFile: !this.isSshFsFallback }
   }
 
   applySshFsOverride = (sshFs) => {
@@ -136,6 +137,8 @@ class Sftp extends TerminalBase {
     }
     if (sftp) this.sftp = sftp
     else this.initSshFsFallback(conn)
+    const encode = sftp ? conn.config.encode : initOptions.encode
+    this.fileRoute = sftpFileRoute(terminalInst.sshRoute, encode, !sftp)
     globalState.setSession(this.pid, this)
     return 'ok'
   }
