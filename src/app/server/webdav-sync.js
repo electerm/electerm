@@ -198,6 +198,7 @@ async function download (serverUrl, username, password, proxy, skipVerify) {
       'aiConfigs.json',
       'addressBookmarks.json',
       'workspaces.json',
+      'triggers.json',
       'userConfig.json',
       'electerm-status.json',
       'settings.order.json',
@@ -208,7 +209,8 @@ async function download (serverUrl, username, password, proxy, skipVerify) {
       'profiles.order.json',
       'aiConfigs.order.json',
       'addressBookmarks.order.json',
-      'workspaces.order.json'
+      'workspaces.order.json',
+      'triggers.order.json'
     ]
 
     for (const filename of fileList) {
