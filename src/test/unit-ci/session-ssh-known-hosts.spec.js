@@ -316,6 +316,40 @@ describe('ssh known_hosts verification', () => {
     }
   })
 
+  test('host names match in any case, as in OpenSSH', async t => {
+    const dir = await fs.promises.mkdtemp(join(os.tmpdir(), 'electerm-known-hosts-'))
+    t.after(() => fs.promises.rm(dir, { recursive: true, force: true }))
+    const knownHostsPath = join(dir, 'known_hosts')
+    const hostKey = createHostKey('saved')
+    const changedKey = createHostKey('changed')
+    const key = `ssh-ed25519 ${hostKey.toString('base64')}`
+    const salt = crypto.randomBytes(20)
+    const digest = crypto.createHmac('sha1', salt).update('example.test').digest('base64')
+    const hashed = `|1|${salt.toString('base64')}|${digest}`
+    const status = async (host, hostKey) => (await checkKnownHosts({ host, port: 22, hostKey, knownHostsPath })).status
+
+    for (const saved of ['example.test', 'Example.Test', '*.TEST', hashed]) {
+      for (const host of ['example.test', 'Example.TEST']) {
+        await fs.promises.writeFile(knownHostsPath, `${saved} ${key}\n`)
+        assert.equal(await status(host, hostKey), 'match', `${host} against ${saved}`)
+        assert.equal(await status(host, changedKey), 'mismatch', `${host} against ${saved}`)
+        await fs.promises.writeFile(knownHostsPath, `@revoked ${saved} ${key}\n`)
+        assert.equal(await status(host, hostKey), 'revoked', `${host} against ${saved}`)
+      }
+    }
+  })
+
+  test('updating a key replaces the entry saved in another case', async t => {
+    const dir = await fs.promises.mkdtemp(join(os.tmpdir(), 'electerm-known-hosts-'))
+    t.after(() => fs.promises.rm(dir, { recursive: true, force: true }))
+    const knownHostsPath = join(dir, 'known_hosts')
+    const hostKey = createHostKey('new')
+    await appendKnownHost({ host: 'example.test', port: 2222, hostKey: createHostKey('old'), knownHostsPath })
+    await replaceKnownHost({ host: 'Example.Test', port: 2222, hostKey, knownHostsPath })
+    const content = await fs.promises.readFile(knownHostsPath, 'utf8')
+    assert.equal(content, `[example.test]:2222 ssh-ed25519 ${hostKey.toString('base64')}\n`)
+  })
+
   test('host revocations take precedence over saved port keys in either order', async t => {
     const dir = await fs.promises.mkdtemp(join(os.tmpdir(), 'electerm-known-hosts-'))
     t.after(() => fs.promises.rm(dir, { recursive: true, force: true }))

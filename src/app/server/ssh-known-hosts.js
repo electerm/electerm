@@ -4,14 +4,16 @@ const os = require('os')
 const { dirname, join } = require('path')
 const { parseKey } = require('@electerm/ssh2/lib/protocol/keyParser.js')
 
+// Host names ignore case. OpenSSH also saves and hashes them in lower case.
 function normalizeHost (host = '') {
   if (typeof host !== 'string') {
     return ''
   }
-  if (host.startsWith('[') && host.endsWith(']')) {
-    return host.slice(1, -1)
+  const name = host.toLowerCase()
+  if (name.startsWith('[') && name.endsWith(']')) {
+    return name.slice(1, -1)
   }
-  return host
+  return name
 }
 
 function getKnownHostsPath () {
@@ -65,14 +67,15 @@ function matchesHostToken (token, candidates) {
   if (token.startsWith('|1|')) {
     return candidates.some(candidate => matchesHashedHost(token, candidate))
   }
-  const matcher = token.includes('*') || token.includes('?')
-    ? wildcardToRegExp(token)
+  const name = token.toLowerCase()
+  const matcher = name.includes('*') || name.includes('?')
+    ? wildcardToRegExp(name)
     : null
   return candidates.some(candidate => {
     if (matcher) {
       return matcher.test(candidate)
     }
-    return token === candidate
+    return name === candidate
   })
 }
 
