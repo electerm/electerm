@@ -66,21 +66,34 @@ const panels = {
     session.sftp = await promisify(client.sftp.bind(client))()
     return path => session.touch(path)
   },
-  async ftp (t, root) {
-    const port = randomInt(20000, 50000)
-    const server = new FtpSrv({ url: `ftp://127.0.0.1:${port}`, pasv_url: '127.0.0.1', pasv_min: port + 1, pasv_max: port + 100, anonymous: true })
+  async ftp (t, root, options = {}) {
+    const firstPort = randomInt(20000, 48000)
+    const server = new FtpSrv({
+      url: 'ftp://127.0.0.1:0',
+      endOnProcessSignal: false,
+      pasv_url: '127.0.0.1',
+      pasv_min: firstPort,
+      pasv_max: firstPort + 32,
+      anonymous: true,
+      ...options
+    })
     server.on('login', (data, resolve) => resolve({ root }))
     await server.listen()
     t.after(() => server.close())
-    const session = new Ftp({ host: '127.0.0.1', port, user: 'anonymous', password: 'test' })
+    const session = new Ftp({ host: '127.0.0.1', port: server.server.address().port, user: 'anonymous', password: 'test' })
     return path => session.touch(path)
   }
 }
 
+function testFolder (t) {
+  const root = fs.mkdtempSync(join(tmpdir(), 'electerm-new-file-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  return root
+}
+
 for (const [type, connect] of Object.entries(panels)) {
   test(`${type}: a new file does not empty an existing file with the same name`, async t => {
-    const root = fs.mkdtempSync(join(tmpdir(), 'electerm-new-file-'))
-    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const root = testFolder(t)
     const touch = await connect(t, root)
     fs.mkdirSync(join(root, 'sub'))
     for (const name of ['notes.txt', '.env', 'sub/план 1.md']) {
@@ -92,3 +105,26 @@ for (const [type, connect] of Object.entries(panels)) {
     assert.equal(fs.readFileSync(join(root, 'sub/notes.txt'), 'utf8'), '')
   })
 }
+
+test('ftp: report an existing file even when LIST omits it', async t => {
+  const root = testFolder(t)
+  const touch = await panels.ftp(t, root, { file_format: () => '' })
+  fs.writeFileSync(join(root, '.env'), 'keep me')
+  await assert.rejects(touch('/.env'), /file already exists/i)
+  assert.equal(fs.readFileSync(join(root, '.env'), 'utf8'), 'keep me')
+})
+
+test('ftp: preserve unlisted files when the server also hides metadata', async t => {
+  const root = testFolder(t)
+  const touch = await panels.ftp(t, root, { file_format: () => '', blacklist: ['MDTM', 'SIZE'] })
+  fs.writeFileSync(join(root, '.env'), 'keep me')
+  await touch('/.env')
+  assert.equal(fs.readFileSync(join(root, '.env'), 'utf8'), 'keep me')
+})
+
+test('ftp: never fall back to STOR if the server refuses APPE', async t => {
+  const root = testFolder(t)
+  const touch = await panels.ftp(t, root, { blacklist: ['APPE'] })
+  await assert.rejects(touch('/new.txt'), { code: 502 })
+  assert.equal(fs.existsSync(join(root, 'new.txt')), false)
+})

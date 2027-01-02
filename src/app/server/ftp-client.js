@@ -135,7 +135,7 @@ class FtpClientWrapper {
   }
 
   // Distinct names can collapse to the same '?' substitution on legacy
-  // servers. Reject that destination before sending MKD or STOR.
+  // servers. Reject that destination before sending MKD, STOR or APPE.
   encodeDestination (path) {
     if (this.encoding === 'utf-8') return path
     // Some encodings offered by the bookmark form have no iconv-lite
@@ -272,6 +272,11 @@ class FtpClientWrapper {
   async uploadFrom (readable, remotePath) {
     const encodedPath = this.encodeDestination(remotePath)
     return this.enqueue(() => this.client.uploadFrom(readable, encodedPath))
+  }
+
+  async appendFrom (readable, remotePath) {
+    const encodedPath = this.encodeDestination(remotePath)
+    return this.enqueue(() => this.client.appendFrom(readable, encodedPath))
   }
 
   async downloadTo (writable, remotePath) {

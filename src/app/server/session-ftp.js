@@ -193,18 +193,16 @@ class Ftp extends TerminalBase {
   }
 
   async touch (remotePath) {
-    const emptyStream = new Readable({
-      read () {
-        this.push(null)
-      }
-    })
     await this.withOperationClient(async client => {
-      // STOR replaces an existing file and FTP has no exclusive create.
+      // A server can omit dotfiles from LIST but still answer MDTM.
       const list = await client.list(path.dirname(remotePath))
-      if (list.some(item => item.name === path.basename(remotePath))) {
+      const name = path.basename(remotePath)
+      if (list.some(item => item.name === name) || await client.lastMod(remotePath)) {
         throw new Error(`File already exists: ${remotePath}`)
       }
-      await client.uploadFrom(emptyStream, remotePath)
+      // FTP has no exclusive create. An empty APPE preserves unlisted files
+      // and files created since the checks. Never fall back to STOR.
+      await client.appendFrom(Readable.from([]), remotePath)
     })
     return 1
   }
