@@ -78,7 +78,7 @@ class Sftp extends TerminalBase {
     const proto = Object.getPrototypeOf(sshFs)
     const keys = Object.getOwnPropertyNames(proto)
     for (const method of keys) {
-      if (method === 'constructor') {
+      if (method === 'constructor' || method === 'touch') {
         continue
       }
       if (typeof sshFs[method] === 'function') {
@@ -374,18 +374,15 @@ class Sftp extends TerminalBase {
    * https://github.com/mscdex/ssh2/blob/master/SFTP.md
    * @return {Promise}
    */
-  touch (remotePath) {
-    // if (this.enableSsh) {
-    //   return new Promise((resolve, reject) => {
-    //     const { client } = this
-    //     const cmd = `touch "${remotePath}"`
-    //     client.exec(cmd, this.getExecOpts(), err => {
-    //       if (err) reject(err)
-    //       else resolve(1)
-    //     })
-    //   })
-    // }
-    return this.touchFile(remotePath)
+  async touch (remotePath) {
+    if (!this.isSshFsFallback) return this.touchFile(remotePath)
+    // Plain touch updates existing files. Check links too, and use sh's
+    // noclobber option to protect a file created after the check.
+    const script = 'if [ -e "$1" ] || [ -L "$1" ]; then echo exists; else : > "$1" && echo created; fi'
+    const result = await this.sftp.runCmd(`sh -C -c '${script}' sh ${this.escapePosixPath(remotePath)}`)
+    if (result.trim() === 'exists') throw new Error(`File already exists: ${remotePath}`)
+    if (result.trim() !== 'created') throw new Error(`Could not create file: ${remotePath}`)
+    return true
   }
 
   openFile = (remotePath) => {

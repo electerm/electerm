@@ -30,17 +30,23 @@ function urlHost (host) {
   return bare.includes(':') ? `[${bare}]` : bare
 }
 
-// @electerm/ftp-srv 1.1.0 parses "-a" inside an APPE or MDTM filename
-// as a LIST option. Use its literal filename parser for these commands.
+// @electerm/ftp-srv 1.1.0 treats "-a" anywhere in a path as a flag.
+// Only listing commands take options, and only before the path.
 function preserveFileArguments (commands) {
   const parse = commands.parse.bind(commands)
   commands.parse = message => {
     const command = parse(message)
-    if ((command.directive === 'APPE' || command.directive === 'MDTM') && command.flags.length) {
-      const { arg } = parse(message.replace(/^\S+/, 'SIZE'))
-      return { ...command, arg, flags: [] }
+    const listing = command.directive === 'LIST' || command.directive === 'NLST'
+    if (!command.flags.length || (!listing && command.directive !== 'APPE' && command.directive !== 'MDTM')) {
+      return command
     }
-    return command
+    // SIZE already parses the entire argument as a literal filename.
+    const { arg } = parse(message.replace(/^\S+/, 'SIZE'))
+    if (!listing) return { ...command, arg, flags: [] }
+    const parts = arg.split(' ')
+    let start = 0
+    while (/^-\w$/.test(parts[start])) start++
+    return { ...command, arg: parts.slice(start).join(' ') || null, flags: parts.slice(0, start) }
   }
 }
 

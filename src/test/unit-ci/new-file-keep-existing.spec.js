@@ -1,5 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
+const { execFile } = require('node:child_process')
 const { generateKeyPairSync, randomInt } = require('node:crypto')
 const { once } = require('node:events')
 const fs = require('node:fs')
@@ -107,6 +108,29 @@ for (const [type, connect] of Object.entries(panels)) {
   })
 }
 
+test('ssh fallback: reject existing names without updating their timestamps', async t => {
+  const shell = process.platform === 'win32'
+    ? join(process.env.ProgramFiles || '', 'Git', 'bin', 'sh.exe')
+    : '/bin/sh'
+  if (!fs.existsSync(shell)) return t.skip('requires a POSIX shell')
+  const root = testFolder(t)
+  const session = new Sftp({}, null, true)
+  session.initSshFsFallback({})
+  session.sftp.runCmd = async command => {
+    const { stdout } = await promisify(execFile)(shell, ['-c', command], { cwd: root })
+    return stdout
+  }
+  const existing = join(root, '.env')
+  fs.writeFileSync(existing, 'keep me')
+  fs.utimesSync(existing, 1000, 1000)
+  await assert.rejects(session.touch('.env'), /file already exists/i)
+  assert.equal(fs.statSync(existing).mtimeMs, 1000000)
+  assert.equal(fs.readFileSync(existing, 'utf8'), 'keep me')
+  const name = "user's $notes.txt"
+  await session.touch(name)
+  assert.equal(fs.readFileSync(join(root, name), 'utf8'), '')
+})
+
 for (const command of ['SIZE', 'MDTM']) {
   test(`ftp: report unlisted files when only ${command} can see them`, async t => {
     const root = testFolder(t)
@@ -162,4 +186,7 @@ test('ftp: the built-in server keeps flag-like parts of a filename', async t => 
   await ftp.touch('/notes -a 1.txt')
   assert.equal(fs.readFileSync(join(root, 'notes -a 1.txt'), 'utf8'), '')
   assert.equal(fs.readFileSync(join(root, 'notes 1.txt'), 'utf8'), 'keep me')
+  fs.mkdirSync(join(root, 'notes -a 1'))
+  await ftp.touch('/notes -a 1/new.txt')
+  assert.equal(fs.readFileSync(join(root, 'notes -a 1', 'new.txt'), 'utf8'), '')
 })
