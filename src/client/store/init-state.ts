@@ -323,6 +323,8 @@ export default function initState () {
     // sftp
     splitPaneFocus: null as { id: string, pane: string } | null,
     fileOperation: fileOperationsMap.cp as keyof typeof fileOperationsMap,
+    // the clipboard text fileOperation was set for
+    fileOperationText: '',
     copiedRemoteFiles: null as CopiedRemoteFiles | null,
     transferTab: 'transfer' as TransferTab,
     transferHistory: [] as TransferHistory[],
