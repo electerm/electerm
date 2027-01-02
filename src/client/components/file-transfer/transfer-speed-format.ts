@@ -83,7 +83,7 @@ export const computePassedTime = (startTime: number) => {
 }
 
 export const computeLeftTime = (bytes: number, total: number, startTime: number) => {
-  if (total === 0) {
+  if (bytes >= total) {
     return {
       leftTime: '0s',
       leftTimeInt: 0
