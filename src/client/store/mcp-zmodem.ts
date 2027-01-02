@@ -17,7 +17,7 @@ interface TransferClient {
   socket?: TransferSocket | null
   isActive: boolean
   pendingMcpSelection?: Selection | null
-  setMcpSelection(selection: Selection): void
+  setMcpSelection(selection: Selection, commandFinished?: () => Promise<boolean>): void
   clearMcpSelection(): void
 }
 
@@ -148,7 +148,14 @@ export async function startZmodem (...[direction, args, policy]: StartArgs) {
   if ([term.trzszClient, term.zmodemClient, term.xmodemClient].some(c => c?.isActive || c?.pendingMcpSelection)) {
     throw new Error('A transfer is already in progress')
   }
-  client.setMcpSelection(upload ? { files } : { saveFolder, allowedNames: downloadBasenames(files, prompt.windowsPaths) })
+  if (upload) {
+    client.setMcpSelection({ files })
+  } else {
+    client.setMcpSelection({
+      saveFolder,
+      allowedNames: downloadBasenames(files, prompt.windowsPaths)
+    }, async () => !!(await getIdleShellInfo(tabId)))
+  }
   try {
     term.runQuickCommand(policy.approvedCommand)
   } catch (err) {

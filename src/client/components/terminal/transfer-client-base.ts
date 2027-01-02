@@ -40,8 +40,8 @@ interface ProgressOptions {
 type ReceiveRequest = { directory?: string, allowedNames?: string[] }
 type SelectedFile = Awaited<ReturnType<typeof getLocalFileInfo>> & { filePath: string }
 type TransferCommand =
-  | { event: 'cancel' | 'start-send' | 'start-receive' }
-  | { event: 'set-save-path', path: string, name?: string, allowedNames?: string[] }
+  | { event: 'cancel' | 'start-send' | 'start-receive', receiveId?: string }
+  | { event: 'set-save-path', path: string, name?: string, allowedNames?: string[], receiveId?: string }
   | { event: 'send-files', files: SelectedFile[] }
 
 /**
@@ -58,6 +58,7 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
   declare pendingReceive?: ReceiveRequest | null
   declare pendingMcpSelection?: McpSelection | null
   declare mcpSelectionTimer?: ReturnType<typeof setTimeout>
+  declare mcpPromptListener?: { dispose(): void }
 
   constructor (terminal: TransferHost) {
     this.terminal = terminal
@@ -229,13 +230,27 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
 
   // Keep automatic selections on the specific terminal and protocol that
   // requested them. A missing remote binary may never start a handshake.
-  setMcpSelection (selection: McpSelection) {
+  setMcpSelection (selection: McpSelection, commandFinished?: () => Promise<boolean>) {
+    this.clearMcpSelection()
     this.pendingMcpSelection = selection
+    if ('saveFolder' in selection && selection.allowedNames) {
+      // A slow sz/tsz must never fall back to the global folder on a timer.
+      // Release an unused approval when the command returns to an idle prompt.
+      if (commandFinished) {
+        this.mcpPromptListener = this.terminal?.term?.onWriteParsed(async () => {
+          const done = await commandFinished().catch(() => false)
+          if (done && this.pendingMcpSelection === selection) this.clearMcpSelection()
+        })
+      }
+      return
+    }
     this.mcpSelectionTimer = setTimeout(() => this.clearMcpSelection(), 30000)
   }
 
   clearMcpSelection () {
     clearTimeout(this.mcpSelectionTimer)
+    this.mcpPromptListener?.dispose()
+    this.mcpPromptListener = undefined
     this.pendingMcpSelection = null
   }
 
@@ -299,12 +314,12 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
   }
 
   // XMODEM overrides this with a synchronous acknowledgement.
-  onReceiveStart (banner?: string): void | Promise<void> {
-    return this.startDownload(banner)
+  onReceiveStart (receiveId?: string, banner?: string): void | Promise<void> {
+    return this.startDownload(receiveId, banner)
   }
 
   // Read the current global folder for each sz or tsz download, even on existing tabs.
-  private async startDownload (banner?: string) {
+  private async startDownload (receiveId?: string, banner?: string) {
     this.isActive = true
     this.writeBanner('RECEIVE', banner)
 
@@ -314,14 +329,16 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
     const savePath = await this.openSaveFolderSelect(request)
     if (request !== this.pendingReceive) return
     this.pendingReceive = null
+    const reply = receiveId ? { receiveId } : {}
     if (!savePath) {
-      this.sendToServer({ event: 'cancel' })
+      this.sendToServer({ event: 'cancel', ...reply })
       this.onSessionEnd()
       return
     }
     this.savePath = savePath
     this.sendToServer({
       event: 'set-save-path',
+      ...reply,
       path: savePath,
       ...(Array.isArray(request.allowedNames) ? { allowedNames: request.allowedNames } : {})
     })

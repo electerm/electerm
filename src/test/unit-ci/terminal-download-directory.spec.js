@@ -124,8 +124,9 @@ for (const command of ['sz', 'tsz']) {
     test('an explicit MCP download forwards the approved file names', async t => {
       const { client, sent } = setup(t, clients[command], tmpdir())
       client.setMcpSelection({ saveFolder: 'approved', allowedNames: ['report.txt'] })
-      await client.onReceiveStart()
-      assert.deepEqual(sent, [{ event: 'set-save-path', path: 'approved', allowedNames: ['report.txt'] }])
+      client.handleServerEvent({ event: 'receive-start', receiveId: 'current' })
+      await t.waitFor(() => assert.equal(sent.length, 1))
+      assert.deepEqual(sent, [{ event: 'set-save-path', receiveId: 'current', path: 'approved', allowedNames: ['report.txt'] }])
       assert.equal(window.api.openDialog.mock.callCount(), 0)
     })
 

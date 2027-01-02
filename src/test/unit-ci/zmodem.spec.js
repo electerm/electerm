@@ -19,6 +19,7 @@ const path = require('node:path')
 const { Sender, Receiver, createZrinit } = require('zmodem2')
 
 const {
+  ZmodemManager,
   ZmodemSession,
   ZMODEM_STATE,
   ZMODEM_HEADER,
@@ -156,6 +157,21 @@ describe('zmodem session', () => {
       // text before the header stays visible to the user
       assert.strictEqual(wsSent.length, 1)
       assert.ok(wsSent[0].toString().includes('sz is about to send'))
+    })
+
+    test('a save reply belongs to the receive that requested it', t => {
+      const manager = new ZmodemManager()
+      const events = []
+      const session = manager.getSession('tab', new Wire().makeTerm(), { s: msg => events.push(msg) })
+      t.after(() => manager.destroySession('tab'))
+      session.handleData(zrqinitFrame())
+      const { receiveId } = events.find(e => e.event === 'receive-start')
+      const reply = { event: 'set-save-path', path: tmpDir, allowedNames: ['report.txt'] }
+      manager.handleMessage('tab', { ...reply, receiveId: 'previous' })
+      assert.equal(session.state, ZMODEM_STATE.WAITING_SAVE_PATH)
+      manager.handleMessage('tab', { ...reply, receiveId })
+      assert.equal(session.state, ZMODEM_STATE.RECEIVING)
+      assert.equal(session.allowedNames.get('report.txt'), 1)
     })
 
     test('detects a header split across chunks', () => {

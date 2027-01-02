@@ -127,6 +127,45 @@ test('download preserves literal POSIX names and recognizes Windows path separat
   }
 })
 
+test('a slow download keeps its approval until the handshake or a return to the prompt', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { term } = setup(t)
+  let parsed
+  term.term = {
+    write () {},
+    focus () {},
+    onWriteParsed (listener) {
+      parsed = listener
+      return { dispose () { parsed = null } }
+    }
+  }
+  const client = term.zmodemClient
+  const messages = []
+  client.sendToServer = msg => messages.push(msg)
+  window.store.config = { terminalDownloadDirectory: '/default' }
+  const args = { ...download, remoteFiles: ['/a/notes'], tabId: 'one' }
+  const approvedCommand = zmodemCommand('download', args, 'bash')
+  const start = () => startZmodem('download', args, { approvedCommand, expiresAt: Date.now() + 30000 })
+
+  await start()
+  window.shell = ''
+  await parsed()
+  t.mock.timers.tick(31000)
+  await client.onReceiveStart('slow')
+  assert.deepEqual(messages, [{
+    event: 'set-save-path', receiveId: 'slow', path: '/downloads', allowedNames: ['notes']
+  }])
+  assert.equal(parsed, null)
+  client.onSessionEnd()
+
+  // If sz was missing, a new idle prompt retires the unused selection.
+  window.shell = 'bash'
+  await start()
+  await parsed()
+  assert.equal(parsed, null)
+  assert.equal(client.pendingMcpSelection, null)
+})
+
 test('a refusal on the last upload cancels the entire batch before selection or input', async t => {
   const { term, sent } = setup(t)
   const files = ['notes', '/home/user/.ssh/id_rsa']

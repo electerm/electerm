@@ -55,7 +55,7 @@ export class TrzszClient extends TransferClientBase<TrzszEvent> {
 
     switch (event) {
       case 'receive-start':
-        this.onReceiveStart()
+        this.onReceiveStart(msg.receiveId)
         break
       case 'send-start':
         this.onSendStart(msg.directory)

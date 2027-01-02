@@ -45,7 +45,7 @@ export class ZmodemClient extends TransferClientBase<ZmodemEvent> {
 
     switch (event) {
       case 'receive-start':
-        this.onReceiveStart()
+        this.onReceiveStart(msg.receiveId)
         break
       case 'send-start':
         this.onSendStart()
@@ -78,8 +78,8 @@ export class ZmodemClient extends TransferClientBase<ZmodemEvent> {
   /**
    * Handle receive session start
    */
-  onReceiveStart () {
-    return super.onReceiveStart('Recommend use trzsz instead: https://github.com/trzsz/trzsz')
+  onReceiveStart (receiveId?: string) {
+    return super.onReceiveStart(receiveId, 'Recommend use trzsz instead: https://github.com/trzsz/trzsz')
   }
 
   /**

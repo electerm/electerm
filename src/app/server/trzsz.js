@@ -5,6 +5,7 @@ const fs = require('fs')
 const { open } = require('fs/promises')
 const path = require('path')
 const log = require('../common/log')
+const generate = require('../common/uid')
 const sanitizeFilename = require('../common/sanitize-filename')
 const { createApprovedNames, consumeApprovedName } = require('../common/approved-file-names')
 
@@ -104,6 +105,7 @@ class TrzszSession {
     this.transferSize = 0
     this.transferredBytes = 0
     this.startTime = 0
+    this.receiveId = null
     this.savePath = null
     this.allowedNames = null
     this.pendingFiles = []
@@ -416,8 +418,10 @@ class TrzszSession {
       this.totalBytes = 0
       this.transferStartTime = 0
       this.state = TRZSZ_STATE.RECEIVING
+      this.receiveId = generate()
       this.sendToClient({
         event: 'receive-start',
+        receiveId: this.receiveId,
         message: 'TRZSZ receive session started'
       })
       this._runReceiverHandshake()
@@ -434,7 +438,7 @@ class TrzszSession {
       await transfer.recvConfig()
       if (this.transfer !== transfer) return
       await this._waitForSavePath()
-      if (this.state !== TRZSZ_STATE.RECEIVING) return
+      if (this.transfer !== transfer || this.state !== TRZSZ_STATE.RECEIVING) return
       await this._startFileReceiving()
     } catch (err) {
       if (this._cancelling || this.transfer !== transfer) return
@@ -547,6 +551,7 @@ class TrzszSession {
   }
 
   setSavePath (savePath, allowedNames) {
+    if (this.state !== TRZSZ_STATE.RECEIVING || this.savePath || !savePath) return
     this.savePath = savePath
     this.allowedNames = createApprovedNames(allowedNames)
     if (this._savePathResolve) {
@@ -607,6 +612,7 @@ class TrzszSession {
     this.magicSuffix = null
     this.readingMagicLine = false
     this.actionEcho = null
+    this.receiveId = null
     this.savePath = null
     this.allowedNames = null
     this.completedFiles = []
@@ -678,8 +684,11 @@ class TrzszManager {
 
   handleMessage (pid, msg, term, ws) {
     const session = this.getSession(pid, term, ws)
+    // A folder picker can finish after this receive or during its successor.
+    if (msg.receiveId && msg.receiveId !== session.receiveId) return
     switch (msg.event) {
       case 'set-save-path':
+        if (!msg.receiveId) return
         session.setSavePath(msg.path, msg.allowedNames)
         break
       case 'send-files':

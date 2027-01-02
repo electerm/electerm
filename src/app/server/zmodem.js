@@ -118,6 +118,7 @@ class ZmodemSession {
     this.transferredBytes = 0
     this.startTime = 0
     this.lastProgressUpdate = 0
+    this.receiveId = null
     this.savePath = null
     this.allowedNames = null
     this.pendingFiles = []
@@ -524,9 +525,11 @@ class ZmodemSession {
         : null
       this.carrySince = Date.now()
       this.state = ZMODEM_STATE.WAITING_SAVE_PATH
+      this.receiveId = generate()
 
       this.sendToClient({
         event: 'receive-start',
+        receiveId: this.receiveId,
         message: 'ZMODEM receive session started'
       })
       this.armWatchdog(WATCHDOG.USER_ACTION)
@@ -1162,6 +1165,7 @@ class ZmodemSession {
     this.uploadPath = null
     this.pendingFiles = []
     this.currentFileIndex = 0
+    this.receiveId = null
     this.savePath = null
     this.allowedNames = null
     this.fileReadPosition = 0
@@ -1250,9 +1254,11 @@ class ZmodemManager {
    */
   handleMessage (pid, msg, term, ws) {
     const session = this.getSession(pid, term, ws)
+    if (msg.receiveId && msg.receiveId !== session.receiveId) return
 
     switch (msg.event) {
       case 'set-save-path':
+        if (!msg.receiveId) return
         session.setSavePath(msg.path, msg.allowedNames)
         break
       case 'send-files':
