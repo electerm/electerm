@@ -50,6 +50,7 @@ type TransferCommand =
 export class TransferClientBase<ServerEvent extends { event: string } = TransferEvent, Size extends number | null = number> {
   declare terminal: TransferHost | null
   declare socket: TerminalSocket | null
+  declare sendControl?: TransferHost['sendControl']
   declare isActive: boolean
   declare currentTransfer: CurrentTransfer<Size> | null
   declare savePath: string | null
@@ -76,7 +77,16 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
    */
   init (socket: TerminalSocket) {
     this.socket = socket
+    // Capture the original sender for this socket. The pane can reconnect,
+    // and its ordinary socket.send also broadcasts keyboard input.
+    this.sendControl = this.terminal?.sendControl
+    socket.addEventListener('close', this.onSocketClose)
     this.setupMessageHandler()
+  }
+
+  private onSocketClose = (event: Event) => {
+    // A disconnected pane can stay mounted with no further prompt or events.
+    if (event.target === this.socket) this.destroy()
   }
 
   /**
@@ -125,10 +135,12 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
    */
   sendToServer (msg: TransferCommand) {
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-      this.socket.send(JSON.stringify({
+      const data = JSON.stringify({
         action: this.getActionName(),
         ...msg
-      }))
+      })
+      if (this.sendControl) this.sendControl(data)
+      else this.socket.send(data)
     }
   }
 
@@ -413,7 +425,9 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
   destroy () {
     this.pendingReceive = null
     this.clearMcpSelection()
+    this.sendControl = undefined
     if (this.socket && this.messageHandler) {
+      this.socket.removeEventListener('close', this.onSocketClose)
       this.socket.removeEventListener('message', this.messageHandler)
       this.messageHandler = null
     }

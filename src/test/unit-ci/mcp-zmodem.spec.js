@@ -63,13 +63,14 @@ test('rejects unsafe or unsupported input for the whole batch', () => {
   assert.throws(() => zmodemCommand('upload', { files: [] }, 'sh'))
 })
 
-function setup (t) {
+function setup (t, init) {
   const sent = []
   const approvals = []
-  const term = { socket: {}, runQuickCommand: line => sent.push(line) }
+  const term = { socket: new EventTarget(), batchInput: line => sent.push(line) }
+  init?.(term, sent)
   for (const key of ['zmodemClient', 'trzszClient']) {
     const client = new TransferClientBase(term)
-    client.socket = term.socket
+    client.init(term.socket)
     term[key] = client
     t.after(() => client.destroy())
   }
@@ -166,6 +167,62 @@ test('a slow download keeps its approval until the handshake or a return to the 
   assert.equal(client.pendingMcpSelection, null)
 })
 
+test('a final socket close releases pending downloads and their prompt listeners', async t => {
+  const { term } = setup(t)
+  const offPrompt = t.mock.fn()
+  const dispose = t.mock.fn()
+  term.cmdAddon = { onPrompt: () => offPrompt }
+  term.term = { onWriteParsed: () => ({ dispose }) }
+  const args = { ...download, protocol: 'trzsz', tabId: 'one' }
+  const approvedCommand = zmodemCommand('download', args, 'bash')
+  await startZmodem('download', args, { approvedCommand, expiresAt: Date.now() + 30000 })
+  term.socket.dispatchEvent(new Event('reattaching'))
+  assert.ok(term.trzszClient.pendingMcpSelection)
+  term.socket.dispatchEvent(new Event('close'))
+  assert.equal(term.trzszClient.pendingMcpSelection, null)
+  assert.equal(offPrompt.mock.callCount(), 1)
+  assert.equal(dispose.mock.callCount(), 1)
+})
+
+test('broadcast sends ordinary input to both panes but keeps MCP commands and control frames in one', async t => {
+  const { installSocketSender } = require('../../client/components/terminal/terminal-socket-events.ts')
+  const { captureBroadcastTargets, broadcastToTargets } = require('../../client/components/terminal/startup-broadcast.ts')
+  const { build } = require('rolldown')
+  const input = require.resolve('../../client/components/terminal/mixins/term-attach.ts')
+  const { output } = await build({ input, external: id => id !== input, write: false, output: { format: 'cjs' } })
+  const mixins = {}
+  require('node:vm').runInNewContext(output[0].code, { exports: mixins, require: () => ({}) })
+  const other = []
+  const targets = new Map([['term-two', { socket: { readyState: 1, send: data => other.push(data) } }]])
+  const { term, sent } = setup(t, (pane, sent) => {
+    Object.assign(pane, mixins.attachMixin, {
+      id: 'term-one',
+      props: { broadcastInput: true },
+      isActiveTerminal: () => true,
+      canReceiveBroadcast: () => true,
+      resetTypedLine () {},
+      clearUserTypeExit () {},
+      attachAddon: { _sendData: data => pane.socket.send(data) },
+      broadcastSocketData: data => broadcastToTargets(data, captureBroadcastTargets(pane, targets))
+    })
+    Object.assign(pane.socket, { readyState: 1, send: data => sent.push(data) })
+    installSocketSender(pane)
+  })
+  window.store.config = {}
+  term.zmodemClient.getActionName = () => 'zmodem-event'
+  const args = { ...download, tabId: 'one', remoteFiles: ['notes'] }
+  const approvedCommand = zmodemCommand('download', args, 'bash')
+  await startZmodem('download', args, { approvedCommand, expiresAt: Date.now() + 30000 })
+  await term.zmodemClient.onReceiveStart('current')
+  term.socket.send('typing')
+  assert.deepEqual(other, ['typing'])
+  assert.equal(sent[0], approvedCommand + '\r')
+  assert.deepEqual(JSON.parse(sent[1]), {
+    action: 'zmodem-event', event: 'set-save-path', receiveId: 'current', path: '/downloads', allowedNames: ['notes']
+  })
+  assert.equal(sent[2], 'typing')
+})
+
 test('a refusal on the last upload cancels the entire batch before selection or input', async t => {
   const { term, sent } = setup(t)
   const files = ['notes', '/home/user/.ssh/id_rsa']
@@ -224,7 +281,7 @@ test('late approvals and failed writes do not leave an automatic selection', asy
   assert.deepEqual(sent, [])
   window.store.mcpApproveTransfer = async () => {}
   policy.expiresAt = Date.now() + 30000
-  term.runQuickCommand = () => { throw new Error('disconnected') }
+  term.batchInput = () => { throw new Error('disconnected') }
   await assert.rejects(startZmodem('upload', args, policy), /disconnected/)
   assert.ok(!term.zmodemClient.pendingMcpSelection)
 })

@@ -26,7 +26,7 @@ export interface TransferTerminal {
   trzszClient?: TransferClient | null
   zmodemClient?: TransferClient | null
   xmodemClient?: TransferClient | null
-  runQuickCommand(command: string): void
+  batchInput(command: string): void
 }
 
 type StartArgs =
@@ -157,7 +157,8 @@ export async function startZmodem (...[direction, args, policy]: StartArgs) {
     }, prompt.commandFinished)
   }
   try {
-    term.runQuickCommand(policy.approvedCommand)
+    // Approval belongs to this terminal even when keyboard broadcast is on.
+    term.batchInput(policy.approvedCommand)
   } catch (err) {
     client.clearMcpSelection()
     throw err

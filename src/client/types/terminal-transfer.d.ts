@@ -5,6 +5,7 @@ import type { TransferDirection } from './sftp'
 export interface TransferHost {
   term?: Pick<Terminal, 'write' | 'cols' | 'focus' | 'onWriteParsed'> | null
   cmdAddon?: Pick<CommandTrackerAddon, 'onPrompt'> | null
+  sendControl?(data: string): void
 }
 
 // XMODEM receives have no size until the final block arrives.
