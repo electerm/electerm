@@ -11,6 +11,7 @@ const { Client, Server, utils } = require('@electerm/ssh2')
 const { fsExport } = require('../../app/lib/fs')
 const { Ftp } = require('../../app/server/session-ftp')
 const { Sftp } = require('../../app/server/session-sftp')
+const { widgetRun } = require('../../app/widgets/widget-local-ftp-server')
 
 const { STATUS_CODE, flagsToString } = utils.sftp
 
@@ -106,12 +107,33 @@ for (const [type, connect] of Object.entries(panels)) {
   })
 }
 
-test('ftp: report an existing file even when LIST omits it', async t => {
+for (const command of ['SIZE', 'MDTM']) {
+  test(`ftp: report unlisted files when only ${command} can see them`, async t => {
+    const root = testFolder(t)
+    const blacklist = [command === 'SIZE' ? 'MDTM' : 'SIZE']
+    const touch = await panels.ftp(t, root, { file_format: () => '', blacklist })
+    for (const content of ['keep me', '']) {
+      fs.writeFileSync(join(root, '.env'), content)
+      await assert.rejects(touch('/.env'), /file already exists/i)
+      assert.equal(fs.readFileSync(join(root, '.env'), 'utf8'), content)
+    }
+  })
+}
+
+test('ftp: a listed name is taken even without SIZE or MDTM', async t => {
   const root = testFolder(t)
-  const touch = await panels.ftp(t, root, { file_format: () => '' })
-  fs.writeFileSync(join(root, '.env'), 'keep me')
-  await assert.rejects(touch('/.env'), /file already exists/i)
-  assert.equal(fs.readFileSync(join(root, '.env'), 'utf8'), 'keep me')
+  const touch = await panels.ftp(t, root, { blacklist: ['SIZE', 'MDTM'] })
+  fs.writeFileSync(join(root, 'notes.txt'), 'keep me')
+  await assert.rejects(touch('/notes.txt'), /file already exists/i)
+  assert.equal(fs.readFileSync(join(root, 'notes.txt'), 'utf8'), 'keep me')
+})
+
+test('ftp: allow creation in a folder without LIST permission', async t => {
+  const root = testFolder(t)
+  const touch = await panels.ftp(t, root, { blacklist: ['LIST'] })
+  await touch('/new.txt')
+  assert.equal(fs.readFileSync(join(root, 'new.txt'), 'utf8'), '')
+  await assert.rejects(touch('/new.txt'), /file already exists/i)
 })
 
 test('ftp: preserve unlisted files when the server also hides metadata', async t => {
@@ -127,4 +149,17 @@ test('ftp: never fall back to STOR if the server refuses APPE', async t => {
   const touch = await panels.ftp(t, root, { blacklist: ['APPE'] })
   await assert.rejects(touch('/new.txt'), { code: 502 })
   assert.equal(fs.existsSync(join(root, 'new.txt')), false)
+})
+
+test('ftp: the built-in server keeps flag-like parts of a filename', async t => {
+  const root = testFolder(t)
+  const widget = widgetRun({ host: '127.0.0.1', port: 0, directory: root, anonymous: true })
+  const { serverInfo } = await widget.start()
+  t.after(() => widget.stop())
+  const port = Number(new URL(serverInfo.url).port)
+  const ftp = new Ftp({ host: '127.0.0.1', port, user: 'anonymous' })
+  fs.writeFileSync(join(root, 'notes 1.txt'), 'keep me')
+  await ftp.touch('/notes -a 1.txt')
+  assert.equal(fs.readFileSync(join(root, 'notes -a 1.txt'), 'utf8'), '')
+  assert.equal(fs.readFileSync(join(root, 'notes 1.txt'), 'utf8'), 'keep me')
 })

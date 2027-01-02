@@ -194,10 +194,7 @@ class Ftp extends TerminalBase {
 
   async touch (remotePath) {
     await this.withOperationClient(async client => {
-      // A server can omit dotfiles from LIST but still answer MDTM.
-      const list = await client.list(path.dirname(remotePath))
-      const name = path.basename(remotePath)
-      if (list.some(item => item.name === name) || await client.lastMod(remotePath)) {
+      if (await client.hasEntry(remotePath)) {
         throw new Error(`File already exists: ${remotePath}`)
       }
       // FTP has no exclusive create. An empty APPE preserves unlisted files
