@@ -47,7 +47,12 @@ function createFtp () {
       if (folders[path]) throw new FTPError({ code: 550, message: '550 Is a directory.' })
       removed.push(path)
     },
-    removeEmptyDir: async path => { removed.push(path + '/') },
+    removeEmptyDir: async path => {
+      if (path === '/site' && !removed.includes('/site/index.html')) {
+        throw new FTPError({ code: 550, message: '550 Directory not empty.' })
+      }
+      removed.push(path + '/')
+    },
     close: async () => {}
   }
   const ftp = new Ftp({}, null, true)
