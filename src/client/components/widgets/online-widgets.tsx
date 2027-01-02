@@ -26,6 +26,7 @@ import {
 } from 'antd'
 import Modal from '../common/modal'
 import WidgetTrustWarning from './widget-trust-warning'
+import { formatWidgetSize } from './widget-size'
 import message from '../common/message'
 import {
   loadWidgetRegistry,
@@ -36,13 +37,6 @@ import {
 const e = window.translate
 const { Link, Paragraph, Text } = Typography
 const REGISTRY_SITE = 'https://widgets.electerm.org'
-
-function formatSize (size: number) {
-  if (!size || size < 1024) {
-    return `${size} B`
-  }
-  return `${(size / 1024).toFixed(size < 1024 * 1024 ? 0 : 1)} KB`
-}
 
 function labelOptions (labels: readonly string[]) {
   return labels.map(value => ({ value, label: value })).sort((a, b) => a.label.localeCompare(b.label))
@@ -129,7 +123,7 @@ export default function OnlineWidgets ({ installed, onInstalled }: Props) {
             <p className='mg0 wordbreak'>Repository: {record.host}/{record.owner}/{record.repo}</p>
             <p className='mg0 wordbreak'>Commit: {record.ref}</p>
             <p className='mg0 wordbreak'>
-              Files: {record.fileCount} ({formatSize(record.totalSize)}), pinned and verified
+              Files: {record.fileCount} ({formatWidgetSize(record.totalSize)}), pinned and verified
             </p>
             <Link onClick={() => window.pre.openExternal(registrySourceUrl(record))}>
               View source at this commit
@@ -197,7 +191,7 @@ export default function OnlineWidgets ({ installed, onInstalled }: Props) {
             {record.author || 'unknown'} · {record.host}/{record.owner}/{record.repo} · {record.license || 'no license'}
           </Text>
           <Text type='secondary' className='wordbreak'>
-            {record.fileCount} files · {formatSize(record.totalSize)} · {record.ref.slice(0, 7)}
+            {record.fileCount} files · {formatWidgetSize(record.totalSize)} · {record.ref.slice(0, 7)}
           </Text>
           {revoked
             ? <Text type='danger'>This widget was removed from the registry. Do not reinstall it.</Text>
