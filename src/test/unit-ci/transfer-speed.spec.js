@@ -69,5 +69,17 @@ test('per-job progress leaves unknown folder totals open until a known total arr
   assert.equal(known.percent, 50)
   assert.equal(known.leftTimeInt, 1000)
   assert.equal(transferProgress(0, 0, 1000).percent, 100)
-  assert.equal(transferProgress(101, 100, 1000).percent, 100)
+})
+
+test('overshooting a known transfer total never shows negative remaining time', async t => {
+  const { transferProgress } = await import('../../client/components/file-transfer/transfer-speed-format.ts')
+  t.mock.timers.enable({ apis: ['Date'], now: 2000 })
+  for (const [progress, fileSize] of [[101, 100], [{ transferred: 101, total: 100 }, 4096]]) {
+    await t.test(typeof progress === 'number' ? 'file' : 'folder', () => {
+      const overrun = transferProgress(progress, fileSize, 1000)
+      assert.equal(overrun.percent, 100)
+      assert.equal(overrun.leftTime, '0s')
+      assert.equal(overrun.leftTimeInt, 0)
+    })
+  }
 })
