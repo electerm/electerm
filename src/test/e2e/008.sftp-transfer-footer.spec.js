@@ -121,12 +121,17 @@ test('file manager footer follows focus and opens transfers and history', async 
     await page.locator('.sidebar .anticon-swap.control-icon').click()
     await expect(panel.locator('.transfer-history-rows')).toContainText('/source')
     await panel.locator('.transfer-modal-close').click()
+    await expect(panel).toHaveCount(0)
 
     await session.locator('.fileManager.type-tab').click()
     await page.evaluate(() => window.store.toggleSessFullscreen(true))
     const fullscreenFooter = page.locator('.fullscreen .main-footer')
     await expect(fullscreenFooter).toBeVisible()
     await history.click()
+    // Let the fullscreen history panel mount before adding live updates.
+    const rows = panel.locator('.transfer-history-rows .transfer-row')
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText('/source')
     await page.evaluate(() => {
       for (let i = 1; i <= 5; i++) {
         window.store.addTransferHistory({
@@ -140,7 +145,6 @@ test('file manager footer follows focus and opens transfers and history', async 
         })
       }
     })
-    const rows = panel.locator('.transfer-history-rows .transfer-row')
     await expect(rows).toHaveCount(5)
     await expect(rows.first()).toContainText('/remote/5')
     await page.setViewportSize({ width: 390, height: 530 })
