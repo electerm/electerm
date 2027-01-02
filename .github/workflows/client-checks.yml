@@ -22,5 +22,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts --legacy-peer-deps --replace-registry-host=always
+      - run: npm run init-config
       - run: npm run typecheck
       - run: npm run lint:ts

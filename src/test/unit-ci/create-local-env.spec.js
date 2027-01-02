@@ -10,7 +10,7 @@ test('install initializes .env from the sample and preserves local edits', t => 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm #test-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const file = path.join(root, '.env')
-  const sample = fs.readFileSync(path.resolve(__dirname, '../../build/.sample.env'))
+  const sample = fs.readFileSync(path.resolve(__dirname, '../../build/init/.sample.env'))
   createLocalEnv(root)
   const content = fs.readFileSync(file, 'utf8')
   assert.strictEqual(content.match(/^DATA_PATH=/gm).length, 1)

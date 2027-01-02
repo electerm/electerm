@@ -220,6 +220,10 @@ npm run lint
 npm run fix
 ```
 
+Edit the ESLint and TypeScript configs in `src/build/init/`. `npm install` copies
+them to the project root. Use `npm run init-config` to refresh the copies after
+editing the templates or installing with `--ignore-scripts`.
+
 ## Test
 
 ```bash

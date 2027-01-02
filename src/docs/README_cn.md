@@ -220,6 +220,9 @@ npm run lint
 npm run fix
 ```
 
+请在 `src/build/init/` 中修改 ESLint 和 TypeScript 配置。`npm install` 会将它们复制到项目根目录。
+修改模板或使用 `--ignore-scripts` 安装依赖后，运行 `npm run init-config` 更新根目录中的副本。
+
 ## 测试
 
 ```bash
