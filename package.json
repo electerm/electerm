@@ -14,6 +14,7 @@
     "pb": "node src/build/bin/prepare-electron-build.js",
     "prepare-test": "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i -E playwright@1.64.1 --no-save && npm i -E @playwright/test@1.64.1 --no-save",
     "postinstall": "node src/build/bin/post-install",
+    "init-config": "node src/build/bin/init-config",
     "lint": "./node_modules/.bin/standard --verbose && npm run lint:ts",
     "lint:ts": "npm run lint:promises && standard --verbose --parser @typescript-eslint/parser \"src/client/**/*.{ts,tsx,mts}\" \"src/test/types/**/*.ts\"",
     "lint:promises": "eslint --no-eslintrc --config eslint.promises.json \"src/client/{models,services}/**/*.{ts,tsx,mts}\" \"src/client/common/{fetch-from-server,ws,transfer,sftp,fs,test-connection}.ts\" \"src/client/entry/{desktop-rpc-socket,desktop-common,worker,session-port}.ts\" \"src/client/components/terminal/terminal-{apis,transport}.ts\"",

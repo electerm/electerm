@@ -30,7 +30,7 @@
 #   and this script injects it into work/app -- which src/build/bin/prepare.js fills
 #   with a byte-for-byte copy of src/app and electron-builder packs verbatim --
 #   right before packing. Nothing in src/app and nothing in
-#   src/build/electron-builder.json changes, so the branch stays easy to rebase and
+#   src/build/init/electron-builder.json changes, so the branch stays easy to rebase and
 #   every other build is unaffected. See src/build/ppc64le/README.md.
 #
 # Env:
@@ -265,7 +265,7 @@ install_prerequisites() {
 # ppc64le workaround: inject src/build/ppc64le into the tree that gets packed
 # ============================================================================
 #
-# electron-builder packs work/app ("directories.app" in src/build/electron-builder.json),
+# electron-builder packs work/app ("directories.app" in src/build/init/electron-builder.json),
 # and src/build/bin/prepare.js fills that with `cp -r src/app work/` -- so patching
 # it is the same bytes as patching src/app, without touching one tracked file,
 # and with nothing to revert if the build dies half way. write_install_src()
@@ -483,7 +483,7 @@ merge_ppc64le() {
 
     # The fallback fontconfig file has to sit next to app.asar: fontconfig is
     # native code and cannot read from inside the asar. This is where an
-    # "extraResources" entry in src/build/electron-builder.json would put it, but
+    # "extraResources" entry in src/build/init/electron-builder.json would put it, but
     # only this build needs it, so it is copied here instead of being declared
     # there. build_deb copies this same tree, so the deb gets it too.
     if [ ! -f "$PPC64LE_PATCH_DIR/electerm-fonts.conf" ]; then

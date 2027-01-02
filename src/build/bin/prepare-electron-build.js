@@ -1,3 +1,3 @@
 const { cp } = require('shelljs')
 
-cp('-r', 'src/build/electron-builder.json', './')
+cp('src/build/init/electron-builder.json', './')

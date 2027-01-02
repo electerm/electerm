@@ -49,6 +49,11 @@ typings/
 # TypeScript cache
 *.tsbuildinfo
 
+# Root configs generated from src/build/init
+/eslint.promises.json
+/tsconfig.client.json
+/electron-builder.json
+
 # Local npm configuration
 /.npmrc
 
@@ -124,7 +129,6 @@ dist
 
 ftp-root
 *.asc
-/electron-builder.json
 
 /dist-loong64
 /work-loong64

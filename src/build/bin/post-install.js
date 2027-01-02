@@ -5,9 +5,12 @@ const { exec, rm } = require('shelljs')
 const { existsSync, mkdirSync, readdirSync, readFileSync, copyFileSync } = require('fs')
 const { resolve } = require('path')
 const os = require('os')
+const { initConfig } = require('./init-config')
 const { createLocalEnv } = require('./create-local-env')
 
-createLocalEnv(resolve(__dirname, '../../..'))
+const root = resolve(__dirname, '../../..')
+initConfig(root)
+createLocalEnv(root)
 
 const platform = os.platform()
 const isWin = platform === 'win32'
