@@ -418,7 +418,9 @@ export default class FileSection extends React.Component<Props> {
     if (isEmpty || isParent) {
       this.cancelClickRename()
       return this.props.modifier({
-        selectedFiles: new Set()
+        selectedFiles: new Set(),
+        selectedType: type,
+        lastClickedFile: { type }
       })
     }
     // Selection before this click decides whether this is the "second click"

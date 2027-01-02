@@ -99,7 +99,7 @@ export default class TransportAction extends Component<Props> {
   getPanel (tabId: DataId) {
     const panel = getSftpRef(tabId)
     const expected = this.props.transfer.fileRoute
-    if (!expected || fileRoute(panel?.sftp) === expected) return panel
+    return !expected || fileRoute(panel?.sftp) === expected ? panel : undefined
   }
 
   requireSftp (tabId: DataId) {

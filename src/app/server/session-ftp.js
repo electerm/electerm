@@ -1,5 +1,5 @@
-const { ftpAccount } = require('./file-route')
 const FtpClientWrapper = require('./ftp-client')
+const { ftpAccount } = require('./file-route')
 const { RemoteFileCopies } = require('./open-remote-file')
 const { TerminalBase } = require('./session-base')
 const { commonExtends } = require('./session-common')
