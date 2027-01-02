@@ -68,9 +68,14 @@ function promptLine (session: PromptSession, afterExpect = false, duringStartup 
   // Starting a command still requires a single unwrapped row.
   while (row.isWrapped) {
     if (!previousPrompt || index === 0 || text.length > previousPrompt.length) return ''
+    const startsWide = row.getCell(0)?.getWidth() === 2
     row = buffer.getLine(--index)
     if (!row) return ''
-    text = row.translateToString(false) + text
+    // xterm leaves a blank cell when a wide glyph won't fit. An actual
+    // space has characters, and the second cell of a wide glyph has width 0.
+    const last = row.getCell(row.length - 1)
+    const padding = startsWide && last?.getWidth() === 1 && last.getChars() === ''
+    text = row.translateToString(false, 0, padding ? row.length - 1 : row.length) + text
   }
   return text === previousPrompt ? text : ''
 }

@@ -643,6 +643,29 @@ test('a wrapped CMD prompt can retire a download but cannot start another comman
   await t.waitFor(() => assert.equal(client.pendingMcpSelection, null))
 })
 
+test('wrapped prompts distinguish wide-character padding from real spaces', async () => {
+  const { Terminal } = require('@xterm/headless')
+  const { getIdleShellInfo } = await moduleReady
+  const session = attach('cmd.exe', '')
+  for (const prompt of ['C:\\Users\\Test\\项目\\Reports>', 'C:\\Users\\Test\\ 项目\\Reports>']) {
+    for (const cols of [14, 15, 16, 17, 18]) {
+      const term = session.term = new Terminal({ allowProposedApi: true })
+      const write = text => new Promise(resolve => term.write(text, resolve))
+      try {
+        await write(prompt)
+        const { commandFinished } = await getIdleShellInfo('test')
+        await write('sz notes\r\n')
+        term.resize(cols, 24)
+        await write(prompt)
+        assert.equal(commandFinished(), true, prompt + ' at ' + cols + ' columns')
+        assert.equal(await getIdleShellInfo('test'), undefined)
+      } finally {
+        term.dispose()
+      }
+    }
+  }
+})
+
 test('tracks a custom OSC prompt through xterm and invalidates it when input or the foreground program changes', async () => {
   const { Terminal } = require('@xterm/headless')
   const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.ts')
