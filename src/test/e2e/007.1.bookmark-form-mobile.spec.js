@@ -30,20 +30,37 @@ test('bookmark form fits a phone and keeps the active tab and draft on resize', 
     await expect(host).not.toBeFocused()
 
     const noContainer = await page.addStyleTag({ content: '.bookmark-form-wrap { container-type: normal !important }' })
-    const submit = form.locator('.bf-actions button[type=submit]')
+    const actions = form.locator('.bf-actions')
+    const submit = actions.locator('button[type=submit]')
+    const typeButtons = form.getByRole('radiogroup', { name: type, exact: true })
     await expect(form).toHaveCSS('container-type', 'normal')
-    await expect(submit).toHaveCSS('grid-column', '1 / -1')
+    await expect(actions.getByRole('button').first()).toHaveAttribute('type', 'submit')
+    await expect(submit).toBeInViewport({ ratio: 1 })
+    for (const row of [typeButtons, actions]) {
+      await expect(row).toHaveCSS('overflow-x', 'auto')
+      const items = row.locator('label, button')
+      const rows = await items.evaluateAll(items =>
+        new Set(items.map(item => item.getBoundingClientRect().top)).size)
+      expect(rows).toBe(1)
+      await expect(items.last()).not.toBeInViewport()
+      await row.evaluate(el => { el.scrollLeft = el.scrollWidth })
+      await expect(items.last()).toBeInViewport({ ratio: 1 })
+      await row.evaluate(el => { el.scrollLeft = 0 })
+      await expect(items.first()).toBeInViewport({ ratio: 1 })
+    }
     const hostRow = form.locator('.ant-form-item-row:has(#ssh-form_host)')
     await expect(hostRow).toHaveCSS('grid-template-columns', /^\d+(\.\d+)?px$/)
     await noContainer.evaluate(style => style.remove())
 
     await page.setViewportSize({ width: 1280, height: 850 })
     await host.fill('127.0.0.1')
+    await expect(actions.getByRole('button').last()).toHaveAttribute('type', 'submit')
     const tunnelTab = form.getByRole('tab', { name: tunnel, exact: true })
     await tunnelTab.click()
 
     await page.setViewportSize({ width: 320, height: 700 })
     await expect(tunnelTab).toHaveAttribute('aria-selected', 'true')
+    await expect(actions.getByRole('button').first()).toHaveAttribute('type', 'submit')
     const tabs = tabBar.getByRole('tab')
     await expect(tabs).toHaveCount(7)
     expect(await tabs.evaluateAll(tabs => {
@@ -53,15 +70,11 @@ test('bookmark form fits a phone and keeps the active tab and draft on resize', 
         return rect.left >= bounds.left && rect.right <= bounds.right
       })
     })).toBe(true)
-    const typeButtons = form.getByRole('radiogroup', { name: type, exact: true })
     await expect(typeButtons.locator('label')).toHaveText([
       'SSH/SFTP', 'Electerm Remote', 'RDP', 'VNC', local, telnet, serial, 'FTP', 'SPICE', web
     ])
-    const typeRows = await typeButtons.locator('label').evaluateAll(labels =>
-      new Set(labels.map(label => label.getBoundingClientRect().top)).size)
-    expect(typeRows).toBeGreaterThan(1)
     const overflow = await form.evaluate(node => {
-      const parts = node.querySelectorAll('.bf-card, .bf-actions, .bf-types')
+      const parts = node.querySelectorAll('.bf-card')
       return [node, ...parts].filter(part => part.scrollWidth > part.clientWidth + 1)
         .map(part => part.className)
     })

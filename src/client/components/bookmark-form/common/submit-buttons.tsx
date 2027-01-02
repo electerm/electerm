@@ -1,8 +1,8 @@
 /**
  * Common submit buttons component for bookmark forms
- * A sticky action bar: test on the left, save/connect actions on the right,
- * with "save and connect" as the single primary action.
+ * Put the primary action first on mobile so it is visible before scrolling.
  */
+import { auto } from '@electerm/manate/react'
 import { Button } from 'antd'
 import {
   ExperimentOutlined,
@@ -22,15 +22,22 @@ interface Props {
   testing?: boolean
 }
 
-export default function SubmitButtons ({
+export default auto(function SubmitButtons ({
   onSave,
   onSaveAndCreateNew,
   onConnect,
   onTestConnection,
   testing
 }: Props) {
+  const mobile = window.store.isMobile
+  const saveAndConnect = (
+    <Button type='primary' htmlType='submit' icon={<ThunderboltOutlined />}>
+      {e('saveAndConnect')}
+    </Button>
+  )
   return (
     <div className='bf-actions'>
+      {mobile && saveAndConnect}
       {onTestConnection && (
         <Button
           className='bf-action-test'
@@ -50,9 +57,7 @@ export default function SubmitButtons ({
       <Button icon={<SaveOutlined />} onClick={onSave}>
         {e('save')}
       </Button>
-      <Button type='primary' htmlType='submit' icon={<ThunderboltOutlined />}>
-        {e('saveAndConnect')}
-      </Button>
+      {!mobile && saveAndConnect}
     </div>
   )
-}
+})
