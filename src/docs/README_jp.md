@@ -220,8 +220,9 @@ npm run lint
 npm run fix
 ```
 
-ESLint と TypeScript の設定は `src/build/init/` で編集してください。`npm install` が設定ファイルをプロジェクトのルートにコピーします。
-テンプレートを編集した後や `--ignore-scripts` で依存関係をインストールした後は、`npm run init-config` でコピーを更新してください。
+新しい設定ファイルは `src/build/init/` の直下に置いてください。`npm install` はプロジェクトのルートにないファイルだけをコピーし、既存のファイルはそのまま残します。
+インストール時に `.sample.env` から `.env` を別途作成します。`--ignore-scripts` でインストールした場合は、`npm run init-config` で不足している設定ファイルをコピーできます。
+テンプレートの変更を反映するには、ローカルの変更が不要であることを確認し、ルートにある該当ファイルを削除してから同じコマンドを実行してください。
 
 ## テスト
 
