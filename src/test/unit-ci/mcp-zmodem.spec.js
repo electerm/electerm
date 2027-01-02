@@ -8,7 +8,7 @@ let zmodemCommand, prepareZmodem, startZmodem, TransferClientBase
 before(async () => {
   global.window = {}
   const stubs = {
-    '../components/terminal/idle-shell.ts': 'export const getIdleShellInfo = async () => window.shell && ({ shell: window.shell, windowsPaths: window.windowsPaths })',
+    '../components/terminal/idle-shell.ts': 'export const getIdleShellInfo = async () => window.shell && ({ shell: window.shell, windowsPaths: window.windowsPaths, commandFinished: () => !!window.shell })',
     '../../common/choose-save-folder.ts': 'export const chooseSaveDirectory = async () => "manual"',
     '../sftp/file-read.ts': 'export const getLocalFileInfo = async () => ({})'
   }

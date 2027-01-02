@@ -230,7 +230,7 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
 
   // Keep automatic selections on the specific terminal and protocol that
   // requested them. A missing remote binary may never start a handshake.
-  setMcpSelection (selection: McpSelection, commandFinished?: () => Promise<boolean>) {
+  setMcpSelection (selection: McpSelection, commandFinished?: () => boolean) {
     this.clearMcpSelection()
     this.pendingMcpSelection = selection
     if ('saveFolder' in selection && selection.allowedNames) {
@@ -241,9 +241,11 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
         if (this.pendingMcpSelection === selection) this.clearMcpSelection()
       }
       const offPrompt = this.terminal?.cmdAddon?.onPrompt(release)
-      const parsed = commandFinished && this.terminal?.term?.onWriteParsed(async () => {
+      const parsed = commandFinished && this.terminal?.term?.onWriteParsed(() => {
         // Let the prompt tracker finish capturing this row first.
-        if (await Promise.resolve().then(commandFinished).catch(() => false)) release()
+        queueMicrotask(() => {
+          if (this.pendingMcpSelection === selection && commandFinished()) release()
+        })
       })
       this.stopWatchingMcpPrompt = () => {
         offPrompt?.()

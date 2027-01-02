@@ -45,7 +45,7 @@ function isShellPrompt (session: PromptSession, line: string | undefined, shell:
     (ending === '$' && /^[\p{L}\p{M}\p{N}_.-]+:[\p{L}\p{M}\p{N}_.~/-]+ [\p{L}\p{M}\p{N}_.-]+$/u.test(prefix))
 }
 
-function promptLine (session: PromptSession, afterExpect = false, duringStartup = false) {
+function promptLine (session: PromptSession, afterExpect = false, duringStartup = false, previousPrompt = '') {
   const addon = session?.attachAddon
   if (!addon || session.onClose || session.onZmodem || session.state?.sessionStopped ||
       addon.disposed || addon.socket?.readyState !== 1 || addon.socket.moving || addon.socket.attached === false ||
@@ -57,9 +57,22 @@ function promptLine (session: PromptSession, afterExpect = false, duringStartup 
 
   const buffer = session.term?.buffer?.active
   if (buffer?.type !== 'normal') return ''
-  const row = buffer.getLine(buffer.baseY + buffer.cursorY)
-  if (!row || row.isWrapped || row.translateToString(true, buffer.cursorX)) return ''
-  return row.translateToString(true, 0, buffer.cursorX).trimEnd()
+  let index = buffer.baseY + buffer.cursorY
+  let row = buffer.getLine(index)
+  if (!row || row.translateToString(true, buffer.cursorX)) return ''
+  let text = row.translateToString(true, 0, buffer.cursorX).trimEnd()
+  if (!row.isWrapped) return text
+
+  // A resize can wrap the prompt of a shell without integration. Only an
+  // exact match to the previous prompt can finish a command this way.
+  // Starting a command still requires a single unwrapped row.
+  while (row.isWrapped) {
+    if (!previousPrompt || index === 0 || text.length > previousPrompt.length) return ''
+    row = buffer.getLine(--index)
+    if (!row) return ''
+    text = row.translateToString(false) + text
+  }
+  return text === previousPrompt ? text : ''
 }
 
 async function getAccountShell (connection: object, pid: string) {
@@ -103,7 +116,8 @@ export async function getIdleShellInfo (tabId: DataId, { afterExpect = false, du
   // a drive-qualified directory or a Unix path, independent of the client OS.
   const windowsPaths = shell === 'cmd' ||
     ((shell === 'pwsh' || shell === 'powershell') && /^PS [A-Za-z]:/.test(line))
-  return { shell, windowsPaths }
+  const commandFinished = () => isShellPrompt(session, promptLine(session, false, false, line), shell)
+  return { shell, windowsPaths, commandFinished }
 }
 
 export async function getIdleShellType (tabId: DataId, options?: PromptOptions) {

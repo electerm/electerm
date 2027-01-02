@@ -17,7 +17,7 @@ interface TransferClient {
   socket?: TransferSocket | null
   isActive: boolean
   pendingMcpSelection?: Selection | null
-  setMcpSelection(selection: Selection, commandFinished?: () => Promise<boolean>): void
+  setMcpSelection(selection: Selection, commandFinished?: () => boolean): void
   clearMcpSelection(): void
 }
 
@@ -154,7 +154,7 @@ export async function startZmodem (...[direction, args, policy]: StartArgs) {
     client.setMcpSelection({
       saveFolder,
       allowedNames: downloadBasenames(files, prompt.windowsPaths)
-    }, async () => !!(await getIdleShellInfo(tabId)))
+    }, prompt.commandFinished)
   }
   try {
     term.runQuickCommand(policy.approvedCommand)
