@@ -605,6 +605,16 @@ test('a PowerShell prompt clears a pending download when the command exited with
   assert.ok(client.pendingMcpSelection)
   await write('sz was not found\r\n\x1b]633;A\x07PS C:\\Users\\Test> ')
   await t.waitFor(() => assert.equal(client.pendingMcpSelection, null))
+
+  // A resize can wrap a perfectly good prompt, making it unusable for
+  // starting a command. The fresh OSC prompt still ends the old command.
+  client.setMcpSelection({ saveFolder: 'docs', allowedNames: ['notes'] }, async () => !!(await getIdleShellInfo('test')))
+  await write('sz notes\r\n\x1b]633;C\x07')
+  term.resize(14, 24)
+  await write('sz was not found\r\n\x1b]633;A\x07PS C:\\Users\\Test> ')
+  assert.equal(await getIdleShellInfo('test'), undefined)
+  assert.equal(client.pendingMcpSelection, null)
+  assert.equal(session.cmdAddon._promptListeners.size, 0)
 })
 
 test('tracks a custom OSC prompt through xterm and invalidates it when input or the foreground program changes', async () => {

@@ -58,7 +58,7 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
   declare pendingReceive?: ReceiveRequest | null
   declare pendingMcpSelection?: McpSelection | null
   declare mcpSelectionTimer?: ReturnType<typeof setTimeout>
-  declare mcpPromptListener?: { dispose(): void }
+  declare stopWatchingMcpPrompt?: () => void
 
   constructor (terminal: TransferHost) {
     this.terminal = terminal
@@ -235,14 +235,19 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
     this.pendingMcpSelection = selection
     if ('saveFolder' in selection && selection.allowedNames) {
       // A slow sz/tsz must never fall back to the global folder on a timer.
-      // Release an unused approval when the command returns to an idle prompt.
-      if (commandFinished) {
-        this.mcpPromptListener = this.terminal?.term?.onWriteParsed(async () => {
-          // The OSC prompt tracker can register its own onWriteParsed listener
-          // after ours. Let it capture this row before checking the prompt.
-          const done = await Promise.resolve().then(commandFinished).catch(() => false)
-          if (done && this.pendingMcpSelection === selection) this.clearMcpSelection()
-        })
+      // A fresh shell integration prompt also works when the row wraps after
+      // a resize. Shells without integration need the rendered prompt check.
+      const release = () => {
+        if (this.pendingMcpSelection === selection) this.clearMcpSelection()
+      }
+      const offPrompt = this.terminal?.cmdAddon?.onPrompt(release)
+      const parsed = commandFinished && this.terminal?.term?.onWriteParsed(async () => {
+        // Let the prompt tracker finish capturing this row first.
+        if (await Promise.resolve().then(commandFinished).catch(() => false)) release()
+      })
+      this.stopWatchingMcpPrompt = () => {
+        offPrompt?.()
+        parsed?.dispose()
       }
       return
     }
@@ -251,8 +256,8 @@ export class TransferClientBase<ServerEvent extends { event: string } = Transfer
 
   clearMcpSelection () {
     clearTimeout(this.mcpSelectionTimer)
-    this.mcpPromptListener?.dispose()
-    this.mcpPromptListener = undefined
+    this.stopWatchingMcpPrompt?.()
+    this.stopWatchingMcpPrompt = undefined
     this.pendingMcpSelection = null
   }
 
