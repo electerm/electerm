@@ -36,6 +36,7 @@
         "src/test/e2e/02.2.basic.local-symbolic-link.spec.js",
         "src/test/e2e/02.5.2.local-bookmark.spec.js",
         "src/test/e2e/02.5.4.confirm-close-tab.spec.js",
+        "src/test/e2e/02.5.5.confirm-quit-sessions.spec.js",
         "src/test/e2e/020.trzsz-rzsz.spec.js",
         "src/test/e2e/022.history-limit.spec.js",
         "src/test/e2e/024.batch-input.spec.js",

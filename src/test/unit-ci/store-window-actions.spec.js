@@ -71,13 +71,11 @@ test('language lists tolerate startup and exit prompts dispatch the requested ac
   }
   const actions = await load('common', window, {
     'lodash-es': { debounce: fn => fn },
-    '../components/common/modal': {
-      confirm (options) {
-        modal = options
-        return { destroy: () => calls.push('destroy') }
-      }
-    },
-    '../services/window.ts': { confirmExit: name => calls.push(name) }
+    '../components/tabs/confirm-quit': options => { modal = options },
+    '../services/window.ts': {
+      cancelExit: () => calls.push('cancel'),
+      confirmExit: name => calls.push(name)
+    }
   })
   assert.equal(actions.getLangNames().length, 0)
   window.et.langs = [{ id: 'en_us', name: 'English' }]
@@ -91,8 +89,10 @@ test('language lists tolerate startup and exit prompts dispatch the requested ac
   actions.beforeExit(evt)
   modal.onOk()
   actions.beforeExitApp({}, 'quit')
+  modal.onCancel()
+  actions.beforeExitApp({}, 'quit')
   modal.onOk()
-  assert.deepEqual(calls, ['destroy', 'restart', 'quit'])
+  assert.deepEqual(calls, ['restart', 'cancel', 'quit'])
 })
 
 test('sidebar selection accepts tab keys and ignores unrelated strings', async () => {
