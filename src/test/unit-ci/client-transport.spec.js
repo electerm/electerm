@@ -42,6 +42,17 @@ test('an early worker close fails opening SFTP without sending a command', async
   assert.equal(sent.length, 1)
 })
 
+test('a disconnected worker file channel reports that it is no longer usable', async () => {
+  sent.length = 0
+  const opening = createSftp('terminal')
+  const { id } = sent[0]
+  deliver({ data: { action: 'create', id } })
+  const client = await opening
+  assert.equal(client.ws.connected, true)
+  deliver({ data: { action: 'close', id } })
+  assert.equal(client.ws.connected, false)
+})
+
 test('concurrent fetches share a failed worker handshake and retry on a fresh desktop channel', async t => {
   sent.length = 0
   const first = fetch({ action: 'first' })
@@ -99,6 +110,7 @@ test('a retained worker socket can recover after a failed reconnect', { timeout:
   deliver({ data: { action: 'close', id: first.socketId } })
   await assert.rejects(retry, /Unable to open common channel/)
   const last = await open()
+  assert.equal(window.et.commonWs.connected, true)
   deliver({ data: { id: last.id, data: { data: 'ready' } } })
   assert.equal(await last.opening, 'ready')
   assert.equal(sent.filter(msg => msg.action === 'addEventListener').length, 1)

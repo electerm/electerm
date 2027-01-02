@@ -50,6 +50,9 @@ export const hasFileInClipboardText = (
   text = readClipboard()
 ) => {
   if (text === null) return false
+  // Known file entries retain their boundaries even if a name contains a
+  // newline or the server reported a relative working directory.
+  if (window.store?.copiedRemoteFiles?.text === text) return true
   const arr = text.split('\n')
   return arr.reduce((prev, t) => {
     return prev &&

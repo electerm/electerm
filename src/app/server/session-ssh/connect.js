@@ -58,7 +58,10 @@ async function connectAttempt (session, options, settings) {
       // forwarded socket still verifies the original host and port.
       skipHostVerification: !!transport?.dispose
     })
-    if (transport?.dispose) session.proxyCommandDispose = transport.dispose
+    if (transport?.dispose) {
+      session.proxyCommandDispose = transport.dispose
+      session.proxyCommandArgs = transport.argv
+    }
     return conn
   } catch (err) {
     conn.end()

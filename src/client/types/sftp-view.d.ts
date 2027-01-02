@@ -8,6 +8,12 @@ export interface PaneFile extends TransferFile {
   name: string
 }
 
+export interface CopiedRemoteFiles {
+  text: string
+  route?: string
+  files: (PaneFile & { tabId: string })[]
+}
+
 type Attributes = Pick<ReturnType<SftpCommands['list']>[number], 'owner' | 'group' | 'accessTime'>
 
 export interface DirectoryFile extends PaneFile, Attributes {

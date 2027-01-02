@@ -33,6 +33,7 @@ export interface TransferFile {
 export type TransferDecision = Exclude<FileAction, 'skipAll'>
 
 export interface FileTransfer extends Identified, TransferPanes {
+  fileRoute?: string
   tabId: DataId
   host?: string
   title?: string
@@ -113,7 +114,8 @@ export function transferHistoryEntry<T extends object, Result extends Completed 
   finishTime: number,
   result: Result
 ): HistoryEntry<T, Result> {
-  const entry: { finishTime?: number, error?: string } = deepCopy(item)
+  const entry: { finishTime?: number, error?: string, fileRoute?: string } = deepCopy(item)
+  delete entry.fileRoute
   entry.finishTime = finishTime
   if ('error' in result) {
     entry.error = result.error

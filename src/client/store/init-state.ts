@@ -55,7 +55,7 @@ import type { Endpoint, Profile, UncheckedEndpoint } from '../models/profile'
 import type { StoredWorkspace } from './workspace'
 import type { ActiveRemoteSession, HostPreferences, PasswordMode, RemoteInvitation, RemoteLimit, RemoteStep, TrustedServer } from '../types/remote-desktop'
 import type { StoreConfig } from '../types/platform'
-import type { CopiedFiles } from '../components/sftp/same-server'
+import type { CopiedRemoteFiles } from '../types/sftp-view'
 
 const e = window.translate
 
@@ -323,7 +323,7 @@ export default function initState () {
     // sftp
     splitPaneFocus: null as { id: string, pane: string } | null,
     fileOperation: fileOperationsMap.cp as keyof typeof fileOperationsMap,
-    copiedRemoteFiles: null as CopiedFiles | null,
+    copiedRemoteFiles: null as CopiedRemoteFiles | null,
     transferTab: 'transfer' as TransferTab,
     transferHistory: [] as TransferHistory[],
     fileTransfers: [] as FileTransfer[],

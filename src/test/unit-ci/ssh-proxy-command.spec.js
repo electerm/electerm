@@ -245,6 +245,7 @@ describe('ssh proxy command', () => {
         readyTimeout: 10000
       }, ws)
       assert.ok(term, 'session should connect through proxy command')
+      assert.deepEqual(term.proxyCommandArgs, [process.execPath, 'ssh', 'proxy', '100.99.0.1', '22'])
       // no host key confirm prompt should appear: proxied connection skips verification
       const confirms = ws.messages.filter(m => m.action === 'session-interactive')
       assert.equal(confirms.length, 0)
@@ -297,6 +298,7 @@ describe('ssh proxy command', () => {
         readyTimeout: 10000
       }, ws)
       assert.ok(term)
+      assert.deepEqual(term.proxyCommandArgs, [node, 'ssh', 'proxy', '127.0.0.1', String(server.port)])
       const notes = ws.messages.filter(m => m.action === 'ssh-proxy-command-message')
       assert.equal(notes.length, 1)
       assert.deepEqual(netbirdCalls(), [['proxy', '127.0.0.1', String(server.port)]])

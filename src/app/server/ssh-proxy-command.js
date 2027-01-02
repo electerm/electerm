@@ -223,13 +223,14 @@ async function runProxyCommand (command, args, { onMessage } = {}) {
   return {
     socket,
     dispose,
+    argv: [command, ...args],
     stderr: () => stderrBuf.join('')
   }
 }
 
 /**
  * main entry: decide whether to connect through a proxy command
- * returns { socket, dispose, stderr } or null when not applicable
+ * returns { socket, dispose, argv, stderr } or null when not applicable
  */
 async function maybeProxyCommand (initOptions, connectOptions, { onMessage } = {}) {
   const host = connectOptions.host || initOptions.host

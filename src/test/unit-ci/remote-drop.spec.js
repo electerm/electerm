@@ -17,6 +17,8 @@ async function fixture (t, accept = true) {
     fromFile: { type: 'remote', path: '/src', name: 'a:b.txt' },
     toPath: '/dst/a_b.txt',
     sourceTabId: 'source',
+    sourceRoute: 'first',
+    targetRoute: 'second',
     targetTabId: 'destination',
     onDone: id => done.push(id)
   })
@@ -34,6 +36,7 @@ test('remote copies advance without transfer history and release the temporary f
   const { handler, jobs, removed, done } = await fixture(t)
   const [download] = jobs
   assert.equal(download.tabId, 'source')
+  assert.equal(download.fileRoute, 'first')
   assert.equal(download.targetTabId, 'destination')
   assert.equal(download.fromPath, '/src/a:b.txt')
   handler.onStepEnd(download.id, true)
@@ -42,6 +45,7 @@ test('remote copies advance without transfer history and release the temporary f
   assert.deepEqual(removed, [])
   const upload = jobs[1]
   assert.equal(upload.tabId, 'destination')
+  assert.equal(upload.fileRoute, 'second')
   assert.equal(upload.fromPath, download.toPath)
   assert.equal(upload.toPath, '/dst/a_b.txt')
   await handler.onStepEnd(upload.id, true)

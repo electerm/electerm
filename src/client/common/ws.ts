@@ -38,6 +38,7 @@ function send (data: WorkerRequest) {
 class Ws implements FileSocket {
   declare id: string
   declare persist: boolean
+  connected = true
   declare closed?: boolean
   declare cb?: SocketListener
   declare eids?: Set<string>
@@ -162,6 +163,7 @@ class Ws implements FileSocket {
   }
 
   close () {
+    this.connected = false
     this.onclose()
     if (this.persist) {
       this.closed = true
@@ -192,6 +194,7 @@ function onEvent (e: globalThis.MessageEvent<WorkerResponse>) {
   } = e.data
   if (wss[id] && action === 'close') {
     const ws = wss[id]
+    ws.connected = false
     ws.onclose()
     ws.clearOnces()
     if (ws.persist) {
@@ -216,6 +219,7 @@ function onEvent (e: globalThis.MessageEvent<WorkerResponse>) {
       } else {
         wss[id].addEventListener()
         wss[id].closed = false
+        wss[id].connected = true
       }
       onces[id].resolve(wss[id])
     } else {

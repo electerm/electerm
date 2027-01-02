@@ -36,7 +36,7 @@ import { getDropFileList } from '../../common/file-drop-utils'
 import { formatFileTime } from '../../common/time'
 import { formatFileSize } from './file-size'
 import { createTransferProps } from './transfer-common'
-import { serverOf, isSameServer } from './same-server.ts'
+import { fileRoute } from './file-route.ts'
 import { dropRoute } from './drop-route.ts'
 import {
   clickRenameDelay,
@@ -44,7 +44,7 @@ import {
 } from '../../common/click-rename'
 import { openTextEditor } from '../text-editor/open-text-editor'
 import { getAutoOpenCustomEditorCommand, openWatchedEditor } from '../text-editor/custom-editor'
-import { refsStatic, refs, filesRef, getTerminalRef } from '../common/ref'
+import { refsStatic, refs, filesRef, getSftpRef, getTerminalRef } from '../common/ref'
 import iconsMap from '../sys-menu/icons-map'
 import message from '../common/message'
 import { offeredTabs } from '../../store/transfer-list'
@@ -133,10 +133,6 @@ export default class FileSection extends React.Component<Props> {
     return refsStatic.get('text-editor')
   }
 
-  get server () {
-    return serverOf(this.props.tab, this.props.sftp?.account?.username, window.store)
-  }
-
   onCopy = (targetFiles?: readonly PaneFile[], isCut = false) => {
     const { file } = this
     const files = targetFiles || (this.isSelected(file.id) ? this.props.getSelectedFiles() : [file])
@@ -146,7 +142,13 @@ export default class FileSection extends React.Component<Props> {
     window.store.fileOperation = isCut ? fileOperationsMap.mv : fileOperationsMap.cp
     if (file.type === typeMap.remote) {
       const source = transferSource(this.props.tab)
-      window.store.copiedRemoteFiles = { text, server: this.server, files: files.map(f => ({ ...f, ...source })) }
+      window.store.copiedRemoteFiles = {
+        text,
+        route: fileRoute(this.props.sftp),
+        files: files.map(f => ({ ...f, ...source }))
+      }
+    } else {
+      window.store.copiedRemoteFiles = null
     }
   }
 
@@ -172,28 +174,42 @@ export default class FileSection extends React.Component<Props> {
     const { tab, fileOperation } = this.props
     const text = readClipboard()
     if (text === null) return
-    let from = tab
     // A remote path only means something on the server it was copied from, so
     // on another server a paste does what a drag from the source tab does.
     // Nothing is known about text that was not copied in this window.
     const copied = window.store.copiedRemoteFiles
-    if (copied?.text === text && !isSameServer(copied.server, this.server, window.store)) {
+    if (copied?.text !== text) {
+      return this.props.addTransferList(pasteTransfers(text, type, path, transferSource(tab), fileOperation))
+    }
+
+    const targetRoute = fileRoute(getSftpRef(tab.id)?.sftp)
+    if (type === typeMap.remote && !targetRoute) {
+      return message.warning('Cannot paste: the destination file connection is no longer open.')
+    }
+    let from = tab
+    if (!copied.route || copied.route !== targetRoute) {
       const route = dropRoute(copied.files, type, tab, window.store.tabs)
-      if (!route) {
-        return message.warning('Cannot paste: the tab these files were copied from is not open in this window.')
+      // A file pane can reconnect under the same tab ID with a new route.
+      if (!route || !copied.route || copied.route !== fileRoute(getSftpRef(route.tab.id)?.sftp)) {
+        return message.warning('Cannot paste: the original file connection is no longer open in this window.')
       }
       if (route.remoteToRemote) {
         return refsStatic.get('remote2remote-handlers')?.onRemote2RemoteDrop({
           fromFiles: copied.files,
+          sourceRoute: copied.route,
+          targetRoute,
           targetPathBase: path,
           targetTab: tab
         })
       }
       from = route.tab
     }
-    const jobs = pasteTransfers(text, type, path, transferSource(from), fileOperation)
-    // the local pane to refresh after a download from another tab
-    this.props.addTransferList(from === tab ? jobs : jobs.map(job => ({ ...job, localTabId: tab.id })))
+    this.props.addTransferList(pasteTransfers(copied.files, type, path, {
+      ...transferSource(from),
+      fileRoute: copied.route,
+      // Refresh the local target pane after a download from another tab.
+      localTabId: from === tab ? undefined : tab.id
+    }, fileOperation))
   }
 
   onDragStart = (e: React.DragEvent) => {

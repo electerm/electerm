@@ -1,3 +1,4 @@
+const { ftpAccount } = require('./file-route')
 const FtpClientWrapper = require('./ftp-client')
 const { RemoteFileCopies } = require('./open-remote-file')
 const { TerminalBase } = require('./session-base')
@@ -79,7 +80,10 @@ class Ftp extends TerminalBase {
     }
     await this.testConnection()
     globalState.setSession(this.pid, this)
-    this.account = { username: this.initOptions.user ?? 'anonymous', canOpenFile: true }
+    this.account = {
+      ...ftpAccount(this.initOptions),
+      canOpenFile: true
+    }
     return returnAccount ? this.account : 'ok'
   }
 

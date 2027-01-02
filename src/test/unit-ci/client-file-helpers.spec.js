@@ -34,6 +34,16 @@ test('a failed host clipboard read leaves file paste unavailable', () => {
   assert.equal(clipboard.hasFileInClipboardText('/tmp/file'), true)
 })
 
+test('the paste menu and shortcut recognize known remote entries without parsing their names', () => {
+  for (const text of ['remote:/srv/first\nsecond', 'remote:docs/file']) {
+    global.window = { pre: { readClipboard: () => text }, store: {} }
+    assert.equal(clipboard.hasFileInClipboardText(), false)
+    window.store.copiedRemoteFiles = { text }
+    assert.equal(clipboard.hasFileInClipboardText(), true)
+    assert.equal(clipboard.hasFileInClipboardText(text + '-external'), false)
+  }
+})
+
 test('a drop keeps valid files when a native path is unavailable', () => {
   global.window = {
     pre: { sep: '/' },

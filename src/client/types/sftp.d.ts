@@ -1,6 +1,7 @@
 import type { SftpOperation } from '../common/constants/transfer.ts'
 
 export interface SftpAccount {
+  fileRoute?: string
   username: string
   listPage?: boolean
   discardDirectory?: boolean
